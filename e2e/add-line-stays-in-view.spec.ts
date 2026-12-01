@@ -72,6 +72,10 @@ test.describe('Add-line control stays in view', () => {
       await expectReachable(search)
     }
     await expectBelow(search, page.getByLabel('Units to send').last())
+
+    // The button beside the search opens it.
+    await page.getByRole('button', { name: '+ Add item' }).click()
+    await expect(page.getByTestId('search-combobox-option').first()).toBeVisible()
   })
 
   test('Purchase Order: the item search follows the list', async ({ page }) => {

@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   useForm,
   useWatch,
@@ -512,6 +512,7 @@ export default function CreateTransferModal({
 
   const { fields, append, remove } = useFieldArray({ control, name: 'lines' })
   const { ref: addItemBarRef, reveal: revealAddItemBar } = useRevealOnAdd(fields.length)
+  const addItemSearchRef = useRef<HTMLDivElement>(null)
   const fromId = watch('fromWarehouseId')
   const transferDate = watch('transferDate')
   const expectedArrival = watch('expectedArrival')
@@ -1239,31 +1240,41 @@ export default function CreateTransferModal({
                     stockbook — each line names its serial. */}
               <div
                 ref={addItemBarRef}
-                className={`scroll-mb-24 border-t border-[#eeeef1] px-[18px] py-3 ${isDispatchMode ? 'hidden' : ''}`}
+                className={`flex scroll-mb-24 items-center gap-2 border-t border-[#eeeef1] px-[18px] py-3 ${isDispatchMode ? 'hidden' : ''}`}
               >
-                <ItemSearchCombobox
-                  key={addItemKey}
-                  value=""
-                  onChange={() => {}}
-                  onSelect={(option) => {
-                    revealAddItemBar()
-                    append({
-                      itemId: option.id,
-                      quantity: 1,
-                      itemLabel: option.primary,
-                      itemSku: option.secondary,
-                    })
-                    // The box never holds a confirmed value of its own —
-                    // remount it so it drops straight back to a blank
-                    // "add another" state instead of showing the last pick.
-                    setAddItemKey((k) => k + 1)
-                  }}
-                  placeholder="Add item — search name or SKU…"
-                  stockWarehouseId={fromId || undefined}
-                  stockFromOtherBranch
-                  // A caravan sends only what it holds — no catalog tail.
-                  stockOnly={isCaravanBranch(fromWarehouse?.branch)}
-                />
+                <div ref={addItemSearchRef} className="min-w-0 flex-1">
+                  <ItemSearchCombobox
+                    key={addItemKey}
+                    value=""
+                    onChange={() => {}}
+                    onSelect={(option) => {
+                      revealAddItemBar()
+                      append({
+                        itemId: option.id,
+                        quantity: 1,
+                        itemLabel: option.primary,
+                        itemSku: option.secondary,
+                      })
+                      // The box never holds a confirmed value of its own —
+                      // remount it so it drops straight back to a blank
+                      // "add another" state instead of showing the last pick.
+                      setAddItemKey((k) => k + 1)
+                    }}
+                    placeholder="Add item — search name or SKU…"
+                    stockWarehouseId={fromId || undefined}
+                    stockFromOtherBranch
+                    // A caravan sends only what it holds — no catalog tail.
+                    stockOnly={isCaravanBranch(fromWarehouse?.branch)}
+                  />
+                </div>
+                {/* Opens the search beside it, as on the Purchase Order. */}
+                <button
+                  type="button"
+                  onClick={() => addItemSearchRef.current?.querySelector('button')?.click()}
+                  className="shrink-0 rounded-[7px] border border-[#ddd0f7] bg-[#f1ebfb] px-3 py-1.5 text-[12.5px] font-medium text-[#3f1490] hover:bg-[#e8ddfa]"
+                >
+                  + Add item
+                </button>
               </div>
             </div>
           </div>
