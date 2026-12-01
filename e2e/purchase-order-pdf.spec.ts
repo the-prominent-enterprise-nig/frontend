@@ -1,87 +1,60 @@
-import { test, expect } from '@playwright/test'
-import { gotoReady, fillStable } from './utils'
+import { test, expect, type APIRequestContext } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
+import { gotoReady } from './utils'
 
-// Scenario 10 (Purchasing & AP) Part 7 — PO PDF download, additive to the
-// existing "Send to supplier" status action. printInventoryDocument() opens
-// a new window via window.open() — Playwright surfaces that as a 'popup'
-// event on the originating page. Self-cleaning: cancels the draft PO it
-// creates (no hard delete exists via the UI).
+// Scenario 10 (Purchasing & AP) Part 7 — PO PDF download from the list row.
+// The order is made through the API (the list no longer has its own "new order"
+// button) and the row action saves `<code>.pdf`. What is on the pages is covered
+// by purchase-order-print-pages.spec.ts. Self-cleaning: cancels the draft PO it
+// creates (no hard delete exists).
+
+async function post(
+  request: APIRequestContext,
+  url: string,
+  data: object
+): Promise<{ id: string; code: string }> {
+  const res = await request.post(url, { data })
+  expect(res.ok(), await res.text()).toBeTruthy()
+  return (await res.json()) as { id: string; code: string }
+}
+
+async function createOrder(request: APIRequestContext): Promise<{ id: string; code: string }> {
+  const stamp = String(Date.now())
+  const supplier = await post(request, '/api/suppliers', {
+    code: `EPDF-${stamp.slice(-8)}`,
+    name: `E2E PO PDF Supplier ${stamp}`,
+  })
+  const warehouses = await (
+    await request.get('/api/inventory/warehouses?limit=1&status=active&standaloneOnly=true')
+  ).json()
+  const items = await (await request.get('/api/inventory/items?limit=1')).json()
+  return post(request, '/api/procurement/purchase-orders', {
+    supplierId: supplier.id,
+    warehouseId: warehouses.data[0].id,
+    lines: [{ itemId: items.data[0].id, quantity: 2, unitPrice: 400 }],
+  })
+}
+
 test.describe('Inventory — Purchase Order PDF download', () => {
-  test('downloads a PO document via window.open with the right content', async ({ page }) => {
-    await gotoReady(page, '/inventory/purchase-orders')
+  test('the list row downloads the order as a PDF named after it', async ({ page }) => {
+    const po = await createOrder(page.request)
+    try {
+      await gotoReady(page, '/inventory/purchase-orders')
+      const row = page.getByRole('row').filter({ hasText: po.code })
+      await expect(row.first()).toBeVisible({ timeout: 30_000 })
 
-    await page.getByRole('button', { name: 'New Purchase Order' }).click()
-    await expect(page.getByRole('heading', { name: 'New Purchase Order' })).toBeVisible({
-      timeout: 10_000,
-    })
+      const [file] = await Promise.all([
+        page.waitForEvent('download', { timeout: 60_000 }),
+        row.getByRole('button', { name: 'Download PDF' }).first().click(),
+      ])
 
-    const supplierInput = page.getByPlaceholder('Search supplier by name or code…')
-    await supplierInput.click()
-    await supplierInput.fill('a')
-    const supplierDropdown = page.locator('div.fixed.z-100')
-    await expect(supplierDropdown).toBeVisible({ timeout: 10_000 })
-    await supplierDropdown.locator('button').first().click()
-
-    // Warehouse — required since Scenario 27 (a PO must always specify its
-    // real destination warehouse now, not an editable-later "Branch" field).
-    await page.locator('select').first().selectOption({ index: 1 })
-
-    const itemInput = page.getByPlaceholder('Search item by name or SKU…')
-    await itemInput.click()
-    await itemInput.fill('a')
-    const itemDropdown = page.locator('div.fixed.z-100')
-    await expect(itemDropdown).toBeVisible({ timeout: 10_000 })
-    await itemDropdown.locator('button').first().click()
-
-    const numberInputs = page.locator('input[type="number"]')
-    await fillStable(numberInputs.nth(0), '2')
-    await fillStable(numberInputs.nth(1), '400')
-
-    await page.getByRole('button', { name: 'Create Purchase Order' }).click()
-    await expect(page.getByRole('heading', { name: 'New Purchase Order' })).toHaveCount(0, {
-      timeout: 10_000,
-    })
-
-    // createMutation's onSuccess (usePurchaseOrders.ts) fires
-    // queryClient.invalidateQueries() without awaiting it, and since the
-    // list already has cached data, `isLoading` (which drives the
-    // .animate-pulse skeleton) never flips true for that background
-    // refetch — so waiting on the skeleton gives no real signal the list
-    // has caught up. Assert on the row's own content instead (auto-retries
-    // against the DOM until React re-renders with the refetched data)
-    // rather than a bare visibility check, before trusting "first row" is
-    // this PO.
-    const firstRow = page.locator('tbody tr').first()
-    await expect(firstRow).toContainText('₱800.00', { timeout: 15_000 })
-    const poCode = (await firstRow.locator('td').first().textContent())?.trim()
-    expect(poCode).toBeTruthy()
-    const row = page.locator('tbody tr', { hasText: poCode as string })
-
-    // IconBtn (PurchaseOrderList.tsx) renders `title` as a custom hover
-    // tooltip only, not a native title="" attribute — target the Download
-    // icon (lucide-download) instead of a title-attribute selector.
-    const [popup] = await Promise.all([
-      page.waitForEvent('popup'),
-      row.locator('button:has(svg.lucide-download)').click(),
-    ])
-    await popup.waitForLoadState('domcontentloaded')
-    await expect(popup.locator('h1')).toHaveText(poCode ?? '')
-    await expect(popup.getByText('Purchase Order', { exact: false })).toBeVisible()
-    await popup.close()
-
-    // Cleanup — cancel the draft PO (no hard delete exists via the UI).
-    await row.locator('button:has(svg.lucide-ban)').click()
-    await expect(page.getByRole('heading', { name: 'Cancel Purchase Order' })).toBeVisible({
-      timeout: 10_000,
-    })
-    await fillStable(
-      page.getByPlaceholder('Provide a reason for cancelling this purchase order…'),
-      'E2E test cleanup'
-    )
-    await page.getByRole('button', { name: 'Cancel Order' }).click()
-    await expect(page.getByRole('heading', { name: 'Cancel Purchase Order' })).toHaveCount(0, {
-      timeout: 10_000,
-    })
-    await expect(row).toContainText('Cancelled', { timeout: 10_000 })
+      expect(file.suggestedFilename()).toBe(`${po.code}.pdf`)
+      const bytes = await readFile(await file.path())
+      expect(bytes.subarray(0, 5).toString()).toBe('%PDF-')
+    } finally {
+      await page.request.patch(`/api/procurement/purchase-orders/${po.id}/cancel`, {
+        data: { reason: 'E2E test cleanup' },
+      })
+    }
   })
 })
