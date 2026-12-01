@@ -271,6 +271,10 @@ export type PosPaymentMethod =
   | 'tpf'
   | 'qr'
   | 'custom'
+  // Docket NIG #104 — the customer's unapplied deposit used as payment at
+  // Checkout. Only the server creates it (POST /pos/transactions/:id/customer-deposit);
+  // never a configurable method.
+  | 'customer_deposit'
 
 // Which financing an installment line runs on: NIG's own underwriting
 // (inhouse, the default) or an outside financing company that pays NIG in

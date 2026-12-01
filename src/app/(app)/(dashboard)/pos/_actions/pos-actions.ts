@@ -392,6 +392,60 @@ export async function addPayment(
   }
 }
 
+/** Docket NIG #104 — what a customer has in unapplied deposits, for the
+ * Checkout's "Customer deposit available" box: the amount, and the date of the
+ * oldest deposit that still has some left (the one the cashier draws first). */
+export interface CustomerDepositBalance {
+  available: number
+  oldestDate: string | null
+}
+
+export async function getCustomerDepositBalance(
+  customerId: string
+): Promise<ApiResponse<CustomerDepositBalance>> {
+  try {
+    const result = await api.get<{
+      available: number
+      deposits: { date: string; available: number }[]
+    }>(`/accounting/customer-deposits/customers/${customerId}`)
+    if (!result.success || !result.data) {
+      return { success: false, error: result.error || 'Failed to load the customer deposit' }
+    }
+    const oldest = (result.data.deposits ?? []).find((d) => Number(d.available) > 0.009)
+    return {
+      success: true,
+      data: {
+        available: Number(result.data.available ?? 0),
+        oldestDate: oldest?.date ?? null,
+      },
+    }
+  } catch {
+    return { success: false, error: 'Failed to load the customer deposit' }
+  }
+}
+
+/** Docket NIG #104 — pay part or all of a sale from the customer's deposit:
+ * its cash lines, or (with installmentScheduleId) one in-house plan's down
+ * payment. The backend caps it at what is due and what the customer has. */
+export async function applyCustomerDeposit(
+  transactionId: string,
+  input: { amount: number; installmentScheduleId?: string }
+): Promise<ApiResponse<unknown>> {
+  try {
+    const result = await api.post<unknown>(
+      `/pos/transactions/${transactionId}/customer-deposit`,
+      input
+    )
+    if (!result.success) {
+      return { success: false, error: result.error || 'Failed to apply the customer deposit' }
+    }
+    revalidateTag(TAGS.transaction(transactionId), 'max')
+    return { success: true, data: result.data }
+  } catch {
+    return { success: false, error: 'Failed to apply the customer deposit' }
+  }
+}
+
 // Scenario 03, Part 3 — "Reserve" checkout mode never creates a
 // PosTransaction; it creates a SkuReservation (+ optional CustomerAdvance
 // deposit) instead. Surfaced at /pos/reservations (Part 7).

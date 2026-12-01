@@ -56,6 +56,8 @@ import {
   itemLookup,
   createTransaction,
   addPayment,
+  applyCustomerDeposit,
+  getCustomerDepositBalance,
   validatePromoCode,
   parkSale,
   searchCustomersAndEmployees,
@@ -91,6 +93,7 @@ import {
   type SerialNumberRecord,
   type PosPriceUseType,
 } from '../_actions/pos-actions'
+import type { CustomerDepositBalance } from '../_actions/pos-actions'
 import { useNotificationsSocket } from '@/src/libs/hooks/useNotificationsSocket'
 import { SearchCombobox, type SearchComboboxOption } from '@/src/components/ui/SearchCombobox'
 import {
@@ -359,6 +362,7 @@ const PAYMENT_LABELS: Record<PosPaymentMethod, string> = {
   tpf: 'TPF Settlement',
   qr: 'QR',
   custom: 'Custom',
+  customer_deposit: 'Customer Deposit',
 }
 
 /** Payment methods withheld from the till (client, 2026-10-01 — "just hide
@@ -1166,6 +1170,17 @@ export default function CheckoutPage() {
   // single-item mode that never creates a PosTransaction at all — kept as
   // its own top-level toggle since it isn't a payment mode a line can pick.
   const [saleMode, setSaleMode] = useState<'sale' | 'reserve'>('sale')
+
+  // Docket NIG #104 — the picked customer's unapplied deposit (null = the
+  // lookup failed, which is not the same as none), and whether the cashier
+  // has applied it to this sale.
+  const [customerDeposit, setCustomerDeposit] = useState<CustomerDepositBalance | null>({
+    available: 0,
+    oldestDate: null,
+  })
+  const [customerDepositLoading, setCustomerDepositLoading] = useState(false)
+  const customerDepositRequestRef = useRef(0)
+  const [depositOn, setDepositOn] = useState(false)
 
   // Installment financing — financingTerms is shared (fetched once), but
   // the term/down-payment/preview a cashier picks are per cart LINE now,
@@ -2526,6 +2541,29 @@ export default function CheckoutPage() {
   const regularTenderTarget = Math.round((cashLinesTotal + tpfCollectedAtRegister) * 100) / 100
   const tenderTarget = Math.round((regularTenderTarget + installmentDownPaymentsTotal) * 100) / 100
 
+  // Docket NIG #104 — the customer's deposit, applied, pays what is due now
+  // (a cash sale's total, an in-house plan's down payment) up to that and no
+  // more; the cash/card rows only cover what is left (payTarget). Not on a TPF
+  // or X-Deal cart, in reserve mode or offline. "Total due now" stays the
+  // sale's own figure.
+  const depositEligible =
+    saleMode === 'sale' &&
+    !isOffline &&
+    !xDealActive &&
+    tpfInstallmentCartLines.length === 0 &&
+    !!selectedCustomer &&
+    tenderTarget > 0
+  const depositAvailable = customerDeposit?.available ?? 0
+  const depositCap = depositEligible
+    ? Math.round(Math.min(depositAvailable, tenderTarget) * 100) / 100
+    : 0
+  const depositUsed = depositOn ? depositCap : 0
+  const payTarget = Math.round((tenderTarget - depositUsed) * 100) / 100
+  const depositCoversAll = depositUsed > 0 && payTarget <= 0.009
+  // The mockup's wording: a down payment when the cart has no cash lines.
+  const depositPaysDownPayment =
+    inhouseInstallmentCartLines.length > 0 && cashCartLines.length === 0
+
   // CR Number (collection receipt) is optional, a down payment's included
   // (Oct 29 UAT POS-14). A payment's own reference stays required where it
   // can't go through without one: QR / Billers / etc. (or whatever the
@@ -2559,13 +2597,13 @@ export default function CheckoutPage() {
   const feeInPaymentBox =
     saleMode === 'sale' &&
     !isOffline &&
-    tenderTarget > 0 &&
+    payTarget > 0 &&
     deliveryFeeAmount > 0 &&
     delivery.tender === 'cash_on_hand' &&
     payments.some((p) => canGiveChange(p, firstRowIsCheck))
       ? deliveryFeeAmount
       : 0
-  const paymentBoxTarget = Math.round((tenderTarget + feeInPaymentBox) * 100) / 100
+  const paymentBoxTarget = Math.round((payTarget + feeInPaymentBox) * 100) / 100
 
   const totalPaid = Math.round(payments.reduce((s, p) => s + (p.amount || 0), 0) * 100) / 100
   const balance = Math.max(0, Math.round((paymentBoxTarget - totalPaid) * 100) / 100)
@@ -2577,7 +2615,7 @@ export default function CheckoutPage() {
   // pure-TPF cart: their down payment is recorded inside the create request,
   // under the one method Item Payment Mode describes.
   const mixedPaymentAllowed =
-    saleMode === 'sale' && !isOffline && !xDealActive && !isPureTpfCart && tenderTarget > 0
+    saleMode === 'sale' && !isOffline && !xDealActive && !isPureTpfCart && payTarget > 0
   const mixedPaymentActive = saleMode === 'sale' && payments.length > 1
   const tenderChoices = availableTenders(enabledPaymentMethods)
   const firstRowTender: DeliveryFeeTender = (() => {
@@ -2607,7 +2645,7 @@ export default function CheckoutPage() {
   const paymentIssues = mixedPaymentActive
     ? mixedPaymentIssues({
         payments,
-        tenderTarget,
+        tenderTarget: payTarget,
         balance,
         transactionCr: saleHasDownPayment,
         reference: (p, i) => ({
@@ -2756,17 +2794,11 @@ export default function CheckoutPage() {
   // explicitly choose Cash or Credit/Debit first (installmentPaymentMethod)
   // rather than silently defaulting to whatever's first configured.
   useEffect(() => {
-    if (saleMode !== 'sale' || tenderTarget <= 0 || payments.length > 0) return
+    if (saleMode !== 'sale' || payTarget <= 0 || payments.length > 0) return
     if (installmentCartLines.length > 0 && !installmentPaymentMethod) return
     addPaymentRow()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    saleMode,
-    tenderTarget,
-    payments.length,
-    installmentCartLines.length,
-    installmentPaymentMethod,
-  ])
+  }, [saleMode, payTarget, payments.length, installmentCartLines.length, installmentPaymentMethod])
 
   // Symmetric cleanup: if every cart line moves off cash/TPF (e.g. the last
   // one gets switched to installment), the row the effect above added must
@@ -2774,9 +2806,9 @@ export default function CheckoutPage() {
   // block below and shows a stale, meaningless "Total Tendered" for a bucket
   // that no longer has anything in it.
   useEffect(() => {
-    if (saleMode !== 'sale' || tenderTarget > 0 || payments.length === 0) return
+    if (saleMode !== 'sale' || payTarget > 0 || payments.length === 0) return
     setPayments([])
-  }, [saleMode, tenderTarget, payments.length])
+  }, [saleMode, payTarget, payments.length])
 
   // Scenario 37 — keep every payment row that's still on its default (the
   // cashier hasn't picked a different method from the row's own dropdown)
@@ -3062,6 +3094,25 @@ export default function CheckoutPage() {
   useEffect(() => {
     setDismissedApplicationIds(new Set())
   }, [selectedCustomerId])
+  // Docket NIG #104 — the customer's deposit, looked up on pick (same stale-
+  // response guard as the credit applications above). A new customer starts
+  // with the deposit not applied.
+  useEffect(() => {
+    const requestId = ++customerDepositRequestRef.current
+    setDepositOn(false)
+    if (!selectedCustomerId || isOffline) {
+      setCustomerDeposit({ available: 0, oldestDate: null })
+      setCustomerDepositLoading(false)
+      return
+    }
+    setCustomerDeposit({ available: 0, oldestDate: null })
+    setCustomerDepositLoading(true)
+    getCustomerDepositBalance(selectedCustomerId).then((res) => {
+      if (requestId !== customerDepositRequestRef.current) return
+      setCustomerDepositLoading(false)
+      setCustomerDeposit(res.success && res.data ? res.data : null)
+    })
+  }, [selectedCustomerId, isOffline])
   useEffect(() => {
     const requestId = ++customerApplicationsRequestRef.current
     if (!selectedCustomerId) {
@@ -5415,7 +5466,12 @@ export default function CheckoutPage() {
     // Down payment — forced explicit choice before its amount can even be
     // tendered, same as before the down payment shared this pool.
     // An X-Deal with nothing paid now has nothing to choose a method for.
-    if (installmentCartLines.length > 0 && !installmentPaymentMethod && !dpCollectsNothing) {
+    if (
+      installmentCartLines.length > 0 &&
+      !installmentPaymentMethod &&
+      !dpCollectsNothing &&
+      payTarget > 0.009
+    ) {
       setError(
         xDealActive
           ? 'Choose how the cash portion will be paid — Cash or Credit/Debit Card.'
@@ -5424,7 +5480,7 @@ export default function CheckoutPage() {
       return
     }
 
-    if (tenderTarget > 0) {
+    if (payTarget > 0) {
       if (payments.length === 0) {
         setError('Add at least one payment method.')
         return
@@ -5818,6 +5874,38 @@ export default function CheckoutPage() {
 
       // Scenario 68 — an X-Deal's down payment was recorded with the sale.
       if (tenderTarget > 0 && !xDealActive) {
+        // Docket NIG #104 — the customer's deposit is applied first, before any
+        // cash is recorded: the sale's cash lines, then each in-house plan's
+        // down payment, in the same order the rows below fill them. The rows
+        // then only cover what the deposit left. If it fails, stop here — no
+        // cash has been taken against the sale yet.
+        const depositBySchedule = new Map<string, number>()
+        let depositToRegular = 0
+        if (depositUsed > 0.009) {
+          depositToRegular = Math.round(Math.min(depositUsed, regularTenderTarget) * 100) / 100
+          let depositLeft = Math.round((depositUsed - depositToRegular) * 100) / 100
+          const portions: { amount: number; installmentScheduleId?: string }[] = []
+          if (depositToRegular > 0.009) portions.push({ amount: depositToRegular })
+          for (const schedule of txData?.installmentSchedules ?? []) {
+            if (depositLeft <= 0.009) break
+            const take = Math.round(Math.min(depositLeft, Number(schedule.downPayment)) * 100) / 100
+            if (take <= 0.009) continue
+            portions.push({ amount: take, installmentScheduleId: schedule.id })
+            depositBySchedule.set(schedule.id, take)
+            depositLeft = Math.round((depositLeft - take) * 100) / 100
+          }
+          for (const portion of portions) {
+            const depositRes = await applyCustomerDeposit(txId, portion)
+            if (!depositRes.success) {
+              setError(
+                `Transaction created but the customer deposit could not be applied: ${depositRes.error}`
+              )
+              setSubmitting(false)
+              return
+            }
+          }
+        }
+
         // The merged payments pool covers cash/TPF first, then whatever's
         // left over goes to the down payment below — same rows can straddle
         // both if the cashier tendered it all in one go. (A delivery fee is
@@ -5901,7 +5989,9 @@ export default function CheckoutPage() {
         // A pure-TPF cart's down payment is already recorded by create()
         // (its own PosPayment row, CR number and JE line), so tendering it
         // again here would double the drawer cash and the posting.
-        let remaining = isPureTpfCart ? 0 : regularTenderTarget
+        let remaining = isPureTpfCart
+          ? 0
+          : Math.round((regularTenderTarget - depositToRegular) * 100) / 100
         for (let i = 0; i < rows.length && remaining > 0.009; i++) {
           const take = parseFloat(Math.min(rows[i].amount, remaining).toFixed(2))
           if (take <= 0) continue
@@ -5925,7 +6015,7 @@ export default function CheckoutPage() {
           while (rowIdx < rows.length && leftover(rowIdx) <= 0.009) rowIdx++
           let remainingInRow = rowIdx < rows.length ? leftover(rowIdx) : 0
           for (const schedule of txData.installmentSchedules) {
-            let need = Number(schedule.downPayment)
+            let need = Number(schedule.downPayment) - (depositBySchedule.get(schedule.id) ?? 0)
             while (need > 0.009 && rowIdx < rows.length) {
               const row = rows[rowIdx]
               const take = parseFloat(Math.min(need, remainingInRow).toFixed(2))
@@ -7081,6 +7171,54 @@ export default function CheckoutPage() {
                       </button>
                     </div>
                   </div>
+
+                  {/* Docket NIG #104 — the customer's unapplied deposit, so the
+                    cashier knows it can pay this sale. */}
+                  {saleMode === 'sale' &&
+                    !isOffline &&
+                    (customerDepositLoading ? (
+                      <p
+                        className="mt-2 flex items-center gap-1.5 text-xs text-gray-600"
+                        data-testid="customer-deposit-loading"
+                      >
+                        <Loader2 size={12} className="animate-spin" />
+                        Checking customer deposit…
+                      </p>
+                    ) : customerDeposit === null ? (
+                      <p
+                        className="mt-2 text-xs text-gray-500"
+                        data-testid="customer-deposit-error"
+                      >
+                        Couldn&apos;t check the customer&apos;s deposit.
+                      </p>
+                    ) : customerDeposit.available > 0.009 ? (
+                      <div
+                        className="mt-2 flex items-start justify-between gap-3 rounded-lg border border-green-200 bg-green-50 px-3 py-2"
+                        data-testid="customer-deposit-available"
+                      >
+                        <div>
+                          <p className="text-[13px] font-semibold text-green-800">
+                            Customer deposit available
+                          </p>
+                          <p className="text-[12px] text-green-800">
+                            {customerDeposit.oldestDate
+                              ? `Received ${new Date(customerDeposit.oldestDate).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'Asia/Manila' })} · unapplied`
+                              : 'Unapplied'}
+                          </p>
+                          <p className="text-[12px] text-green-800">
+                            {depositPaysDownPayment
+                              ? 'Cashier can use up to the down payment only'
+                              : 'Cashier can use up to the amount due only'}
+                          </p>
+                        </div>
+                        <p
+                          className="text-lg font-bold text-green-800"
+                          data-testid="customer-deposit-amount"
+                        >
+                          {fmt(customerDeposit.available)}
+                        </p>
+                      </div>
+                    ) : null)}
 
                   {/* Approved credit applications on file — visible as soon as the
                     customer is picked, not only once the cart has an installment
@@ -8838,7 +8976,7 @@ export default function CheckoutPage() {
                       </button>
                     ))}
                   </div>
-                  {!installmentPaymentMethod && (
+                  {!installmentPaymentMethod && payTarget > 0.009 && (
                     <p className="mt-1.5 text-[12px] text-amber-700">
                       Required before checkout can be completed.
                     </p>
@@ -8856,6 +8994,71 @@ export default function CheckoutPage() {
                   >
                     <Plus size={11} /> Add
                   </button>
+                </div>
+              )}
+
+              {/* Docket NIG #104 — pay from the customer's deposit, up to what
+                is due now. Applied, it leaves only the rest for Cash or Card. */}
+              {depositEligible && depositAvailable > 0.009 && (
+                <div
+                  data-testid="customer-deposit-payment"
+                  className="mb-3 rounded-lg border border-green-300 bg-green-50/60 p-2.5"
+                >
+                  <button
+                    type="button"
+                    data-testid="apply-customer-deposit"
+                    aria-pressed={depositUsed > 0}
+                    onClick={() => setDepositOn((on) => !on)}
+                    className={`w-full rounded-lg border-2 px-3 py-2 text-[14px] font-semibold transition-colors ${
+                      depositUsed > 0
+                        ? 'border-green-600 bg-green-100 text-green-900'
+                        : 'border-green-500 bg-white text-green-800 hover:bg-green-50'
+                    }`}
+                  >
+                    {depositUsed > 0
+                      ? `Customer deposit applied · ${fmt(depositUsed)}`
+                      : `Apply Customer Deposit · ${fmt(depositCap)}`}
+                  </button>
+                  {depositUsed > 0 && (
+                    <dl className="mt-2 space-y-1 text-[12px] text-gray-700">
+                      <div className="flex justify-between">
+                        <dt>
+                          Limit:{' '}
+                          {depositPaysDownPayment
+                            ? 'down payment amount'
+                            : 'amount due on this sale'}
+                        </dt>
+                        <dd>{fmt(tenderTarget)}</dd>
+                      </div>
+                      <div className="flex justify-between">
+                        <dt>
+                          {depositPaysDownPayment
+                            ? 'Applied to down payment'
+                            : 'Applied to this sale'}
+                        </dt>
+                        <dd data-testid="customer-deposit-applied">{fmt(depositUsed)}</dd>
+                      </div>
+                      <div className="flex justify-between">
+                        <dt>Deposit balance after sale</dt>
+                        <dd data-testid="customer-deposit-balance-after">
+                          {fmt(Math.round((depositAvailable - depositUsed) * 100) / 100)}
+                        </dd>
+                      </div>
+                    </dl>
+                  )}
+                  {depositUsed > 0 && payTarget > 0.009 && (
+                    <p className="mt-1.5 text-[12px] font-medium text-amber-700">
+                      Collect the remaining {fmt(payTarget)} by Cash or Card below.
+                    </p>
+                  )}
+                  {depositCoversAll && (
+                    <p
+                      className="mt-1.5 text-sm font-semibold text-green-700"
+                      data-testid="deposit-still-to-collect"
+                    >
+                      Still to collect {fmt(0)}
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -9398,13 +9601,25 @@ export default function CheckoutPage() {
                 <div>
                   <p className="text-xs font-semibold text-gray-600">Total due now</p>
                   <p className="text-[11px] text-gray-500" data-testid="confirm-total-note">
-                    {installmentCartLines.length > 0
-                      ? `Down payment${deliveryFeeAmount > 0 ? ' + delivery' : ''} · sale total ${fmt(totalAmount)}`
-                      : `Full payment${deliveryFeeAmount > 0 ? ' incl. delivery' : ''}`}
+                    {depositUsed > 0
+                      ? `${
+                          depositCoversAll
+                            ? depositPaysDownPayment
+                              ? 'Down payment covered by deposit'
+                              : 'Sale covered by deposit'
+                            : `Deposit ${fmt(depositUsed)} applied`
+                        } · sale total ${fmt(totalAmount)}`
+                      : installmentCartLines.length > 0
+                        ? `Down payment${deliveryFeeAmount > 0 ? ' + delivery' : ''} · sale total ${fmt(totalAmount)}`
+                        : `Full payment${deliveryFeeAmount > 0 ? ' incl. delivery' : ''}`}
                   </p>
                 </div>
                 <p className="text-2xl font-bold text-prominent-purple-900">
-                  {fmt(tenderTargetWithDeliveryFee)}
+                  {fmt(
+                    depositUsed > 0
+                      ? Math.round((payTarget + deliveryFeeAmount) * 100) / 100
+                      : tenderTargetWithDeliveryFee
+                  )}
                 </p>
               </div>
             )}
@@ -9459,7 +9674,8 @@ export default function CheckoutPage() {
                                 : saleMode === 'sale' &&
                                     installmentCartLines.length > 0 &&
                                     !installmentPaymentMethod &&
-                                    !dpCollectsNothing
+                                    !dpCollectsNothing &&
+                                    payTarget > 0.009
                                   ? xDealActive
                                     ? 'Choose how the cash portion is paid'
                                     : 'Choose a down payment method'
@@ -9479,15 +9695,17 @@ export default function CheckoutPage() {
                                               ? 'Insufficient loyalty points'
                                               : needsManagerOverride && !managerOverrideApproved
                                                 ? 'Manager override required'
-                                                : cart.some((l) => l.isSerialTracked)
-                                                  ? 'Checkout'
-                                                  : saleMode === 'reserve'
-                                                    ? `Reserve Item${totalPaid > 0 ? ` — Deposit ${fmt(totalPaid)}` : ''}`
-                                                    : allCharge
-                                                      ? 'Issue Charge Invoice'
-                                                      : allInstallment
-                                                        ? 'Create Installment Plan'
-                                                        : 'Confirm Sale'
+                                                : saleMode === 'sale' && depositCoversAll
+                                                  ? 'Complete sale and issue invoice'
+                                                  : cart.some((l) => l.isSerialTracked)
+                                                    ? 'Checkout'
+                                                    : saleMode === 'reserve'
+                                                      ? `Reserve Item${totalPaid > 0 ? ` — Deposit ${fmt(totalPaid)}` : ''}`
+                                                      : allCharge
+                                                        ? 'Issue Charge Invoice'
+                                                        : allInstallment
+                                                          ? 'Create Installment Plan'
+                                                          : 'Confirm Sale'
 
               const colorClass =
                 saleMode === 'reserve'
