@@ -25,6 +25,8 @@ import {
   saveListFilters,
   useHydrated,
 } from '../_utils/list-filters'
+import { transactionBranchOptions, transactionCaravanOptions } from '../_utils/branch-options'
+import { terminalPlaceName } from '@/src/libs/format/locationLabel'
 
 const typeColor: Record<string, string> = {
   sale: 'bg-blue-100 text-blue-700',
@@ -172,17 +174,35 @@ function TransactionsListView({
   const [branchPick, setBranchPick] = useState<BranchPick | null>(initial.branchPick)
   // A pick lapses when the top-bar branch changes under it, so the switcher
   // still wins whenever someone uses it.
-  const branchFilter =
+  const pickedBranch =
     branchPick && branchPick.under === branchId ? branchPick.value : (branchId ?? '')
-  const setBranchFilter = (value: string): void => setBranchPick({ under: branchId, value })
+  // A new branch pick drops the caravan pick — it may be another branch's.
+  const setBranchFilter = (value: string): void => {
+    setBranchPick({ under: branchId, value })
+    setCaravanPick('')
+  }
   // A branch-assigned user is always served their own branch by the backend,
   // whatever is asked for — so a picker would only pretend to filter.
   const branchPickerVisible = !session.branchId
-  const branches = useBranches()
-  const branchOptions = [
-    { value: '', label: 'All branches' },
-    ...(branches.data?.data ?? []).map((b) => ({ value: b.id, label: b.name })),
-  ]
+  // Ended and closed caravans stay pickable in the Caravan filter — a
+  // caravan's paper invoices often arrive after it has wrapped up.
+  const branches = useBranches({ includeEnded: true })
+  const allBranches = branches.data?.data ?? []
+  const branchOptions = transactionBranchOptions(allBranches)
+  const [caravanPick, setCaravanPick] = useState(initial.caravan)
+  // The top-bar switcher lists running caravans, so the branch in force can
+  // be one. Branch lists only real branches, so show it as its host there and
+  // as itself in Caravan — the same sales either way.
+  const caravanInForce = allBranches.find((b) => b.id === pickedBranch && b.isTemporary)
+  const branchFilter = caravanInForce?.hostBranchId ?? pickedBranch
+  const caravanFilter = caravanPick || (caravanInForce?.id ?? '')
+  // The Caravan filter narrows within the branch scope (the backend keeps a
+  // branch-assigned user to their own branch either way), so it lists only
+  // the caravans that branch hosted.
+  const caravanOptions = transactionCaravanOptions(
+    allBranches,
+    session.branchId ?? (branchFilter || null)
+  )
   const [sortDir, setSortDir] = useState<SortDir>(initial.sort)
 
   const [filters, setFilters] = useState(initial.filters)
@@ -200,16 +220,24 @@ function TransactionsListView({
     return () => clearTimeout(timer)
   }, [search])
   // Remember what is in force — the applied filters, the searched text, this
-  // page's own branch pick and the sort — for when the clerk comes back.
+  // page's own branch and caravan picks and the sort — for when the clerk
+  // comes back.
   useEffect(() => {
-    saveListFilters({ search: debouncedSearch, filters: applied, branchPick, sort: sortDir })
-  }, [debouncedSearch, applied, branchPick, sortDir])
+    saveListFilters({
+      search: debouncedSearch,
+      filters: applied,
+      branchPick,
+      caravan: caravanPick,
+      sort: sortDir,
+    })
+  }, [debouncedSearch, applied, branchPick, caravanPick, sortDir])
   const { data, isLoading, isFetching, refetch } = useTransactions(
     Object.fromEntries(
       Object.entries({
         ...applied,
         transactionNumber: debouncedSearch,
         branchId: branchFilter,
+        caravanId: caravanFilter,
       }).filter(([, v]) => v !== '')
     ) as Record<string, string>
   )
@@ -313,6 +341,25 @@ function TransactionsListView({
               />
             </div>
           )}
+          {/* Caravans pile up over time, so they have their own searchable
+              filter. Applies on pick, like Branch. w-44 so "Ended" fits
+              beside an event name. */}
+          <div className="w-44">
+            <label className="mb-1 block text-xs font-semibold text-gray-600">Caravan</label>
+            <SearchableSelect
+              value={caravanFilter}
+              onChange={(v) => {
+                // "All caravans" while the top-bar caravan is in force falls
+                // back to its host branch — otherwise it would stay picked.
+                if (!v && caravanInForce) setBranchFilter(caravanInForce.hostBranchId ?? '')
+                else setCaravanPick(v)
+              }}
+              options={caravanOptions}
+              placeholder="All caravans"
+              loading={branches.isLoading}
+              ariaLabel="Caravan"
+            />
+          </div>
           <div className="w-36">
             <label className="mb-1 block text-xs font-semibold text-gray-600">Status</label>
             <SearchableSelect
@@ -521,7 +568,14 @@ function TransactionsListView({
                       <InvoiceTypeCell tx={tx} />
                     </td>
                     <td className="px-5 py-3 text-gray-600">
-                      {tx.session?.terminal?.branch?.name ?? '—'}
+                      {/* A caravan's register is stored on its host branch —
+                          name the caravan, with its host underneath. */}
+                      {terminalPlaceName(tx.session?.terminal) ?? '—'}
+                      {tx.session?.terminal?.caravanBranch && tx.session.terminal.branch?.name && (
+                        <span className="block text-xs text-gray-400">
+                          Hosted at {tx.session.terminal.branch.name}
+                        </span>
+                      )}
                     </td>
                     <td className="px-5 py-3">
                       <span
