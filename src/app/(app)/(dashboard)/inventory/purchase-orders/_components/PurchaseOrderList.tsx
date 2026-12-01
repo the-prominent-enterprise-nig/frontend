@@ -39,7 +39,7 @@ import { SupplierSearchCombobox } from '@/src/components/inventory/SupplierSearc
 import { getBranches } from '@/src/app/(app)/(dashboard)/pos/price-lists/_actions/get-branches'
 import { getPurchaseOrder } from '../_actions/get-purchase-order'
 import { getPurchaseOrderDocument } from '../_actions/get-purchase-order-document'
-import { downloadReactNodeAsPdf } from '@/src/libs/print/htmlToPdf'
+import { downloadPagedNodeAsPdf } from '@/src/libs/print/htmlToPdf'
 import PurchaseOrderSheet, { type PurchaseOrderPrintDocument } from './PurchaseOrderSheet'
 import { showToast } from '@/src/components/ui/toast'
 import {
@@ -462,7 +462,7 @@ export function PurchaseOrderList({
   const buildAndDownloadPdf = async (po: PurchaseOrderSummary): Promise<void> => {
     const docRes = await getPurchaseOrderDocument(po.id)
     if (!docRes.success || !docRes.data) return
-    await downloadReactNodeAsPdf(
+    await downloadPagedNodeAsPdf(
       <PurchaseOrderSheet
         doc={docRes.data as PurchaseOrderPrintDocument}
         showPrices={showPrices}

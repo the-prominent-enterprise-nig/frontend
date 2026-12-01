@@ -5,6 +5,7 @@ import jsPDF from 'jspdf'
 // functions Tailwind v4's generated CSS uses, and throws instead of
 // rendering — this fork adds support for those color functions.
 import html2canvas from 'html2canvas-pro'
+import { layoutPages, whenReadyToMeasure } from './paginateDocument'
 
 /**
  * Renders a DOM element (a document "Sheet" component, already on screen) to
@@ -48,14 +49,11 @@ export async function downloadElementAsPdf(element: HTMLElement, filename: strin
   pdf.save(filename.endsWith('.pdf') ? filename : `${filename}.pdf`)
 }
 
-/**
- * Same as downloadElementAsPdf(), but for a document Sheet that has nothing
- * already open on screen to capture — a "Download" trigger with no preview
- * panel behind it (a list row action, a detail header icon). Mounts the
- * given element off-screen just long enough to render and capture it, then
- * tears it back down.
- */
-export async function downloadReactNodeAsPdf(node: ReactElement, filename: string): Promise<void> {
+/** Mounts an element off screen at the document panels' width, ready to be
+ * captured. The caller unmounts it. */
+async function mountOffscreen(
+  node: ReactElement
+): Promise<{ container: HTMLDivElement; unmount: () => void }> {
   const container = document.createElement('div')
   container.style.position = 'fixed'
   container.style.top = '0'
@@ -85,10 +83,66 @@ export async function downloadReactNodeAsPdf(node: ReactElement, filename: strin
     )
   )
 
+  return {
+    container,
+    unmount: () => {
+      root.unmount()
+      container.remove()
+    },
+  }
+}
+
+/** The width mountOffscreen renders at, and the height of an A4 page at it. */
+const PAGE_WIDTH_PX = 768
+const PAGE_HEIGHT_PX = Math.floor((PAGE_WIDTH_PX * 297) / 210)
+
+/** One picture per page box, each on its own A4 page. */
+async function savePagesAsPdf(pages: HTMLElement[], filename: string): Promise<void> {
+  const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
+  const pageWidth = pdf.internal.pageSize.getWidth()
+  const pageHeight = pdf.internal.pageSize.getHeight()
+  for (const [index, page] of pages.entries()) {
+    const canvas = await html2canvas(page, { scale: 2, useCORS: true, backgroundColor: '#ffffff' })
+    // A page holding one over-tall row is shrunk to fit rather than cut off.
+    const fit = Math.min(pageWidth / canvas.width, pageHeight / canvas.height)
+    if (index > 0) pdf.addPage()
+    pdf.addImage(
+      canvas.toDataURL('image/png'),
+      'PNG',
+      0,
+      0,
+      canvas.width * fit,
+      canvas.height * fit
+    )
+  }
+  pdf.save(filename.endsWith('.pdf') ? filename : `${filename}.pdf`)
+}
+
+/**
+ * Docket #108 — downloads a document whose every page carries its header and
+ * footer: the element's data-doc-* parts are laid out into page boxes (see
+ * paginateDocument) and each box becomes one PDF page. If the layout fails, the
+ * document is still downloaded the plain way.
+ */
+export async function downloadPagedNodeAsPdf(node: ReactElement, filename: string): Promise<void> {
+  const { container, unmount } = await mountOffscreen(node)
   try {
-    await downloadElementAsPdf(container, filename)
+    const source = container.firstElementChild as HTMLElement
+    const target = document.createElement('div')
+    let pages: HTMLElement[]
+    try {
+      await whenReadyToMeasure(source)
+      container.appendChild(target)
+      pages = layoutPages(source, target, PAGE_HEIGHT_PX)
+    } catch (error) {
+      console.error('document_pagination_failed', error)
+      target.remove()
+      await downloadElementAsPdf(container, filename)
+      return
+    }
+    await whenReadyToMeasure(target)
+    await savePagesAsPdf(pages, filename)
   } finally {
-    root.unmount()
-    container.remove()
+    unmount()
   }
 }

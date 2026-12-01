@@ -94,117 +94,125 @@ export default function PurchaseOrderSheet({
 
   return (
     <div className="bg-white px-5 py-6 text-[13px] text-gray-900 sm:px-8 sm:py-8">
-      <div className="flex items-start justify-between gap-4">
-        <h1 className="text-2xl font-bold text-prominent-purple-900">Purchase Order</h1>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src="/nig-logo.png"
-          alt="NIG Marketing"
-          className="h-16 w-auto object-contain sm:h-20"
-        />
-      </div>
-
-      <div className="mt-6 grid gap-7 md:grid-cols-3">
-        <div>
-          <p className="font-bold text-prominent-purple-900">{supplier?.name ?? '—'}</p>
-          <p className="mt-1 text-gray-700">{supplier?.address || '—'}</p>
+      {/* Docket #108 — the data-doc-* marks tell the page layout (see
+          libs/print/paginateDocument) what repeats on every page. */}
+      <div data-doc-header>
+        <div className="flex items-start justify-between gap-4">
+          <h1 className="text-2xl font-bold text-prominent-purple-900">Purchase Order</h1>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/nig-logo.png"
+            alt="NIG Marketing"
+            className="h-16 w-auto object-contain sm:h-20"
+          />
         </div>
-        {/* Right-aligned so the meta column sits against the divider, same
+
+        <div className="mt-6 grid gap-7 md:grid-cols-3">
+          <div>
+            <p className="font-bold text-prominent-purple-900">{supplier?.name ?? '—'}</p>
+            <p className="mt-1 text-gray-700">{supplier?.address || '—'}</p>
+          </div>
+          {/* Right-aligned so the meta column sits against the divider, same
             as the RR sheet. */}
-        <div className="text-right">
-          <MetaPair label="Issue date" value={docDate(po.orderDate)} />
-          <MetaPair label="Reference" value={po.code} />
-          <MetaPair label="Payee's TIN" value={supplier?.taxId || '—'} />
-        </div>
-        <div className="md:border-l md:border-gray-300 md:pl-7">
-          <p className="font-bold text-prominent-purple-900">
-            {enterprise?.companyLegalName ?? '—'}
-          </p>
-          <p className="mt-1 whitespace-pre-line text-gray-700">{enterprise?.address || '—'}</p>
-        </div>
-      </div>
-
-      {(destinationName || destinationAddress || po.deliveryInstructions) && (
-        // Laid out like the supplier block above: the destination in bold
-        // (the Location, or the instructions on a drop-ship), details under it.
-        <div className="mt-6">
-          {destinationName && (
-            <p className="font-bold text-prominent-purple-900">{destinationName}</p>
-          )}
-          {destinationAddress && <p className="mt-0.5 text-gray-700">{destinationAddress}</p>}
-          {po.deliveryInstructions && (
-            <p
-              className={
-                destinationName
-                  ? 'mt-0.5 text-gray-700'
-                  : 'whitespace-pre-line font-bold text-prominent-purple-900'
-              }
-            >
-              {po.deliveryInstructions}
+          <div className="text-right">
+            <MetaPair label="Issue date" value={docDate(po.orderDate)} />
+            <MetaPair label="Reference" value={po.code} />
+            <MetaPair label="Payee's TIN" value={supplier?.taxId || '—'} />
+          </div>
+          <div className="md:border-l md:border-gray-300 md:pl-7">
+            <p className="font-bold text-prominent-purple-900">
+              {enterprise?.companyLegalName ?? '—'}
             </p>
-          )}
+            <p className="mt-1 whitespace-pre-line text-gray-700">{enterprise?.address || '—'}</p>
+          </div>
         </div>
-      )}
-
-      <div className="mt-7 overflow-x-auto">
-        <table className="w-full border-collapse text-[12.5px]">
-          <thead>
-            <tr>
-              <th className={`${TH} w-[32px]`}>#</th>
-              <th className={TH}>Item</th>
-              <th className={`${TH} w-[8%]`}>Qty</th>
-              {showPrices && (
-                <>
-                  <th className={`${TH} w-[13%]`}>Unit price</th>
-                  <th className={`${TH} w-[14%]`}>Total</th>
-                </>
-              )}
-            </tr>
-          </thead>
-          <tbody>
-            {lines.map((l, i) => {
-              const qty = Number(l.quantity ?? 0)
-              const unitPrice = Number(l.unitPrice ?? 0)
-              const lineTotal = Number(l.lineTotal ?? qty * unitPrice)
-              const discountNote = discountChainLabel(l, fmtPeso)
-              return (
-                <tr key={l.id}>
-                  <td className={`${TD} text-center`}>{i + 1}</td>
-                  <td className={TD}>
-                    {l.item?.name ?? '—'}
-                    {l.isFreebie && ' (Freebie)'}
-                    {showPrices && discountNote && (
-                      <p className="mt-0.5 text-[11px] text-gray-600">{discountNote}</p>
-                    )}
-                  </td>
-                  <td className={`${TD} text-right tabular-nums`}>{qty}</td>
-                  {showPrices && (
-                    <>
-                      <td className={`${TD} text-right tabular-nums`}>{fmtPeso(unitPrice)}</td>
-                      <td className={`${TD} text-right tabular-nums`}>{fmtPeso(lineTotal)}</td>
-                    </>
-                  )}
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
       </div>
 
-      {showPrices && (
-        <div className="mt-3 flex justify-end">
-          <table className="border-collapse text-[12.5px] font-bold">
-            <tbody>
+      <div data-doc-section>
+        {(destinationName || destinationAddress || po.deliveryInstructions) && (
+          // Laid out like the supplier block above: the destination in bold
+          // (the Location, or the instructions on a drop-ship), details under it.
+          <div className="mt-6" data-doc-intro>
+            {destinationName && (
+              <p className="font-bold text-prominent-purple-900">{destinationName}</p>
+            )}
+            {destinationAddress && <p className="mt-0.5 text-gray-700">{destinationAddress}</p>}
+            {po.deliveryInstructions && (
+              <p
+                className={
+                  destinationName
+                    ? 'mt-0.5 text-gray-700'
+                    : 'whitespace-pre-line font-bold text-prominent-purple-900'
+                }
+              >
+                {po.deliveryInstructions}
+              </p>
+            )}
+          </div>
+        )}
+
+        <div className="mt-7 overflow-x-auto" data-doc-table>
+          <table className="w-full border-collapse text-[12.5px]">
+            <thead>
               <tr>
-                <td className={`${TD} text-right`}>Total</td>
-                <td className={`${TD} min-w-[120px] text-right tabular-nums`}>{fmtPeso(total)}</td>
+                <th className={`${TH} w-[32px]`}>#</th>
+                <th className={TH}>Item</th>
+                <th className={`${TH} w-[8%]`}>Qty</th>
+                {showPrices && (
+                  <>
+                    <th className={`${TH} w-[13%]`}>Unit price</th>
+                    <th className={`${TH} w-[14%]`}>Total</th>
+                  </>
+                )}
               </tr>
+            </thead>
+            <tbody>
+              {lines.map((l, i) => {
+                const qty = Number(l.quantity ?? 0)
+                const unitPrice = Number(l.unitPrice ?? 0)
+                const lineTotal = Number(l.lineTotal ?? qty * unitPrice)
+                const discountNote = discountChainLabel(l, fmtPeso)
+                return (
+                  <tr key={l.id}>
+                    <td className={`${TD} text-center`}>{i + 1}</td>
+                    <td className={TD}>
+                      {l.item?.name ?? '—'}
+                      {l.isFreebie && ' (Freebie)'}
+                      {showPrices && discountNote && (
+                        <p className="mt-0.5 text-[11px] text-gray-600">{discountNote}</p>
+                      )}
+                    </td>
+                    <td className={`${TD} text-right tabular-nums`}>{qty}</td>
+                    {showPrices && (
+                      <>
+                        <td className={`${TD} text-right tabular-nums`}>{fmtPeso(unitPrice)}</td>
+                        <td className={`${TD} text-right tabular-nums`}>{fmtPeso(lineTotal)}</td>
+                      </>
+                    )}
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
         </div>
-      )}
 
-      <div className="mt-10 grid gap-10 sm:grid-cols-2">
+        {showPrices && (
+          <div className="mt-3 flex justify-end" data-doc-closing>
+            <table className="border-collapse text-[12.5px] font-bold">
+              <tbody>
+                <tr>
+                  <td className={`${TD} text-right`}>Total</td>
+                  <td className={`${TD} min-w-[120px] text-right tabular-nums`}>
+                    {fmtPeso(total)}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <div className="mt-10 grid gap-10 sm:grid-cols-2" data-doc-footer>
         <div className="max-w-xs">
           <p className="mb-8 font-bold text-prominent-purple-900">Prepared By:</p>
           <div className="border-b border-gray-700" />
