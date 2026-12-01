@@ -9,8 +9,8 @@ import type { SalesReportsParams } from '@/src/schema/pos/sales-reports'
 export type SalesReportsTab = 'dashboard' | 'branch' | 'report'
 const TABS: SalesReportsTab[] = ['dashboard', 'branch', 'report']
 
-export type SalesFilterKey = 'region' | 'branch' | 'type' | 'group' | 'brand'
-const FILTER_KEYS: SalesFilterKey[] = ['region', 'branch', 'type', 'group', 'brand']
+export type SalesFilterKey = 'region' | 'branch' | 'type' | 'group' | 'brand' | 'invoiceType'
+const FILTER_KEYS: SalesFilterKey[] = ['region', 'branch', 'type', 'group', 'brand', 'invoiceType']
 
 export interface SalesReportFilters {
   tab: SalesReportsTab
@@ -24,6 +24,8 @@ export interface SalesReportFilters {
   type: string
   group: string
   brand: string
+  /** Docket #106 — Sales Report tab only (see toApiParams). */
+  invoiceType: string
 }
 
 function iso(d: Date): string {
@@ -58,7 +60,15 @@ function readFilters(params: URLSearchParams): SalesReportFilters {
     type: params.get('type') ?? '',
     group: params.get('group') ?? '',
     brand: params.get('brand') ?? '',
+    invoiceType: params.get('invoiceType') ?? '',
   }
+}
+
+/** Docket #106 — the Invoice Type filter is the Sales Report tab's alone: the
+ * Dashboard and Sales per Branch (whose figures are read against quotas) stay
+ * on every sale. Kept while switching tabs, applied only on the report tab. */
+export function appliesInvoiceType(filters: SalesReportFilters): boolean {
+  return filters.tab === 'report'
 }
 
 /** The date range the active tab reads. */
@@ -77,7 +87,13 @@ export function toApiParams(filters: SalesReportFilters): SalesReportsParams {
     itemTypeIds: filters.type || undefined,
     groupIds: filters.group || undefined,
     brandIds: filters.brand || undefined,
+    invoiceType: (appliesInvoiceType(filters) && filters.invoiceType) || undefined,
   }
+}
+
+/** The filters that narrow the active tab — what "Clear filters" is offered for. */
+function activeFilterKeys(filters: SalesReportFilters): SalesFilterKey[] {
+  return appliesInvoiceType(filters) ? FILTER_KEYS : FILTER_KEYS.filter((k) => k !== 'invoiceType')
 }
 
 /**
@@ -109,6 +125,6 @@ export function useSalesReportFilters() {
     setRegion: (region: string, branchStillValid: boolean) =>
       write({ region, ...(branchStillValid ? {} : { branch: '' }) }),
     clearFilters: () => write(Object.fromEntries(FILTER_KEYS.map((k) => [k, '']))),
-    hasFilters: FILTER_KEYS.some((k) => filters[k]),
+    hasFilters: activeFilterKeys(filters).some((k) => filters[k]),
   }
 }

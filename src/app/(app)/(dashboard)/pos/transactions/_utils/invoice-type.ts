@@ -23,19 +23,9 @@ const TAG_CLASS: Record<PosInvoiceType, string> = {
   mixed: 'bg-sky-50 text-sky-700',
 }
 
-/** The Invoice Type filter's choices — the same names the column shows. The
- * server reads them the same way (backend transactions.service.ts,
- * invoiceTypeWhere). */
-// The installment choices sit under an "Installment" heading with short
-// labels, so the filter box stays narrow enough for the one-row filter bar.
-export const INVOICE_TYPE_FILTER_OPTIONS: { value: string; label: string; group?: string }[] = [
-  { value: 'cash', label: 'Cash' },
-  { value: 'charge', label: 'Charge' },
-  { value: 'mixed', label: 'Mixed' },
-  { value: 'installment', label: 'All installment', group: 'Installment' },
-  { value: 'installment_inhouse', label: 'In-house', group: 'Installment' },
-  { value: 'installment_tpf', label: 'TPF', group: 'Installment' },
-]
+/** The Invoice Type filter's choices — the same names the column shows. Shared
+ * with the Sales Report (Docket #106), so they live in libs/pos. */
+export { INVOICE_TYPE_FILTER_OPTIONS } from '@/src/libs/pos/invoice-type-options'
 
 /** "Installment (TPF)" when every installment line is TPF, "Installment
  * (In-house)" when none is — a line with no provider is in-house, the
