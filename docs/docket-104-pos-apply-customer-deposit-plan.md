@@ -421,6 +421,23 @@ FE has no unit test runner; `pnpm type-check`, `pnpm lint`, `pnpm format:check` 
   (BE: branch code stashed; FE `payment-method-options`: checkout reverted, same "Universal Remote
   Control" step). So they are specs that no longer match development's seed/behaviour, not drift and
   not #104. Docket #104 specs re-run on the fresh seed: Playwright 5/5 (twice).
+- 2026-12-01 — Manual test on localhost (Playwright browser, Business Owner, Bago Counter 1, local
+  test DB). Passed: deposit receipt (New Receipt → Collection → Customer deposit); green box on
+  customer pick; full cover (₱2,000 sale, "Complete sale and issue invoice"); Close Session lists
+  "Customer Deposit" under Total sales and leaves it out of Expected in drawer; partial (₱1,000
+  deposit + ₱1,000 cash → drawer +₱1,000 exactly); void approved → deposit back to the full amount,
+  the POS use shown as "Given back". Regression by hand: a plain cash sale (no deposit) and a TPF
+  sale for a customer holding a deposit both complete exactly as before; the deposit is untouched.
+  Not run by hand: the in-house down payment (the only approved credit applications in the test DB
+  belong to customers this login can't search; covered by the BE e2e).
+  Found and fixed (FE): (1) the Sale Complete receipt showed the deposit as "Financed / billed to
+  account" — now its own "Customer deposit −₱X" line, Paid Now = cash taken; (2) the CRM Deposits
+  card never listed the POS uses (planned in Design) — now "Used at POS checkout" (invoice, branch,
+  source receipt, Applied / Given back); (3) on a TPF / X-Deal cart, or one with nothing due now,
+  the green box still read "Cashier can use up to the amount due" with no button — it now says why
+  it can't be used. Playwright D104 spec 7/7 (F02/F03 receipt + CRM checks, new F06 TPF);
+  `pos-checkout-mixed-payment` 13/14 — MP-F13 needs a "GCash Send Money" QR option the test DB no
+  longer has (not #104). FE type-check, lint (0 errors), format and build pass.
 
 ## Manual test script (localhost)
 

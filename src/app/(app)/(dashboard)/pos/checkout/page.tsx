@@ -1492,6 +1492,9 @@ export default function CheckoutPage() {
     /** The part of what was tendered that was the delivery fee (handed over in
      * cash with the sale). It is on the fee's own CR, so it is not the sale's. */
     feeInPayments?: number
+    /** Docket NIG #104 — paid from the customer's deposit; no money changed
+     * hands at this register for it. */
+    depositApplied?: number
     journalEntryId?: string | null
     arInvoiceId?: string | null
     salesInvoiceNumber?: string | null
@@ -2553,6 +2556,15 @@ export default function CheckoutPage() {
     tpfInstallmentCartLines.length === 0 &&
     !!selectedCustomer &&
     tenderTarget > 0
+  // Why the deposit box shows but no Apply button will: said in the box, so
+  // the cashier doesn't go looking for it. An empty cart says nothing yet.
+  const depositBlockedReason = xDealActive
+    ? "Can't be used on an X-Deal sale."
+    : tpfInstallmentCartLines.length > 0
+      ? "Can't be used on a TPF sale."
+      : cart.length > 0 && tenderTarget <= 0
+        ? "Nothing is due at checkout on this sale, so it can't be used here."
+        : null
   const depositAvailable = customerDeposit?.available ?? 0
   const depositCap = depositEligible
     ? Math.round(Math.min(depositAvailable, tenderTarget) * 100) / 100
@@ -6095,6 +6107,7 @@ export default function CheckoutPage() {
         transactionNumber: txData?.transactionNumber ?? txId,
         change,
         feeInPayments: feeInPaymentBox,
+        depositApplied: tenderTarget > 0 && !xDealActive ? depositUsed : 0,
         journalEntryId: txData?.journalEntryId,
         arInvoiceId: txData?.arInvoiceId ?? null,
         salesInvoiceNumber: txData?.salesInvoiceNumber ?? null,
@@ -7205,11 +7218,20 @@ export default function CheckoutPage() {
                               ? `Received ${new Date(customerDeposit.oldestDate).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'Asia/Manila' })} · unapplied`
                               : 'Unapplied'}
                           </p>
-                          <p className="text-[12px] text-green-800">
-                            {depositPaysDownPayment
-                              ? 'Cashier can use up to the down payment only'
-                              : 'Cashier can use up to the amount due only'}
-                          </p>
+                          {depositBlockedReason ? (
+                            <p
+                              className="text-[12px] font-medium text-amber-700"
+                              data-testid="customer-deposit-blocked"
+                            >
+                              {depositBlockedReason}
+                            </p>
+                          ) : (
+                            <p className="text-[12px] text-green-800">
+                              {depositPaysDownPayment
+                                ? 'Cashier can use up to the down payment only'
+                                : 'Cashier can use up to the amount due only'}
+                            </p>
+                          )}
                         </div>
                         <p
                           className="text-lg font-bold text-green-800"
@@ -10524,6 +10546,9 @@ function SuccessScreen({
     /** The part of what was tendered that was the delivery fee (handed over in
      * cash with the sale). It is on the fee's own CR, so it is not the sale's. */
     feeInPayments?: number
+    /** Docket NIG #104 — paid from the customer's deposit; no money changed
+     * hands at this register for it. */
+    depositApplied?: number
     journalEntryId?: string | null
     arInvoiceId?: string | null
     salesInvoiceNumber?: string | null
@@ -10613,7 +10638,13 @@ function SuccessScreen({
     0,
     Math.round((totalTendered - success.change - (success.feeInPayments ?? 0)) * 100) / 100
   )
-  const notCollectedHere = Math.max(0, Math.round((totalAmount - paidNow) * 100) / 100)
+  // Docket NIG #104 — the deposit paid part of the sale, but not at this
+  // register: its own line, never inside Paid Now or the financed figure.
+  const depositApplied = success.depositApplied ?? 0
+  const notCollectedHere = Math.max(
+    0,
+    Math.round((totalAmount - paidNow - depositApplied) * 100) / 100
+  )
   const tpfOutcomes = installmentOutcomes.filter((o) => o.installmentProvider === 'tpf')
   const allTpf = tpfOutcomes.length > 0 && tpfOutcomes.length === installmentOutcomes.length
   const allInhouse = installmentOutcomes.length > 0 && tpfOutcomes.length === 0
@@ -10628,7 +10659,7 @@ function SuccessScreen({
             ? 'Financed on installment'
             : 'Financed / billed to account'
   // What the sale itself took at this register.
-  const saleCollected = notCollectedHere > 0 ? paidNow : totalAmount
+  const saleCollected = notCollectedHere > 0 || depositApplied > 0 ? paidNow : totalAmount
   // Everything taken at this register: the sale's part plus the fee.
   const headlineAmount = Math.round((saleCollected + deliveryFeeCollected) * 100) / 100
   // Worth spelling out only when the cash handed over for the sale isn't the
@@ -10985,7 +11016,7 @@ function SuccessScreen({
               nobody paid at this register spelled out above it whenever the
               two differ. */}
           <div className="border-t border-gray-100 bg-gray-50 px-6 py-4 text-center">
-            {(notCollectedHere > 0 || deliveryFeeCollected > 0) && (
+            {(notCollectedHere > 0 || depositApplied > 0 || deliveryFeeCollected > 0) && (
               <div className="mb-3 space-y-1">
                 {/* Scenario 70 — the sale and the delivery fee on their own lines:
                     two documents (the invoice and the fee's CR). The fee is part
@@ -10997,6 +11028,15 @@ function SuccessScreen({
                   <span>Sale total</span>
                   <span className="font-medium text-gray-700">{fmt(totalAmount)}</span>
                 </div>
+                {depositApplied > 0 && (
+                  <div
+                    className="flex justify-between text-[11px] text-gray-500"
+                    data-testid="success-customer-deposit-line"
+                  >
+                    <span>Customer deposit</span>
+                    <span className="font-medium text-gray-700">−{fmt(depositApplied)}</span>
+                  </div>
+                )}
                 {notCollectedHere > 0 && (
                   <div className="flex justify-between text-[11px] text-gray-500">
                     <span>{notCollectedLabel}</span>
@@ -11015,7 +11055,9 @@ function SuccessScreen({
               </div>
             )}
             <p className="text-sm text-gray-500">
-              {notCollectedHere > 0 || deliveryFeeCollected > 0 ? 'Paid Now' : 'Total Charged'}
+              {notCollectedHere > 0 || depositApplied > 0 || deliveryFeeCollected > 0
+                ? 'Paid Now'
+                : 'Total Charged'}
             </p>
             <p className="text-3xl font-bold text-gray-900">{fmt(headlineAmount)}</p>
             {(showTendered || success.change > 0) && (

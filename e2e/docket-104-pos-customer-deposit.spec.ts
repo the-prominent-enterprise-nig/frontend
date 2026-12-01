@@ -298,10 +298,27 @@ test.describe('POS Checkout — apply a customer deposit (Docket #104)', () => {
         timeout: 30_000,
       }
     )
+    // The receipt names the deposit; it is not "financed / billed to account".
+    await expect(page.getByTestId('success-customer-deposit-line')).toContainText(
+      'Customer deposit'
+    )
+    await expect(page.getByTestId('success-customer-deposit-line')).toContainText('−₱8,000.00')
+    await expect(page.getByText(/Financed \/ billed to account/)).toHaveCount(0)
     expect(await paymentsOf(page.request, salesInvoiceNumber)).toEqual([
       { method: 'customer_deposit', amount: 8000 },
     ])
     expect(await availableDeposit(page.request, customer.id)).toBe(13510)
+
+    // The CRM Deposits card lists the use at POS against the sale.
+    await gotoReady(page, `/crm/customers/${customer.id}`)
+    await expect(page.getByTestId('deposit-unapplied')).toHaveText('₱13,510.00', {
+      timeout: 15_000,
+    })
+    const draw = page.getByTestId('deposit-pos-draw-row')
+    await expect(draw).toHaveCount(1)
+    await expect(draw).toContainText('₱8,000.00')
+    await expect(draw).toContainText(salesInvoiceNumber)
+    await expect(draw).toContainText('Applied')
   })
 
   test('D104-F03: a smaller deposit is used in full and the rest is paid in cash', async ({
@@ -322,6 +339,7 @@ test.describe('POS Checkout — apply a customer deposit (Docket #104)', () => {
         timeout: 30_000,
       }
     )
+    await expect(page.getByTestId('success-customer-deposit-line')).toContainText('−₱3,000.00')
     const payments = await paymentsOf(page.request, salesInvoiceNumber)
     expect(payments).toHaveLength(2)
     expect(payments).toEqual(
@@ -352,6 +370,20 @@ test.describe('POS Checkout — apply a customer deposit (Docket #104)', () => {
       .getByRole('button', { name: /^Reserve/ })
       .first()
       .click()
+    await expect(applyButton(page)).toHaveCount(0)
+  })
+
+  test('D104-F06: a TPF cart offers no deposit button and the box says why', async ({ page }) => {
+    await readyCashSale(page, 'F06', `SI-D104F06-${Date.now()}`, 21510)
+    await expect(applyButton(page)).toBeVisible()
+    await expect(page.getByTestId('customer-deposit-blocked')).toHaveCount(0)
+
+    await page.getByRole('button', { name: 'Installment', exact: true }).click()
+    await page.getByRole('button', { name: 'TPF Installment' }).click()
+    await expect(page.getByTestId('customer-deposit-blocked')).toHaveText(
+      "Can't be used on a TPF sale."
+    )
+    await expect(page.getByTestId('customer-deposit-available')).toBeVisible()
     await expect(applyButton(page)).toHaveCount(0)
   })
 })

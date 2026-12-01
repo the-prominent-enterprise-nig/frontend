@@ -385,6 +385,49 @@ export default function CustomerDepositsCard({
         </p>
       )}
 
+      {/* Docket NIG #104 — the deposit used as payment at POS Checkout. */}
+      {(summary.posDraws ?? []).length > 0 && (
+        <div data-testid="deposit-pos-draws" className="mt-4 border-t border-gray-100 pt-3">
+          <p className="mb-1 text-[12px] font-medium text-gray-600">Used at POS checkout</p>
+          <ul className="divide-y divide-gray-100">
+            {(summary.posDraws ?? []).map((d) => (
+              <li
+                key={d.id}
+                data-testid="deposit-pos-draw-row"
+                className="flex flex-wrap items-start justify-between gap-2 py-2 text-[13px]"
+              >
+                <div className="min-w-0">
+                  <p
+                    className={
+                      d.status === 'REVERSED' ? 'text-gray-500 line-through' : 'text-gray-800'
+                    }
+                  >
+                    <span className="font-semibold">{fmtMoney(d.amount)}</span>{' '}
+                    {d.downPayment ? 'down payment on' : 'paid'}{' '}
+                    <span className="font-mono text-[12px] font-medium">{d.invoiceNumber}</span>
+                    {d.branchName && <span className="ml-2 text-gray-500">{d.branchName}</span>}
+                  </p>
+                  <p className="mt-0.5 text-[12px] text-gray-500">
+                    {fmtDate(d.date)}
+                    {d.references.length > 0 ? ` · from ${d.references.join(', ')}` : ''}
+                    {d.status === 'REVERSED'
+                      ? ` · given back${d.reversedAt ? ` ${fmtDate(d.reversedAt)}` : ''}${d.reverseReason ? `: ${d.reverseReason}` : ''}`
+                      : ''}
+                  </p>
+                </div>
+                <span
+                  className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset ${
+                    d.status === 'REVERSED' ? STATUS_CLASS.CANCELLED : STATUS_CLASS.APPROVED
+                  }`}
+                >
+                  {d.status === 'REVERSED' ? 'Given back' : 'Applied'}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {history.length > 0 && (
         <div data-testid="deposit-history" className="mt-4 border-t border-gray-100 pt-3">
           <p className="mb-1 text-[12px] font-medium text-gray-600">Recent requests</p>
