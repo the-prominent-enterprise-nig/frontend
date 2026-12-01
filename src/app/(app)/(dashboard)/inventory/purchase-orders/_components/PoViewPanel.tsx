@@ -2,13 +2,13 @@
 
 import { DocumentUnavailable } from '@/src/components/inventory/DocumentUnavailable'
 import { describeDocumentError } from '@/src/libs/data/document-errors'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { X, Printer, Download, Loader2 } from 'lucide-react'
 import { getPurchaseOrderDocument } from '../_actions/get-purchase-order-document'
 import { getPurchaseOrderReceipts } from '../_actions/get-purchase-order-receipts'
 import PurchaseOrderSheet, { type PurchaseOrderPrintDocument } from './PurchaseOrderSheet'
 import { printPurchaseOrderDocument } from '@/src/libs/print/printInventoryDocument'
-import { downloadElementAsPdf } from '@/src/libs/print/htmlToPdf'
+import { downloadPagedNodeAsPdf } from '@/src/libs/print/htmlToPdf'
 import type { PurchaseOrderSummary } from '@/src/schema/inventory/purchase-orders'
 import { locationLabel } from '@/src/libs/format/locationLabel'
 import { PLEX, MONO, StatusBadge } from './procurementTokens'
@@ -45,7 +45,6 @@ export function PoViewPanel({ po, onClose, showPrices = false }: Props) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [downloadingPdf, setDownloadingPdf] = useState(false)
-  const sheetRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (!po) return
@@ -83,10 +82,13 @@ export function PoViewPanel({ po, onClose, showPrices = false }: Props) {
   if (!po) return null
 
   const handleDownloadPdf = async () => {
-    if (!sheetRef.current) return
+    if (!doc) return
     setDownloadingPdf(true)
     try {
-      await downloadElementAsPdf(sheetRef.current, po.code)
+      await downloadPagedNodeAsPdf(
+        <PurchaseOrderSheet doc={doc} showPrices={showPrices} paperLayout />,
+        po.code
+      )
     } finally {
       setDownloadingPdf(false)
     }
@@ -164,7 +166,7 @@ export function PoViewPanel({ po, onClose, showPrices = false }: Props) {
             <DocumentUnavailable {...describeDocumentError(error, 'purchase order')} />
           ) : doc ? (
             <div className="mx-auto max-w-3xl rounded-lg border border-[#e4e4e9] bg-white shadow-sm">
-              <div ref={sheetRef}>
+              <div>
                 <PurchaseOrderSheet doc={doc} showPrices={showPrices} />
               </div>
             </div>
