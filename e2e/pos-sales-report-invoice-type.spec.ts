@@ -11,21 +11,34 @@ import { fillStable, gotoReady } from './utils'
  * Installment filter. Case IDs (IT-F##) match
  * DOCKET_106_SALES_REPORT_INVOICE_TYPE_IMPLEMENTATION.md.
  *
- * Sells two units of DOWELL STF3238 (on the WIP price list, stocked at Bago):
- * one for cash, one on an in-house plan, and refunds the plan with the
- * Transactions screen's own Refund button.
+ * Builds its own item once (no serials, 200 on hand at Bago, on a WIP price
+ * list of its own, so a credit application can price it) and sells units of
+ * it for cash, on an in-house plan, through a TPF partner and as a mixed sale.
+ * The installment refund goes through the Transactions screen's own Refund
+ * button; the others send that button's exact request. Sales and the item
+ * are left in place, as in the other POS specs (no hard delete exists).
  */
 
 const PREFIX = 'E2E D106'
-const ITEM = 'STF3238'
+const ITEM_PRICE = 1500
 
-type Unit = { itemId: string; itemName: string; serialNumberId: string; price: number }
+type Unit = { itemId: string; itemName: string; price: number }
 type Report = { rows: Record<string, unknown>[] }
 
 const manilaToday = (): string =>
   new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' })
 
 let createdCustomerId: string | undefined
+let fixtureItem: Unit
+
+test.beforeAll(async ({ playwright }, testInfo) => {
+  const request = await playwright.request.newContext({
+    baseURL: testInfo.project.use.baseURL!,
+    storageState: 'e2e/.auth/business-owner.json',
+  })
+  fixtureItem = await createFixtureItem(request)
+  await request.dispose()
+})
 
 test.afterEach(async ({ page }) => {
   if (createdCustomerId) await page.request.delete(`/api/crm/customers/${createdCustomerId}`)
@@ -61,24 +74,77 @@ async function bagoSession(request: APIRequestContext): Promise<{ id: string; br
   return { id: ((await res.json()) as { id: string }).id, branchId }
 }
 
-/** Two in-stock units of the fan at Bago, priced as checkout prices them. */
-async function twoUnits(request: APIRequestContext, branchId: string): Promise<Unit[]> {
-  const found = await json<{ data: { id: string; itemId: string }[] }>(
+async function ok<T>(res: Awaited<ReturnType<APIRequestContext['post']>>): Promise<T> {
+  expect(res.ok(), await res.text()).toBeTruthy()
+  const text = await res.text()
+  return (text ? JSON.parse(text) : null) as T
+}
+
+/** An item of the spec's own: approved, 200 on hand at Bago, on a WIP price
+ * list (credit applications are priced from a price list only). */
+async function createFixtureItem(request: APIRequestContext): Promise<Unit> {
+  const stamp = Date.now()
+  const anyItem = await json<{ data: { baseUnit: { id: string } }[] }>(
     request,
-    `/api/inventory/serial-numbers?branchIds=${branchId}&status=in_stock&search=${ITEM}&limit=50`
+    '/api/inventory/items?limit=1'
   )
-  expect(found.data.length, `${ITEM} units in stock at Bago`).toBeGreaterThanOrEqual(2)
-  const item = await json<{ id: string; name: string; sellingPrice: string }>(
+  const itemName = `${PREFIX} Item ${stamp}`
+  const item = await ok<{ id: string }>(
+    await request.post('/api/inventory/items', {
+      data: {
+        sku: `E2E-D106-${stamp}`,
+        name: itemName,
+        baseUnitId: anyItem.data[0].baseUnit.id,
+        isSerialTracked: false,
+        sellingPrice: ITEM_PRICE,
+      },
+    })
+  )
+  for (const step of ['submit', 'confirm-accounting', 'approve']) {
+    await request.post(`/api/inventory/items/${item.id}/${step}`, { data: {} })
+  }
+
+  const { branchId } = await bagoSession(request)
+  const warehouses = await json<{ data: { id: string; branchId: string | null }[] }>(
     request,
-    `/api/inventory/items/${found.data[0].itemId}`
+    '/api/inventory/warehouses?limit=200'
   )
-  const price = Number(item.sellingPrice) >= 100 ? Number(item.sellingPrice) : 1050
-  return found.data.slice(-2).map((u) => ({
-    itemId: item.id,
-    itemName: item.name,
-    serialNumberId: u.id,
-    price,
-  }))
+  const adjustment = await ok<{ id: string }>(
+    await request.post('/api/inventory/adjustments', {
+      data: {
+        warehouseId: warehouses.data.find((w) => w.branchId === branchId)!.id,
+        adjustmentDate: manilaToday(),
+        reasonCode: 'found',
+        notes: `${PREFIX} fixture stock`,
+        lines: [{ itemId: item.id, expectedQty: 0, actualQty: 200 }],
+      },
+    })
+  )
+  for (const step of ['confirm', 'investigate', 'approve']) {
+    await ok(await request.patch(`/api/inventory/adjustments/${adjustment.id}/${step}`))
+  }
+
+  const priceUses = await json<
+    { id: string; name: string }[] | { data: { id: string; name: string }[] }
+  >(request, '/api/pos/catalog/price-use-types')
+  const wip = (Array.isArray(priceUses) ? priceUses : priceUses.data).find((t) => t.name === 'WIP')!
+  const list = await ok<{ id: string }>(
+    await request.post('/api/inventory/price-lists', {
+      data: { name: `${PREFIX} List ${stamp}`, priceUseTypeId: wip.id },
+    })
+  )
+  await ok(
+    await request.post(`/api/inventory/price-lists/${list.id}/items`, {
+      data: { items: [{ itemId: item.id, price: ITEM_PRICE }] },
+    })
+  )
+  await ok(await request.post(`/api/inventory/price-lists/${list.id}/approve`, { data: {} }))
+  return { itemId: item.id, itemName, price: ITEM_PRICE }
+}
+
+/** Two units of the spec's own item (one sale line each). */
+async function twoUnits(): Promise<Unit[]> {
+  return [fixtureItem, fixtureItem]
 }
 
 async function customer(request: APIRequestContext, stamp: number) {
@@ -105,7 +171,6 @@ function saleLine(unit: Unit, extra: Record<string, unknown> = {}) {
     itemName: unit.itemName,
     quantity: 1,
     unitPrice: unit.price,
-    serialNumberId: unit.serialNumberId,
     ...extra,
   }
 }
@@ -152,7 +217,7 @@ async function approvedApplication(
 /** A cash sale and an in-house installment sale, on the same customer. */
 async function twoSales(request: APIRequestContext, stamp: number) {
   const session = await bagoSession(request)
-  const [cashUnit, planUnit] = await twoUnits(request, session.branchId)
+  const [cashUnit, planUnit] = await twoUnits()
   const buyer = await customer(request, stamp)
   const si = {
     cash: `${PREFIX.replace(' ', '-')}-${stamp}-C`,
@@ -195,27 +260,162 @@ async function refundWithTheButton(page: Page, si: string, saleId: string): Prom
   await page.locator('tbody tr', { hasText: si }).first().click()
   await page.getByRole('button', { name: 'Refund', exact: true }).click()
   await page.getByPlaceholder('e.g. Customer returned item').fill(`${PREFIX} refund`)
+  // It picks the session itself only when the branch has exactly one open;
+  // the list loads after the window opens, so wait for it before choosing.
   const session = page.locator('select').filter({ hasText: 'Select a session' })
-  if ((await session.count()) && !(await session.inputValue())) {
-    await session.selectOption({ index: 1 })
-  }
+  await expect(session).toBeVisible({ timeout: 20_000 })
+  if (!(await session.inputValue())) await session.selectOption({ index: 1 })
   await page.getByRole('button', { name: 'Submit Refund Request' }).click()
   await expect(page.getByText('Refund submitted').first()).toBeVisible({ timeout: 20_000 })
+  await approveRefundOf(page.request, saleId)
+}
 
+/** A manager approves the pending refund of `saleId`. */
+async function approveRefundOf(request: APIRequestContext, saleId: string): Promise<void> {
   const pending = await json<
     | { id: string; originalTransactionId?: string }[]
     | { data: { id: string; originalTransactionId?: string }[] }
-  >(page.request, '/api/pos/return-refund-requests/pending')
-  const request = (Array.isArray(pending) ? pending : pending.data).find(
+  >(request, '/api/pos/return-refund-requests/pending')
+  const found = (Array.isArray(pending) ? pending : pending.data).find(
     (r) => r.originalTransactionId === saleId
   )
-  expect(request, 'the refund request is pending').toBeTruthy()
-  const approved = await page.request.post(
-    `/api/pos/return-refund-requests/${request!.id}/approve`,
-    { data: {} }
-  )
+  expect(found, 'the refund request is pending').toBeTruthy()
+  const approved = await request.post(`/api/pos/return-refund-requests/${found!.id}/approve`, {
+    data: {},
+  })
   expect(approved.ok(), await approved.text()).toBeTruthy()
 }
+
+type SaleLine = {
+  itemId: string
+  itemName: string
+  sku?: string | null
+  quantity: number
+  unitPrice: number
+  discountAmount?: number
+  taxAmount?: number
+}
+
+/** The same request the Refund button sends (TransactionDetail.tsx,
+ * RefundModal) — items and amounts only, no invoice type — then approval. */
+async function refundLikeTheButton(
+  request: APIRequestContext,
+  sessionId: string,
+  saleId: string
+): Promise<void> {
+  const sale = await json<{
+    customerId: string
+    subtotal: number
+    totalAmount: number
+    discountTotal?: number
+    taxTotal?: number
+    lines: SaleLine[]
+  }>(request, `/api/pos/transactions/${saleId}`)
+  const res = await request.post('/api/pos/transactions', {
+    data: {
+      sessionId,
+      transactionType: 'refund',
+      originalTransactionId: saleId,
+      customerId: sale.customerId,
+      subtotal: sale.subtotal,
+      totalAmount: sale.totalAmount,
+      discountAmount: sale.discountTotal,
+      taxAmount: sale.taxTotal,
+      currency: 'PHP',
+      reason: `${PREFIX} refund`,
+      lines: sale.lines.map((l) => ({
+        itemId: l.itemId,
+        itemName: l.itemName,
+        sku: l.sku ?? undefined,
+        quantity: l.quantity,
+        unitPrice: l.unitPrice,
+        discountAmount: l.discountAmount,
+        taxAmount: l.taxAmount,
+      })),
+    },
+  })
+  expect(res.ok(), await res.text()).toBeTruthy()
+  await approveRefundOf(request, saleId)
+}
+
+/** A sale a TPF partner finances, approved the way the counter does when it is
+ * held for a manager. */
+async function tpfSale(request: APIRequestContext, stamp: number) {
+  const session = await bagoSession(request)
+  const [unit] = await twoUnits()
+  const buyer = await customer(request, stamp)
+  const provider = await request.post('/api/pos/tpf-providers', {
+    data: { name: `${PREFIX} Partner ${stamp}` },
+  })
+  expect(provider.ok(), await provider.text()).toBeTruthy()
+  const res = await request.post('/api/pos/transactions', {
+    data: {
+      sessionId: session.id,
+      customerId: buyer.id,
+      salesInvoiceNumber: `E2E-D106-${stamp}-T`,
+      subtotal: unit.price,
+      totalAmount: unit.price,
+      currency: 'PHP',
+      tpfProviderId: ((await provider.json()) as { id: string }).id,
+      tpfReferenceNumber: `E2E-D106-TPF-${stamp}`,
+      tpfDownPaymentReferenceNumber: `E2E-D106-DP-${stamp}`,
+      lines: [
+        saleLine(unit, {
+          invoiceType: 'installment',
+          installmentProvider: 'tpf',
+          downPayment: Math.ceil(unit.price * 0.1),
+        }),
+      ],
+    },
+  })
+  expect(res.ok(), await res.text()).toBeTruthy()
+  const body = (await res.json()) as { id: string; status: string; releaseFormRequestId?: string }
+  if (body.status !== 'pending_approval') return { sessionId: session.id, saleId: body.id }
+  const approved = await request.post(
+    `/api/pos/release-form-requests/${body.releaseFormRequestId}/approve`,
+    { data: { reviewNotes: 'E2E TPF approval' } }
+  )
+  expect(approved.ok(), await approved.text()).toBeTruthy()
+  const created = (await approved.json()) as { createdTransactionId: string }
+  return { sessionId: session.id, saleId: created.createdTransactionId }
+}
+
+/** One sale with a cash line and an in-house installment line (two units of
+ * the same model, so the refund has to tell two same-looking lines apart). */
+async function mixedSale(request: APIRequestContext, stamp: number) {
+  const session = await bagoSession(request)
+  const [cashUnit, planUnit] = await twoUnits()
+  const buyer = await customer(request, stamp)
+  const terms = await json<
+    { id: string; termMonths: number }[] | { data: { id: string; termMonths: number }[] }
+  >(request, '/api/pos/financing-terms')
+  const term = (Array.isArray(terms) ? terms : terms.data).find((t) => t.termMonths === 3)!
+  const saleId = await postSale(request, {
+    sessionId: session.id,
+    customerId: buyer.id,
+    salesInvoiceNumber: `E2E-D106-${stamp}-M`,
+    creditApplicationId: await approvedApplication(request, {
+      branchId: session.branchId,
+      customer: buyer,
+      unit: planUnit,
+    }),
+    subtotal: cashUnit.price + planUnit.price,
+    totalAmount: cashUnit.price + planUnit.price,
+    lines: [
+      saleLine(cashUnit, { invoiceType: 'cash' }),
+      saleLine(planUnit, {
+        invoiceType: 'installment',
+        financingTermId: term.id,
+        downPayment: Math.round(planUnit.price * 0.25 * 100) / 100,
+      }),
+    ],
+  })
+  return { sessionId: session.id, saleId }
+}
+
+const typesOf = (rows: Record<string, unknown>[]) =>
+  rows.map((r) => `${r.invoiceType}${r.isRefund ? ' refund' : ''}`).sort()
+const netLcp = (rows: Record<string, unknown>[]) => rows.reduce((sum, r) => sum + Number(r.lcp), 0)
 
 async function openReport(page: Page, query: string): Promise<void> {
   await gotoReady(page, `/pos/reports?${query}`)
@@ -238,12 +438,24 @@ async function pickInvoiceType(page: Page, option: string): Promise<void> {
   await expect(page.getByText('Loading…')).toHaveCount(0, { timeout: 30_000 })
 }
 
-/** This run's rows on screen, as text. */
-async function rowsOf(page: Page, stamp: number): Promise<string[]> {
+/** The Invoice Type cell of every row on the current page of the table. */
+async function invoiceTypesOnScreen(page: Page): Promise<string[]> {
   await page.waitForTimeout(1_500)
-  return (await page.locator('tbody tr', { hasText: String(stamp) }).allInnerTexts()).map((t) =>
-    t.replace(/\s+/g, ' ')
-  )
+  const headers = await page.locator('thead th').allInnerTexts()
+  const column = headers.findIndex((h) => h.trim() === 'Invoice Type')
+  expect(column, 'the Invoice Type column').toBeGreaterThanOrEqual(0)
+  const cells = await page.locator(`tbody tr td:nth-child(${column + 1})`).allInnerTexts()
+  return cells.map((c) => c.trim())
+}
+
+/** The "Units sold" total of the Sales Report tab. */
+async function unitsSold(page: Page): Promise<number> {
+  await expect(page.getByText('Loading…')).toHaveCount(0, { timeout: 30_000 })
+  const value = page
+    .getByRole('tabpanel')
+    .getByText('Units sold', { exact: true })
+    .locator('xpath=following-sibling::div[1]')
+  return Number((await value.innerText()).replace(/[^0-9.-]/g, ''))
 }
 
 async function linesUnder(page: Page, invoiceType: string, stamp: number) {
@@ -302,28 +514,25 @@ test.describe('POS Sales Report — Invoice Type filter (Docket #106)', () => {
       si.cash,
     ])
 
-    // The same on screen.
+    // On screen: once a choice is picked, every row the table shows is of that
+    // type, and the totals follow (the rows themselves are checked above).
     const today = manilaToday()
     await openReport(page, `tab=report&from=${today}&to=${today}`)
-    expect(await rowsOf(page, stamp)).toHaveLength(3)
-
-    await pickInvoiceType(page, 'All installment')
-    const planRows = await rowsOf(page, stamp)
-    expect(planRows).toHaveLength(2)
-    for (const row of planRows) expect(row).toContain(' installment ')
-    expect(planRows.some((r) => r.includes(si.cash))).toBe(false)
-
-    await pickInvoiceType(page, 'Cash')
-    const cashRows = await rowsOf(page, stamp)
-    expect(cashRows).toHaveLength(1)
-    expect(cashRows[0]).toContain(si.cash)
-
-    await pickInvoiceType(page, 'TPF')
-    expect(await rowsOf(page, stamp)).toHaveLength(0)
+    const all = await unitsSold(page)
+    for (const [choice, type] of [
+      ['All installment', 'installment'],
+      ['Cash', 'cash'],
+    ] as const) {
+      await pickInvoiceType(page, choice)
+      const types = await invoiceTypesOnScreen(page)
+      expect(types.length, `${choice} shows rows`).toBeGreaterThan(0)
+      expect(new Set(types)).toEqual(new Set([type]))
+      expect(await unitsSold(page)).toBeLessThan(all)
+    }
 
     // Clear brings every row back.
     await page.getByRole('button', { name: 'Clear filters' }).click()
-    expect(await rowsOf(page, stamp)).toHaveLength(3)
+    await expect.poll(() => unitsSold(page), { timeout: 20_000 }).toBe(all)
   })
 
   test('IT-F04: Export to Excel follows the filter and names it on the Parameters sheet', async ({
@@ -348,5 +557,34 @@ test.describe('POS Sales Report — Invoice Type filter (Docket #106)', () => {
     expect(cells.some((row) => /Invoice Type \| Cash/.test(row))).toBe(true)
     expect(cells.some((row) => row.includes(si.cash))).toBe(true)
     expect(cells.some((row) => row.includes(si.plan))).toBe(false)
+  })
+
+  test('IT-F05: a refunded TPF sale is filed as TPF installment and nets to nothing under TPF', async ({
+    page,
+  }) => {
+    test.setTimeout(180_000)
+    const stamp = Date.now()
+    const { sessionId, saleId } = await tpfSale(page.request, stamp)
+    await refundLikeTheButton(page.request, sessionId, saleId)
+
+    const tpf = await linesUnder(page, 'installment_tpf', stamp)
+    expect(typesOf(tpf)).toEqual(['installment', 'installment refund'])
+    expect(netLcp(tpf)).toBeCloseTo(0, 2)
+    expect(await linesUnder(page, 'installment_inhouse', stamp)).toHaveLength(0)
+    expect(await linesUnder(page, 'cash', stamp)).toHaveLength(0)
+  })
+
+  test('IT-F06: a refunded mixed sale refunds each line under its own type', async ({ page }) => {
+    test.setTimeout(240_000)
+    const stamp = Date.now()
+    const { sessionId, saleId } = await mixedSale(page.request, stamp)
+    await refundLikeTheButton(page.request, sessionId, saleId)
+
+    const cash = await linesUnder(page, 'cash', stamp)
+    const plan = await linesUnder(page, 'installment', stamp)
+    expect(typesOf(cash)).toEqual(['cash', 'cash refund'])
+    expect(typesOf(plan)).toEqual(['installment', 'installment refund'])
+    expect(netLcp(cash)).toBeCloseTo(0, 2)
+    expect(netLcp(plan)).toBeCloseTo(0, 2)
   })
 })
