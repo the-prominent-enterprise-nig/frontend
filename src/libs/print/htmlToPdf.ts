@@ -106,13 +106,16 @@ async function savePagesAsPdf(pages: HTMLElement[], filename: string): Promise<v
     // A page holding one over-tall row is shrunk to fit rather than cut off.
     const fit = Math.min(pageWidth / canvas.width, pageHeight / canvas.height)
     if (index > 0) pdf.addPage()
+    // 'FAST' deflates the pixels: uncompressed, every page adds about 10 MB.
     pdf.addImage(
       canvas.toDataURL('image/png'),
       'PNG',
       0,
       0,
       canvas.width * fit,
-      canvas.height * fit
+      canvas.height * fit,
+      undefined,
+      'FAST'
     )
   }
   pdf.save(filename.endsWith('.pdf') ? filename : `${filename}.pdf`)

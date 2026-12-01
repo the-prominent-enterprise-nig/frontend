@@ -930,10 +930,12 @@ function buildPurchaseOrderHtml(
     .join('')
 
   return `<!DOCTYPE html><html><head><title>${esc(doc.documentNumber)}</title><style>
-    @page { size: A4 portrait; margin: 0; }
     body { font-family: Arial, sans-serif; margin: 0; color: #111; font-size: 13px; }
-    /* Docket #108 — an A4 page wide; the padding stands in for the page margin. */
+    /* Docket #108 — an A4 page wide, which is what the page layout measures. The
+       zero page margin is added only once the page boxes exist, so a document
+       still flowing keeps the printer's own margins. */
     .po-doc { width: 794px; box-sizing: border-box; padding: 32px; margin: 0 auto; }
+    @media print { [data-doc-source] { width: auto; padding: 0; } }
     [data-doc-page] { break-after: page; }
     [data-doc-page]:last-child { break-after: auto; }
     [data-doc-page] .signatures { margin-top: 24px; }
@@ -1080,6 +1082,9 @@ function buildPurchaseOrderHtml(
 /** An A4 page at 96 dpi, a little short so rounding never spills one over. */
 const PO_PAGE_HEIGHT = 1120
 
+/** The page boxes carry their own padding, so the paper adds none. */
+const PO_PAGE_RULE = '@page { size: A4 portrait; margin: 0; }'
+
 /** Docket #108 — swaps the flowing document for page boxes that each carry the
  * header and footer. If that fails, the flowing document stays and still prints. */
 async function paginatePrintWindow(win: Window): Promise<void> {
@@ -1091,6 +1096,9 @@ async function paginatePrintWindow(win: Window): Promise<void> {
     source.before(target)
     layoutPages(source, target, PO_PAGE_HEIGHT)
     source.remove()
+    const pageRule = win.document.createElement('style')
+    pageRule.textContent = PO_PAGE_RULE
+    win.document.head.appendChild(pageRule)
   } catch (error) {
     target.remove()
     console.error('purchase_order_pagination_failed', error)

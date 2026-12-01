@@ -12,6 +12,8 @@ const PREFIX = 'E2E PO Print'
 
 type Fixtures = { supplierId: string; supplierName: string; warehouseId: string; items: string[] }
 let fx: Fixtures
+/** Orders made by the running test, cancelled after it (no hard delete exists). */
+const createdOrders: string[] = []
 
 test.use({ viewport: { width: 1366, height: 900 } })
 
@@ -79,7 +81,9 @@ async function createOrder(
     },
   })
   expect(res.ok(), await res.text()).toBeTruthy()
-  return (await res.json()) as { id: string; code: string }
+  const order = (await res.json()) as { id: string; code: string }
+  createdOrders.push(order.id)
+  return order
 }
 
 /** The newest order is the one just made: open its detail, then its document. */
@@ -122,7 +126,7 @@ async function printPdfPages(popup: Page): Promise<number> {
   return pdfPageCount(await popup.pdf({ preferCSSPageSize: true, printBackground: true }))
 }
 
-async function download(page: Page): Promise<{ pages: number; pictures: number }> {
+async function download(page: Page): Promise<{ pages: number; pictures: number; size: number }> {
   const [file] = await Promise.all([
     page.waitForEvent('download', { timeout: 90_000 }),
     page.getByRole('button', { name: 'Download', exact: true }).click(),
@@ -133,7 +137,7 @@ async function download(page: Page): Promise<{ pages: number; pictures: number }
   // Each page must be its own picture of a whole page, not a slice of one tall
   // picture of the document (which cut rows and could add a blank page).
   const pictures = (bytes.toString('latin1').match(/\/Subtype\s*\/Image/g) ?? []).length
-  return { pages: pdfPageCount(bytes), pictures }
+  return { pages: pdfPageCount(bytes), pictures, size: bytes.length }
 }
 
 function expectHeaderAndFooter(boxes: PageBox[], code: string): void {
@@ -170,6 +174,14 @@ test.describe('Purchase Order printing — header and footer on every page (Dock
     })
   })
 
+  test.afterEach(async ({ page }) => {
+    for (const id of createdOrders.splice(0)) {
+      await page.request.patch(`/api/procurement/purchase-orders/${id}/cancel`, {
+        data: { reason: 'E2E test cleanup' },
+      })
+    }
+  })
+
   test('PO-P01 / P02 / P07: a long order prints with the header and footer on every page, every row once, no spill', async ({
     page,
   }) => {
@@ -196,10 +208,47 @@ test.describe('Purchase Order printing — header and footer on every page (Dock
     test.setTimeout(180_000)
     const po = await createOrder(page.request, 32)
     await openDocument(page, po.code)
-    const { pages, pictures } = await download(page)
+    const { pages, pictures, size } = await download(page)
     expect(pages).toBeGreaterThan(1)
     expect(pages).toBeLessThanOrEqual(3)
     expect(pictures).toBeGreaterThanOrEqual(pages)
+    // Page pictures are stored compressed (uncompressed: about 10 MB a page).
+    expect(size).toBeLessThan(pages * 1_000_000)
+  })
+
+  test('PO-P08: a phone-width screen downloads the same pages as a desktop', async ({ page }) => {
+    test.setTimeout(180_000)
+    const po = await createOrder(page.request, 32)
+    await openDocument(page, po.code)
+    const desktop = await download(page)
+    await page.setViewportSize({ width: 390, height: 844 })
+    expect((await download(page)).pages).toBe(desktop.pages)
+  })
+
+  test('PO-P09: the zero page margin applies only once the page boxes exist', async ({
+    page,
+    context,
+  }) => {
+    test.setTimeout(180_000)
+    const po = await createOrder(page.request, 1)
+    await openDocument(page, po.code)
+    const hasPageRule = (popup: Page): Promise<boolean> =>
+      popup.evaluate(() =>
+        Array.from(document.styleSheets).some((sheet) =>
+          Array.from(sheet.cssRules).some((rule) => rule.cssText.startsWith('@page'))
+        )
+      )
+    const paged = await openPrint(page)
+    expect(await hasPageRule(paged)).toBe(true)
+    await paged.close()
+    // A logo that never answers holds the document in its flowing state.
+    await context.route('**/nig-logo.png', () => new Promise<void>(() => {}))
+    const [flowing] = await Promise.all([
+      page.waitForEvent('popup'),
+      page.getByRole('button', { name: 'Print', exact: true }).click(),
+    ])
+    await expect(flowing.locator('[data-doc-source]')).toBeVisible({ timeout: 30_000 })
+    expect(await hasPageRule(flowing)).toBe(false)
   })
 
   test('PO-P04: a one-line order is one page, printed and downloaded', async ({ page }) => {

@@ -86,7 +86,7 @@ export function PoViewPanel({ po, onClose, showPrices = false }: Props) {
     setDownloadingPdf(true)
     try {
       await downloadPagedNodeAsPdf(
-        <PurchaseOrderSheet doc={doc} showPrices={showPrices} />,
+        <PurchaseOrderSheet doc={doc} showPrices={showPrices} paperLayout />,
         po.code
       )
     } finally {

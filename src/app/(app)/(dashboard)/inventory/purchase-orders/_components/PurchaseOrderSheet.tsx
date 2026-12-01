@@ -66,11 +66,16 @@ function MetaPair({ label, value }: { label: string; value: React.ReactNode }) {
 export default function PurchaseOrderSheet({
   doc,
   showPrices = true,
+  paperLayout = false,
 }: {
   doc: PurchaseOrderPrintDocument
   /** Prices (unit, line and total): roles that may see item cost
    * (see canSeeSupplierPrices) only. Everyone else gets quantities. */
   showPrices?: boolean
+  /** Docket #108 — the downloaded PDF. Always the wide layout: the `sm:` / `md:`
+   * classes follow the screen, and a phone's stacked header would repeat on
+   * every page. */
+  paperLayout?: boolean
 }) {
   const po = doc.document
   const enterprise = doc.enterprise
@@ -93,7 +98,9 @@ export default function PurchaseOrderSheet({
   const total = Number(po.totalAmount ?? 0)
 
   return (
-    <div className="bg-white px-5 py-6 text-[13px] text-gray-900 sm:px-8 sm:py-8">
+    <div
+      className={`bg-white text-[13px] text-gray-900 ${paperLayout ? 'px-8 py-8' : 'px-5 py-6 sm:px-8 sm:py-8'}`}
+    >
       {/* Docket #108 — the data-doc-* marks tell the page layout (see
           libs/print/paginateDocument) what repeats on every page. */}
       <div data-doc-header>
@@ -103,11 +110,11 @@ export default function PurchaseOrderSheet({
           <img
             src="/nig-logo.png"
             alt="NIG Marketing"
-            className="h-16 w-auto object-contain sm:h-20"
+            className={`w-auto object-contain ${paperLayout ? 'h-20' : 'h-16 sm:h-20'}`}
           />
         </div>
 
-        <div className="mt-6 grid gap-7 md:grid-cols-3">
+        <div className={`mt-6 grid gap-7 ${paperLayout ? 'grid-cols-3' : 'md:grid-cols-3'}`}>
           <div>
             <p className="font-bold text-prominent-purple-900">{supplier?.name ?? '—'}</p>
             <p className="mt-1 text-gray-700">{supplier?.address || '—'}</p>
@@ -119,7 +126,13 @@ export default function PurchaseOrderSheet({
             <MetaPair label="Reference" value={po.code} />
             <MetaPair label="Payee's TIN" value={supplier?.taxId || '—'} />
           </div>
-          <div className="md:border-l md:border-gray-300 md:pl-7">
+          <div
+            className={
+              paperLayout
+                ? 'border-l border-gray-300 pl-7'
+                : 'md:border-l md:border-gray-300 md:pl-7'
+            }
+          >
             <p className="font-bold text-prominent-purple-900">
               {enterprise?.companyLegalName ?? '—'}
             </p>
@@ -212,7 +225,10 @@ export default function PurchaseOrderSheet({
         )}
       </div>
 
-      <div className="mt-10 grid gap-10 sm:grid-cols-2" data-doc-footer>
+      <div
+        className={`mt-10 grid gap-10 ${paperLayout ? 'grid-cols-2' : 'sm:grid-cols-2'}`}
+        data-doc-footer
+      >
         <div className="max-w-xs">
           <p className="mb-8 font-bold text-prominent-purple-900">Prepared By:</p>
           <div className="border-b border-gray-700" />

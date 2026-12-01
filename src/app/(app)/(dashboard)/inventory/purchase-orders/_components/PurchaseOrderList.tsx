@@ -466,6 +466,7 @@ export function PurchaseOrderList({
       <PurchaseOrderSheet
         doc={docRes.data as PurchaseOrderPrintDocument}
         showPrices={showPrices}
+        paperLayout
       />,
       po.code
     )
