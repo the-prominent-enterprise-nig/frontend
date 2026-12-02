@@ -147,6 +147,23 @@ export const SupplierDetailSchema = SupplierListItemSchema.extend({
   defaultExpenseAccountId: z.string().optional().nullable(),
 })
 
+/** The directory's filter-pill counts (asked for with withCounts=true). Each
+ * set is counted within the other filter and the search. */
+export const SupplierListCountsSchema = z.object({
+  status: z.object({
+    all: z.number(),
+    active: z.number(),
+    inactive: z.number(),
+    blacklisted: z.number(),
+  }),
+  tier: z.object({
+    all: z.number(),
+    major: z.number(),
+    minor: z.number(),
+  }),
+})
+export type SupplierListCounts = z.infer<typeof SupplierListCountsSchema>
+
 export const PaginatedSupplierSchema = z.object({
   data: z.array(SupplierListItemSchema),
   meta: z.object({
@@ -154,6 +171,7 @@ export const PaginatedSupplierSchema = z.object({
     page: z.number(),
     limit: z.number(),
     lastPage: z.number(),
+    counts: SupplierListCountsSchema.optional(),
   }),
 })
 

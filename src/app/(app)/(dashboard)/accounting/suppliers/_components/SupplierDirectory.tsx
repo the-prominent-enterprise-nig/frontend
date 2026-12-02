@@ -12,7 +12,12 @@ import { isHeadOffice, type SessionUser } from '@/src/libs/guards/permission'
 import { showToast } from '@/src/components/ui/toast'
 import { PLEX } from '@/src/libs/design/plex'
 import type { CreateSupplierFormValues, SupplierDetail } from '@/src/schema/inventory/suppliers'
-import { useSuppliers, type StatusFilter } from '../_hooks/useSuppliers'
+import {
+  useSuppliers,
+  SUPPLIER_PAGE_SIZES,
+  type StatusFilter,
+  type TierFilter,
+} from '../_hooks/useSuppliers'
 import SupplierList from './SupplierList'
 import SupplierDetailPanel from './SupplierDetailPanel'
 import { SupplierFormModal } from './SupplierFormModal'
@@ -38,13 +43,18 @@ export default function SupplierDirectory({ session }: { session: SessionUser })
   const queryClient = useQueryClient()
   const {
     suppliers,
-    allSuppliers,
+    total,
     stats,
+    tierStats,
     filters,
     setFilters,
     resetFilters,
     hasActiveFilters,
-    selected,
+    page,
+    pageCount,
+    pageSize,
+    setPage,
+    setPageSize,
     selectedId,
     select,
     isLoading,
@@ -128,6 +138,26 @@ export default function SupplierDirectory({ session }: { session: SessionUser })
       : []),
   ]
 
+  // Major suppliers sell us stock (PO → Receiving → Supplier Invoice); Minor
+  // ones are paid straight from Expenses. A few dozen Major among thousands
+  // of Minor, so they need a filter of their own to be found at a glance.
+  const tierPills: { value: TierFilter; label: string; count: number }[] = [
+    { value: 'all', label: 'All types', count: tierStats.total },
+    { value: 'MAJOR', label: 'Major', count: tierStats.major },
+    { value: 'MINOR', label: 'Minor', count: tierStats.minor },
+  ]
+
+  const pillClass = (isOn: boolean) =>
+    `inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium ${
+      isOn
+        ? 'border-[#5b21b6] bg-[#5b21b6] text-white'
+        : 'border-[#e4e4e9] bg-white text-[#3d3d4a] hover:border-[#d3d3db]'
+    }`
+  const countClass = (isOn: boolean) =>
+    `rounded-full px-1.5 py-px text-[10px] font-semibold ${
+      isOn ? 'bg-white/20' : 'bg-[#f1f1f4] text-[#4b4b5a]'
+    }`
+
   return (
     <div
       className={`flex w-full flex-1 flex-col bg-zinc-50 p-[14px] min-[1080px]:px-5 min-[1080px]:py-[22px] ${PLEX}`}
@@ -171,31 +201,49 @@ export default function SupplierDirectory({ session }: { session: SessionUser })
 
         {/* Filters */}
         <div className="flex flex-wrap items-center gap-2">
-          {pills.map((pill) => {
-            const isOn = filters.status === pill.value
-            return (
-              <button
-                key={pill.value}
-                type="button"
-                onClick={() => setFilters({ status: pill.value })}
-                aria-pressed={isOn}
-                className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium ${
-                  isOn
-                    ? 'border-[#5b21b6] bg-[#5b21b6] text-white'
-                    : 'border-[#e4e4e9] bg-white text-[#3d3d4a] hover:border-[#d3d3db]'
-                }`}
-              >
-                {pill.label}
-                <span
-                  className={`rounded-full px-1.5 py-px text-[10px] font-semibold ${
-                    isOn ? 'bg-white/20' : 'bg-[#f1f1f4] text-[#4b4b5a]'
-                  }`}
+          <div role="group" aria-label="Status" className="flex flex-wrap items-center gap-2">
+            {pills.map((pill) => {
+              const isOn = filters.status === pill.value
+              return (
+                <button
+                  key={pill.value}
+                  type="button"
+                  onClick={() => setFilters({ status: pill.value })}
+                  aria-pressed={isOn}
+                  data-testid={`supplier-status-${pill.value}`}
+                  className={pillClass(isOn)}
                 >
-                  {pill.count}
-                </span>
-              </button>
-            )
-          })}
+                  {pill.label}
+                  <span className={countClass(isOn)}>{pill.count.toLocaleString()}</span>
+                </button>
+              )
+            })}
+          </div>
+
+          <span aria-hidden className="mx-1 hidden h-5 w-px bg-[#e4e4e9] sm:block" />
+
+          <div
+            role="group"
+            aria-label="Supplier type"
+            className="flex flex-wrap items-center gap-2"
+          >
+            {tierPills.map((pill) => {
+              const isOn = filters.tier === pill.value
+              return (
+                <button
+                  key={pill.value}
+                  type="button"
+                  onClick={() => setFilters({ tier: pill.value })}
+                  aria-pressed={isOn}
+                  data-testid={`supplier-tier-${pill.value.toLowerCase()}`}
+                  className={pillClass(isOn)}
+                >
+                  {pill.label}
+                  <span className={countClass(isOn)}>{pill.count.toLocaleString()}</span>
+                </button>
+              )
+            })}
+          </div>
 
           {hasActiveFilters && (
             <button
@@ -223,26 +271,33 @@ export default function SupplierDirectory({ session }: { session: SessionUser })
               and the panel beside it, and the list fills exactly that, however
               many hundred suppliers are on file. Floored so the list stays
               worth scrolling on a very short window. */}
-          <div className={`${selected ? 'hidden lg:block' : 'block'} relative lg:min-h-[30rem]`}>
+          <div className={`${selectedId ? 'hidden lg:block' : 'block'} relative lg:min-h-[30rem]`}>
             <div className="flex min-h-0 flex-col overflow-hidden lg:absolute lg:inset-0">
               <SupplierList
                 suppliers={suppliers}
-                totalCount={allSuppliers.length}
+                total={total}
+                hasActiveFilters={hasActiveFilters}
                 selectedId={selectedId}
                 query={filters.query}
                 onQueryChange={(query) => setFilters({ query })}
                 onSelect={select}
                 isLoading={isLoading}
                 onClearFilters={resetFilters}
+                page={page}
+                pageCount={pageCount}
+                pageSize={pageSize}
+                pageSizes={SUPPLIER_PAGE_SIZES}
+                onPageChange={setPage}
+                onPageSizeChange={setPageSize}
               />
             </div>
           </div>
 
-          <div className={selected ? 'block' : 'hidden lg:block'}>
-            {selected ? (
+          <div className={selectedId ? 'block' : 'hidden lg:block'}>
+            {selectedId ? (
               <SupplierDetailPanel
-                key={selected.id}
-                supplierId={selected.id}
+                key={selectedId}
+                supplierId={selectedId}
                 accountOptions={accountOptions}
                 canUpdate={canUpdate}
                 canBuy={canBuy}
@@ -269,9 +324,6 @@ export default function SupplierDirectory({ session }: { session: SessionUser })
         mode={editing ? 'edit' : 'create'}
         initialData={editing}
         accountOptions={accountOptions}
-        existingCodes={allSuppliers
-          .filter((s) => s.id !== editing?.id)
-          .map((s) => s.code.toLowerCase())}
         onClose={() => {
           setFormOpen(false)
           setEditing(null)
