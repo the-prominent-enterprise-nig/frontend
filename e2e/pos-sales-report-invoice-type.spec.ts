@@ -508,6 +508,21 @@ test.describe('POS Sales Report — Invoice Type filter (Docket #106)', () => {
     await expect(page.getByLabel('Invoice Type', { exact: true })).toHaveValue('Cash')
   })
 
+  test('IT-F08: a link with an Invoice Type the filter does not offer loads the report; a valid one is applied', async ({
+    page,
+  }) => {
+    // "mixed" is the Transactions list's choice, not the Sales Report's: the
+    // backend refuses it, so it must not be sent.
+    await openReport(page, 'tab=report&invoiceType=mixed')
+    await expect(page.getByLabel('Invoice Type', { exact: true })).toHaveValue('')
+    await expect(page.getByText('Could not load sales for these filters')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /Export to Excel/ })).toBeEnabled()
+
+    await openReport(page, 'tab=report&invoiceType=cash')
+    await expect(page.getByLabel('Invoice Type', { exact: true })).toHaveValue('Cash')
+    await expect(page.getByText('Could not load sales for these filters')).toHaveCount(0)
+  })
+
   test('IT-F02 / IT-F03: a refunded installment sale stays installment, and the filter splits cash from installment', async ({
     page,
   }) => {

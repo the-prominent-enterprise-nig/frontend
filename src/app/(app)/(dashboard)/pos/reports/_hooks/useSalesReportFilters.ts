@@ -4,6 +4,7 @@ import { useCallback, useMemo, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import type { DateRange } from '@/src/components/common/ReportDateRange'
 import type { SalesReportsParams } from '@/src/schema/pos/sales-reports'
+import { SALES_REPORT_INVOICE_TYPE_OPTIONS } from '@/src/libs/pos/invoice-type-options'
 
 /** Scenario 85 — the three Sales Reports tabs. */
 export type SalesReportsTab = 'dashboard' | 'branch' | 'report'
@@ -44,6 +45,13 @@ export function monthToDate(now = new Date()): DateRange {
   return { from: iso(new Date(now.getFullYear(), now.getMonth(), 1)), to: iso(now) }
 }
 
+/** A link's Invoice Type, kept only if it is one of the filter's choices: the
+ * backend refuses any other value, which would leave the report failing to load
+ * under a filter the user cannot see (e.g. "mixed", the Transactions list's). */
+function knownInvoiceType(value: string | null): string {
+  return SALES_REPORT_INVOICE_TYPE_OPTIONS.some((o) => o.value === value) ? (value ?? '') : ''
+}
+
 function readFilters(params: URLSearchParams): SalesReportFilters {
   const tab = params.get('tab') as SalesReportsTab | null
   const fallback = defaultRange()
@@ -60,7 +68,7 @@ function readFilters(params: URLSearchParams): SalesReportFilters {
     type: params.get('type') ?? '',
     group: params.get('group') ?? '',
     brand: params.get('brand') ?? '',
-    invoiceType: params.get('invoiceType') ?? '',
+    invoiceType: knownInvoiceType(params.get('invoiceType')),
   }
 }
 
