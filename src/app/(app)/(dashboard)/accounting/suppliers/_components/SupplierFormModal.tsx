@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { Controller, useFieldArray, useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Loader2, Plus, Trash2 } from 'lucide-react'
@@ -26,7 +27,9 @@ import {
   supplierVatStatus,
 } from '@/src/libs/tax/input-vat'
 import { MONO, PLEX } from '@/src/libs/design/plex'
+import { useDebouncedValue } from '@/src/hooks/useDebouncedValue'
 import { CURRENCY_OPTIONS, STATUS_META, TYPE_LABELS, termsOptions } from '../_lib/supplier-format'
+import { listSuppliers } from '../_actions/list-suppliers'
 
 type AccountOption = { id: string; name: string; number?: string }
 
@@ -35,9 +38,6 @@ type Props = {
   mode: 'create' | 'edit'
   initialData?: SupplierDetail | null
   accountOptions?: AccountOption[]
-  /** Every other supplier's code, lowercased — a clash is caught here rather
-   * than coming back off the server as a unique-constraint error. */
-  existingCodes?: string[]
   onClose: () => void
   onSubmit: (data: CreateSupplierFormValues) => Promise<void>
   isSubmitting?: boolean
@@ -124,7 +124,6 @@ export function SupplierFormModal({
   mode,
   initialData,
   accountOptions = [],
-  existingCodes = [],
   onClose,
   onSubmit,
   isSubmitting,
@@ -161,7 +160,20 @@ export function SupplierFormModal({
   const vatStatus = useWatch({ control, name: 'vatStatus' }) ?? 'VAT'
 
   const trimmedCode = code.trim()
-  const codeTaken = trimmedCode !== '' && existingCodes.includes(trimmedCode.toLowerCase())
+  // A clash is caught here, asked of the server, rather than coming back on
+  // save as a unique-constraint error. It used to be checked against the
+  // directory's loaded rows, which held only 500 of 4,000+ suppliers.
+  const debouncedCode = useDebouncedValue(trimmedCode, 300)
+  const codeCheck = useQuery({
+    queryKey: ['supplier-code-taken', debouncedCode, initialData?.id ?? null],
+    queryFn: async () => {
+      const res = await listSuppliers({ code: debouncedCode, limit: 2 })
+      return (res.data?.data ?? []).some((s) => s.id !== initialData?.id)
+    },
+    enabled: open && debouncedCode !== '',
+    staleTime: 30_000,
+  })
+  const codeTaken = trimmedCode !== '' && debouncedCode === trimmedCode && codeCheck.data === true
 
   const accountSelectOptions = accountOptions.map((account) => ({
     id: account.id,
