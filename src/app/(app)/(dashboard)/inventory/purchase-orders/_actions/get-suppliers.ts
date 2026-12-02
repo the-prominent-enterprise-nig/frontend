@@ -19,6 +19,9 @@ export async function getSuppliers(params?: {
   limit?: number
   /** true: only service centers — the repair-provider pickers. */
   isServiceCenter?: boolean
+  status?: 'active' | 'inactive' | 'blacklisted'
+  /** 'name' = A–Z; omitted = newest first. */
+  sort?: 'name' | 'newest'
 }): Promise<ApiResponse<SupplierListResponse>> {
   try {
     const result = await api.get<SupplierListResponse>(

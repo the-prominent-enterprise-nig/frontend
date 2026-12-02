@@ -186,11 +186,15 @@ export function useAutoItemName({
 }
 
 /** Initial stock's Origin — a real supplier (the backend links the unit to
- * it by name), or WHSE for internal stock with no trading partner. */
+ * it by name), or WHSE for internal stock with no trading partner.
+ *
+ * The whole active list, A–Z, as the Expense and AP Payment pickers load it:
+ * the picker filters in the browser, and a cap of 1,000 newest-first left out
+ * every older supplier — the 37 Major ones (Panasonic, Kolin…) among them. */
 export function useOriginOptions(enabled: boolean): SelectOption[] {
   const suppliers = useQuery({
     queryKey: ['inventory-suppliers-origin'],
-    queryFn: () => getSuppliers({ limit: 1000 }),
+    queryFn: () => getSuppliers({ status: 'active', sort: 'name', limit: 5000 }),
     enabled,
     staleTime: 5 * 60 * 1000,
   })
