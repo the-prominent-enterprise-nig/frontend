@@ -1,103 +1,143 @@
 'use client'
 
-import { useCallback, useMemo, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { STALE } from '@/src/libs/query/stale-times'
-import type { SupplierListItem } from '@/src/schema/inventory/suppliers'
+import { useDebouncedValue } from '@/src/hooks/useDebouncedValue'
 import { listSuppliers } from '../_actions/list-suppliers'
 import type { SupplierStatus } from '../_lib/supplier-format'
 
 export type StatusFilter = 'all' | SupplierStatus
+export type TierFilter = 'all' | 'MAJOR' | 'MINOR'
 
 export type SupplierFilters = {
   query: string
   status: StatusFilter
+  tier: TierFilter
 }
 
-const EMPTY_FILTERS: SupplierFilters = { query: '', status: 'all' }
+const EMPTY_FILTERS: SupplierFilters = { query: '', status: 'all', tier: 'all' }
 
-/** One page big enough to hold the whole book — see the comment on the hook. */
-const PAGE_SIZE = 500
-
-function matchesQuery(supplier: SupplierListItem, q: string): boolean {
-  if (!q) return true
-  return [supplier.name, supplier.code, supplier.contactPerson, supplier.email]
-    .filter(Boolean)
-    .join(' ')
-    .toLowerCase()
-    .includes(q)
-}
+/** Rows per page the directory offers; it opens on the first. */
+export const SUPPLIER_PAGE_SIZES = [50, 100, 200] as const
 
 /**
- * Every supplier, fetched once and filtered here rather than per keystroke on
- * the server. The pills count the whole set, so a server page could report
- * numbers the rows under it contradict; and a directory this size (hundreds,
- * not thousands) is cheaper to hold than to re-request.
+ * The directory's list, a page at a time from the server: A–Z, searched and
+ * filtered there too, with the pill counts alongside.
  *
- * Selection lives here too: the list owns which row is current, so a filter
- * that hides the selected supplier can drop the selection in the same pass
- * instead of leaving the panel showing a row that is no longer on screen.
+ * It used to fetch one page of 500 (newest first) and filter that in the
+ * browser, on the idea that the book was hundreds of suppliers. It is over
+ * 4,000 — the minor-supplier import alone added that many — so everything past
+ * the newest 500, the 37 Major suppliers included, could neither be seen nor
+ * searched here.
+ *
+ * Selection lives here too. The panel loads the supplier by id, so one just
+ * created (which may sort onto a later page) still opens, and turning a page
+ * does not close the one being read; a search or filter that leaves it out
+ * does.
  */
 export function useSuppliers() {
   const [filters, setFiltersState] = useState<SupplierFilters>(EMPTY_FILTERS)
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSizeState] = useState<number>(SUPPLIER_PAGE_SIZES[0])
   const [selectedId, setSelectedId] = useState<string | null>(null)
 
+  // Each keystroke would be a request; wait until the typing stops.
+  const search = useDebouncedValue(filters.query.trim(), 300)
+
   const query = useQuery({
-    queryKey: ['suppliers-directory'],
-    queryFn: () => listSuppliers({ limit: PAGE_SIZE }),
+    queryKey: ['suppliers-directory', search, filters.status, filters.tier, page, pageSize],
+    queryFn: () =>
+      listSuppliers({
+        search: search || undefined,
+        status: filters.status === 'all' ? undefined : filters.status,
+        tier: filters.tier === 'all' ? undefined : filters.tier,
+        sort: 'name',
+        withCounts: true,
+        page,
+        limit: pageSize,
+      }),
     staleTime: STALE.OPERATIONAL,
+    // Keep the current rows on screen while the next page or filter loads,
+    // rather than flashing "Loading suppliers…" between pages.
+    placeholderData: keepPreviousData,
   })
 
-  const allSuppliers = useMemo(() => query.data?.data?.data ?? [], [query.data])
+  const result = query.data?.success ? query.data.data : undefined
+  const suppliers = useMemo(() => result?.data ?? [], [result])
+  const total = result?.meta.total ?? 0
+  const pageCount = Math.max(1, result?.meta.lastPage ?? 1)
 
-  const stats = useMemo(() => {
-    let active = 0
-    let inactive = 0
-    let blacklisted = 0
-    for (const s of allSuppliers) {
-      if (s.status === 'active') active++
-      else if (s.status === 'inactive') inactive++
-      else blacklisted++
-    }
-    return { total: allSuppliers.length, active, inactive, blacklisted }
-  }, [allSuppliers])
+  const counts = result?.meta.counts
+  const stats = {
+    total: counts?.status.all ?? 0,
+    active: counts?.status.active ?? 0,
+    inactive: counts?.status.inactive ?? 0,
+    blacklisted: counts?.status.blacklisted ?? 0,
+  }
+  const tierStats = {
+    total: counts?.tier.all ?? 0,
+    major: counts?.tier.major ?? 0,
+    minor: counts?.tier.minor ?? 0,
+  }
 
-  const suppliers = useMemo(() => {
-    const q = filters.query.trim().toLowerCase()
-    return allSuppliers
-      .filter((s) => {
-        if (filters.status !== 'all' && s.status !== filters.status) return false
-        return matchesQuery(s, q)
-      })
-      .sort((a, b) => a.name.localeCompare(b.name))
-  }, [allSuppliers, filters])
+  // As the directory always behaved: a search or filter that leaves the open
+  // supplier out of the results lets go of it (the panel goes back to "Pick a
+  // supplier"); one that still lists it keeps it open. Checked once the new
+  // search's own rows are in — not against the previous rows still on screen
+  // meanwhile — and only when the search or filter changed, so turning a page,
+  // or opening a supplier just created that sorts onto another page, never
+  // closes it.
+  const filterKey = `${search}|${filters.status}|${filters.tier}`
+  const checkedKey = useRef(filterKey)
+  useEffect(() => {
+    if (query.isPlaceholderData || !result || checkedKey.current === filterKey) return
+    checkedKey.current = filterKey
+    if (selectedId && !result.data.some((s) => s.id === selectedId)) setSelectedId(null)
+  }, [filterKey, result, query.isPlaceholderData, selectedId])
 
-  const selected = useMemo(
-    () => suppliers.find((s) => s.id === selectedId) ?? null,
-    [suppliers, selectedId]
-  )
-
+  // A new search or filter starts again from page 1.
   const setFilters = useCallback((patch: Partial<SupplierFilters>) => {
     setFiltersState((prev) => ({ ...prev, ...patch }))
+    setPage(1)
   }, [])
 
-  const hasActiveFilters = filters.query !== '' || filters.status !== 'all'
+  const setPageSize = useCallback((size: number) => {
+    setPageSizeState(size)
+    setPage(1)
+  }, [])
+
+  const resetFilters = useCallback(() => {
+    setFiltersState(EMPTY_FILTERS)
+    setPage(1)
+  }, [])
+
+  const hasActiveFilters =
+    filters.query !== '' || filters.status !== 'all' || filters.tier !== 'all'
 
   return {
     suppliers,
-    allSuppliers,
+    total,
     stats,
+    tierStats,
     filters,
     setFilters,
-    resetFilters: () => setFiltersState(EMPTY_FILTERS),
+    resetFilters,
     hasActiveFilters,
-    /** null when nothing is picked, or when the current filters hide it. */
-    selected,
+    page,
+    pageCount,
+    pageSize,
+    setPage,
+    setPageSize,
+    /** The supplier open in the panel, by id; null when none is picked. */
     selectedId,
     select: setSelectedId,
     isLoading: query.isLoading,
     isFetching: query.isFetching,
-    error: query.error,
+    /** The rows on screen are still the previous search's, kept while the
+     * new ones load. */
+    isPlaceholderData: query.isPlaceholderData,
+    error: query.error ?? (query.data && !query.data.success ? query.data.error : null),
     refetch: query.refetch,
   }
 }
