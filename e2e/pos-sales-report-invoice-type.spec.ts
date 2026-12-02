@@ -544,7 +544,12 @@ test.describe('POS Sales Report — Invoice Type filter (Docket #106)', () => {
       const types = await invoiceTypesOnScreen(page)
       expect(types.length, `${choice} shows rows`).toBeGreaterThan(0)
       expect(new Set(types)).toEqual(new Set([type]))
-      expect(await unitsSold(page)).toBeLessThan(all)
+      // The totals are the filter's own, as the server counts them.
+      const report = await json<{ totals: { units: number } }>(
+        page.request,
+        `/api/pos/reports/sales/lines?startDate=${today}&endDate=${today}&limit=1&invoiceType=${type}`
+      )
+      await expect.poll(() => unitsSold(page), { timeout: 20_000 }).toBe(report.totals.units)
     }
 
     // Clear brings every row back.
