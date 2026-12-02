@@ -168,7 +168,11 @@ export function SupplierFormModal({
     queryKey: ['supplier-code-taken', debouncedCode, initialData?.id ?? null],
     queryFn: async () => {
       const res = await listSuppliers({ code: debouncedCode, limit: 2 })
-      return (res.data?.data ?? []).some((s) => s.id !== initialData?.id)
+      // The code is compared here too, not only filtered on the server: an
+      // older backend ignores `code` and would hand back any two suppliers.
+      return (res.data?.data ?? []).some(
+        (s) => s.code.toLowerCase() === debouncedCode.toLowerCase() && s.id !== initialData?.id
+      )
     },
     enabled: open && debouncedCode !== '',
     staleTime: 30_000,

@@ -151,4 +151,26 @@ test.describe('Suppliers directory — server search, Major/Minor filter, pages'
     await expect(page.getByText(/is already taken/)).toHaveCount(0, { timeout: 15_000 })
     await page.getByRole('button', { name: 'Cancel' }).click()
   })
+
+  test('SUPDIR-04: the side panel behaves as before — kept while listed, let go when filtered out', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await openDirectory(page)
+    await fillStable(page.getByLabel('Search suppliers'), PREFIX)
+    await expect(page.getByTestId('supplier-range')).toHaveText('1–50 of 56', { timeout: 15_000 })
+
+    // Open the Major one; a search that still lists it keeps it open.
+    const rows = page.getByTestId('supplier-list').getByRole('button')
+    await rows.filter({ hasText: majorName }).click()
+    await expect(page.getByRole('heading', { name: majorName })).toBeVisible({ timeout: 15_000 })
+    await fillStable(page.getByLabel('Search suppliers'), majorCode)
+    await expect(page.getByTestId('supplier-range')).toHaveText('1–1 of 1', { timeout: 15_000 })
+    await expect(page.getByRole('heading', { name: majorName })).toBeVisible()
+
+    // A filter that leaves it out lets go of it: the panel asks for a pick.
+    await page.getByTestId('supplier-tier-minor').click()
+    await expect(page.getByText('Pick a supplier')).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByRole('heading', { name: majorName })).toHaveCount(0)
+  })
 })

@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { STALE } from '@/src/libs/query/stale-times'
 import { useDebouncedValue } from '@/src/hooks/useDebouncedValue'
@@ -33,7 +33,8 @@ export const SUPPLIER_PAGE_SIZES = [50, 100, 200] as const
  *
  * Selection lives here too. The panel loads the supplier by id, so one just
  * created (which may sort onto a later page) still opens, and turning a page
- * does not close the one being read; a new search or filter does.
+ * does not close the one being read; a search or filter that leaves it out
+ * does.
  */
 export function useSuppliers() {
   const [filters, setFiltersState] = useState<SupplierFilters>(EMPTY_FILTERS)
@@ -80,14 +81,20 @@ export function useSuppliers() {
     minor: counts?.tier.minor ?? 0,
   }
 
-  // A new search or filter lets go of the supplier open in the panel: it may
-  // not be among the new results, and a panel showing a row the list no longer
-  // holds reads as a mistake. Keyed on what is actually asked of the server
-  // (the debounced search), so the rows still on screen while typing can't be
-  // re-picked in the meantime.
+  // As the directory always behaved: a search or filter that leaves the open
+  // supplier out of the results lets go of it (the panel goes back to "Pick a
+  // supplier"); one that still lists it keeps it open. Checked once the new
+  // search's own rows are in — not against the previous rows still on screen
+  // meanwhile — and only when the search or filter changed, so turning a page,
+  // or opening a supplier just created that sorts onto another page, never
+  // closes it.
+  const filterKey = `${search}|${filters.status}|${filters.tier}`
+  const checkedKey = useRef(filterKey)
   useEffect(() => {
-    setSelectedId(null)
-  }, [search, filters.status, filters.tier])
+    if (query.isPlaceholderData || !result || checkedKey.current === filterKey) return
+    checkedKey.current = filterKey
+    if (selectedId && !result.data.some((s) => s.id === selectedId)) setSelectedId(null)
+  }, [filterKey, result, query.isPlaceholderData, selectedId])
 
   // A new search or filter starts again from page 1.
   const setFilters = useCallback((patch: Partial<SupplierFilters>) => {

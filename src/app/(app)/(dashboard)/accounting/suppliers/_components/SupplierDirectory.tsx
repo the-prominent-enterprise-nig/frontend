@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, RefreshCw } from 'lucide-react'
 import { getAccountOptions } from '@/src/libs/data/AccountingData'
@@ -59,7 +59,6 @@ export default function SupplierDirectory({ session }: { session: SessionUser })
     select,
     isLoading,
     isFetching,
-    isPlaceholderData,
     error,
     refetch,
   } = useSuppliers()
@@ -68,16 +67,15 @@ export default function SupplierDirectory({ session }: { session: SessionUser })
   const [editing, setEditing] = useState<SupplierDetail | null>(null)
 
   // On a wide screen the panel has a column of its own, so leaving it empty
-  // wastes it — the first supplier opens itself, on arrival and again after a
-  // new search or filter (which lets go of the one that was open). Not while
-  // the rows on screen are still the previous results. On a phone the two
-  // share the screen, and auto-opening one would hide the list before it was
-  // read.
+  // wastes it — the first supplier opens itself. On a phone the two share the
+  // screen, and auto-opening one would hide the list before it was read.
+  const autoSelected = useRef(false)
   useEffect(() => {
-    if (selectedId || suppliers.length === 0 || isFetching || isPlaceholderData) return
+    if (autoSelected.current || selectedId || suppliers.length === 0) return
     if (!window.matchMedia('(min-width: 1024px)').matches) return
+    autoSelected.current = true
     select(suppliers[0].id)
-  }, [suppliers, selectedId, select, isFetching, isPlaceholderData])
+  }, [suppliers, selectedId, select])
 
   // Scenario 33 — GL account options for defaultPayableAccountId /
   // defaultExpenseAccountId, on the form and read back on the Profile tab.
