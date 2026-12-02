@@ -1,7 +1,8 @@
 /** The Invoice Type filter's choices, shared by the Transactions list (Docket
  * #24) and the Sales Report (Docket #106) so the two read the same. The server
  * reads the same values (backend transactions.service.ts invoiceTypeWhere,
- * pos/reports/sales-reports.service.ts invoiceTypeLineWhere). */
+ * pos/reports/sales-invoice-type.ts invoiceTypeLineWhere, whose export labels
+ * use these same words). */
 export type InvoiceTypeFilterOption = { value: string; label: string; group?: string }
 
 // The installment choices sit under an "Installment" heading with short

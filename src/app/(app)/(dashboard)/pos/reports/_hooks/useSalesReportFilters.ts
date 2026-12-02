@@ -124,7 +124,9 @@ export function useSalesReportFilters() {
     /** Changing region clears a branch that isn't in it. */
     setRegion: (region: string, branchStillValid: boolean) =>
       write({ region, ...(branchStillValid ? {} : { branch: '' }) }),
-    clearFilters: () => write(Object.fromEntries(FILTER_KEYS.map((k) => [k, '']))),
+    // Clears what narrows the active tab: a hidden Invoice Type choice is kept
+    // for the Sales Report tab, as it is when switching tabs (Docket #106).
+    clearFilters: () => write(Object.fromEntries(activeFilterKeys(filters).map((k) => [k, '']))),
     hasFilters: activeFilterKeys(filters).some((k) => filters[k]),
   }
 }

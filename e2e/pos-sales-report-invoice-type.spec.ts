@@ -8,8 +8,7 @@ import { fillStable, gotoReady } from './utils'
  * Reports → Sales Reports → Sales Report, for reconciliation. A refund is
  * filed under its sale's invoice type (it used to be cash whatever the sale
  * was), so an installment sale and its refund net to nothing under the
- * Installment filter. Case IDs (IT-F##) match
- * DOCKET_106_SALES_REPORT_INVOICE_TYPE_IMPLEMENTATION.md.
+ * Installment filter. Cases are IT-F##.
  *
  * Builds its own item once (no serials, 200 on hand at Bago, on a WIP price
  * list of its own, so a credit application can price it) and sells units of
@@ -489,6 +488,24 @@ test.describe('POS Sales Report — Invoice Type filter (Docket #106)', () => {
     await expect(page.getByLabel('Invoice Type', { exact: true })).toHaveCount(0)
     await page.getByRole('tab', { name: 'Sales per Branch' }).click()
     await expect(page.getByLabel('Invoice Type', { exact: true })).toHaveCount(0)
+  })
+
+  test('IT-F07: "Clear filters" on another tab leaves the Sales Report’s Invoice Type choice alone', async ({
+    page,
+  }) => {
+    await openReport(page, 'tab=report')
+    await pickInvoiceType(page, 'Cash')
+
+    // On the Dashboard the choice is hidden; a Type filter there is cleared.
+    await page.getByRole('tab', { name: 'Dashboard' }).click()
+    const type = page.getByPlaceholder('All types')
+    await type.click()
+    await page.getByTestId('searchable-select-option').first().click()
+    await page.getByRole('button', { name: 'Clear filters' }).click()
+    await expect(page.getByRole('button', { name: 'Clear filters' })).toHaveCount(0)
+
+    await page.getByRole('tab', { name: 'Sales Report' }).click()
+    await expect(page.getByLabel('Invoice Type', { exact: true })).toHaveValue('Cash')
   })
 
   test('IT-F02 / IT-F03: a refunded installment sale stays installment, and the filter splits cash from installment', async ({
