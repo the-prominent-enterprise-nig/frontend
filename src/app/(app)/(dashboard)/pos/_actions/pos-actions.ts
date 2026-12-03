@@ -2019,7 +2019,18 @@ export async function getPosPriceUseTypes(): Promise<ApiResponse<PosPriceUseType
     if (!result.success || !result.data) {
       return { success: false, error: result.error || 'Failed to load price use types' }
     }
-    return { success: true, data: result.data }
+    // Docket #92 — a backend that predates the rule columns sends none of them:
+    // fill in "no limits" so a price use without rules never restricts a sale
+    // (and nothing downstream reads a missing array).
+    const data = result.data.map((use) => ({
+      ...use,
+      allowedPaymentTypes: use.allowedPaymentTypes ?? [],
+      allowedTermMonths: use.allowedTermMonths ?? [],
+      maxTermMonths: use.maxTermMonths ?? null,
+      allowTypedPlan: use.allowTypedPlan ?? true,
+      zeroPercentNeedsReason: use.zeroPercentNeedsReason ?? false,
+    }))
+    return { success: true, data }
   } catch {
     return { success: false, error: 'Failed to load price use types' }
   }
