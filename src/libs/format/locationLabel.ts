@@ -92,6 +92,17 @@ export function terminalPlaceName(terminal?: TerminalPlace | null): string | und
   return terminal?.branch?.name
 }
 
+/**
+ * Where a sale was rung up, on one line — the caravan with its host
+ * ("Tirador Covered Gym — Maasin Caravan (hosted at Mabini)"), otherwise the
+ * branch. The host stays visible because the sale's cash is the host's.
+ */
+export function saleBranchLabel(terminal?: TerminalPlace | null): string | undefined {
+  const place = terminalPlaceName(terminal)
+  const host = terminal?.branch?.name
+  return terminal?.caravanBranch && host ? `${place} (hosted at ${host})` : place
+}
+
 export function locationLabel(
   warehouse?: {
     name: string
