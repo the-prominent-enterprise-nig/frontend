@@ -17,6 +17,10 @@ export function ApplicantSearchCombobox({ value, onChange, error, initialLabel }
       onChange={onChange}
       error={error}
       initialLabel={initialLabel}
+      // The name and phone beside each result are the customer's own, and the
+      // picked one is copied into this box. A remembered list kept showing
+      // the phone from before an edit made in CRM.
+      alwaysFresh
       queryKey="credit-application-applicant-search"
       placeholder="Search customer by name or phone…"
       typeToSearchMessage="Type to search for the applicant…"
