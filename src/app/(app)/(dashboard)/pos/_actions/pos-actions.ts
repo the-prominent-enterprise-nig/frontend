@@ -1198,14 +1198,16 @@ export async function listCollectionsCustomers(
 export async function getCustomerInstallmentSchedules(
   customerId: string,
   /** POS Collections only — also returns the customer's loaded (aging-sheet)
-   * accounts, each as a one-due plan, so they can be collected there. */
-  options: { withAgingAccounts?: boolean } = {}
+   * accounts, each as a plan, so they can be collected there. `linkedPlanId`
+   * adds the plan a Record payment link opened, whatever its branch. */
+  options: { withAgingAccounts?: boolean; linkedPlanId?: string } = {}
 ): Promise<ApiResponse<InstallmentSchedule[]>> {
   try {
+    const params = new URLSearchParams()
+    if (options.withAgingAccounts) params.set('withAgingAccounts', 'true')
+    if (options.linkedPlanId) params.set('linkedPlanId', options.linkedPlanId)
     const result = await api.get<InstallmentSchedule[]>(
-      `/pos/customers/${customerId}/installment-schedules${
-        options.withAgingAccounts ? '?withAgingAccounts=true' : ''
-      }`
+      `/pos/customers/${customerId}/installment-schedules${params.size ? `?${params}` : ''}`
     )
     if (!result.success || !result.data) {
       return { success: false, error: result.error || 'Failed to fetch installment schedules' }

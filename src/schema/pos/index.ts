@@ -196,6 +196,8 @@ export interface SessionReconciliation {
   totalTurnoversIn?: number
   /** Cash New Receipts recorded into this drawer while it was open. */
   totalNewReceiptsCash?: number
+  /** Cash already paid on sales still waiting for approval. */
+  totalHeldSalesCash?: number
   /** Every transaction rung up on the shift, voids and refunds included. */
   transactions?: ShiftTransaction[]
 }

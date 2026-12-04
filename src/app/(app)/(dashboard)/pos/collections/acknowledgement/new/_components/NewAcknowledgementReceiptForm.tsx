@@ -10,14 +10,19 @@ import {
   BankAccounts,
   fmtMoney,
   type BankAccountOption,
+  type PaymentMethod,
+  type UpdateAcknowledgementReceiptInput,
 } from '@/src/libs/data/AccountingV2Data'
 import { getAccountOptions, type Account } from '@/src/libs/data/AccountingData'
+import { EDIT_REASON_REQUIRED, useOwnerEdit } from '@/src/components/accounting/EditReasonSection'
+import { NEW_RECEIPTS_EDIT } from '@/src/libs/guards/explicit-only-permissions'
 import CategorySelect, { type CategorySelectOption } from '@/src/components/ui/CategorySelect'
 import SegmentedControl from '@/src/components/ui/SegmentedControl'
 import SearchableSelect from '@/src/components/ui/SearchableSelect'
 import { useBranches } from '@/src/app/(app)/(dashboard)/pos/_hooks/usePos'
 import CollectionReceiptForm from './CollectionReceiptForm'
 import CustomerField, { type PickedCustomer } from './CustomerField'
+import EditReceiptFields, { PaymentMethodField, type ReceiptEdit } from './EditReceiptFields'
 import InvoiceField, { type PickedInvoice } from './InvoiceField'
 import {
   CLEARED_OPTIONS,
@@ -104,6 +109,7 @@ function accountsToCategoryOptions(accounts: Account[]): CategorySelectOption[] 
 export default function NewAcknowledgementReceiptForm({
   restrictedBranchId,
   acknowledgementOnly = false,
+  edit,
 }: {
   /** A branch-assigned caller's own branch — the service stores this
    * server-side regardless of what's submitted, so the form locks to it
@@ -114,8 +120,15 @@ export default function NewAcknowledgementReceiptForm({
   /** The caller may record acknowledgment receipts only (Finance Clerk - Receipts,
    * Access Levels Part 2): the type picker offers just that one. */
   acknowledgementOnly?: boolean
+  /** Edits this recorded receipt instead of recording a new one. A settlement's
+   * money is fixed once posted, so those fields are shown but locked. */
+  edit?: ReceiptEdit
 }) {
   const router = useRouter()
+  const receipt = edit?.receipt
+  const ownerEdit = useOwnerEdit(NEW_RECEIPTS_EDIT, !!receipt)
+  const [method, setMethod] = useState<PaymentMethod>(receipt?.method ?? 'CASH')
+  const [editReason, setEditReason] = useState('')
   const { data: branchesData, isLoading: branchesLoading } = useBranches()
   const branches = (branchesData?.data ?? []) as Array<{ id: string; name: string }>
   const restrictedBranchName = restrictedBranchId
@@ -123,28 +136,36 @@ export default function NewAcknowledgementReceiptForm({
     : null
 
   const [form, setForm] = useState({
-    paymentDate: manilaToday(),
-    reference: '',
-    bankAccountId: '',
-    receivedInAccountId: '',
-    reason: '',
-    receiptType: 'ACKNOWLEDGEMENT' as 'COLLECTION' | 'ACKNOWLEDGEMENT',
-    clearedType: 'SAME_DATE' as ClearedType,
-    clearedDate: '',
-    branchId: restrictedBranchId ?? '',
-    gross: '',
-    subsidy: '',
-    subsidyAccountId: '',
-    withholding: '',
-    withholdingAccountId: '',
+    paymentDate: receipt?.paymentDate.slice(0, 10) ?? manilaToday(),
+    reference: receipt?.reference ?? '',
+    bankAccountId: (receipt?.directToBank && receipt.bankAccountId) || '',
+    receivedInAccountId: receipt?.receivedInAccountId ?? '',
+    reason: receipt?.reason ?? '',
+    receiptType: receipt?.receiptType ?? ('ACKNOWLEDGEMENT' as 'COLLECTION' | 'ACKNOWLEDGEMENT'),
+    clearedType: (receipt?.clearedType ?? 'SAME_DATE') as ClearedType,
+    clearedDate: receipt?.clearedDate?.slice(0, 10) ?? '',
+    branchId: receipt?.branchId ?? restrictedBranchId ?? '',
+    gross: receipt?.grossAmount != null ? String(receipt.grossAmount) : '',
+    subsidy: receipt?.subsidyAmount ? String(receipt.subsidyAmount) : '',
+    subsidyAccountId: receipt?.subsidyAccountId ?? '',
+    withholding: receipt?.withholdingAmount ? String(receipt.withholdingAmount) : '',
+    withholdingAccountId: receipt?.withholdingAccountId ?? '',
   })
   // Who paid: a customer (picked, so the receipt credits their Accounts
   // Receivable) or someone who is not a customer (just a name — the money is
   // held in Other / Miscellaneous Collections and touches no customer ledger).
-  const [payerKind, setPayerKind] = useState<'CUSTOMER' | 'NON_CUSTOMER'>('CUSTOMER')
-  const [customer, setCustomer] = useState<PickedCustomer | null>(null)
-  const [payerName, setPayerName] = useState('')
-  const [invoice, setInvoice] = useState<PickedInvoice | null>(null)
+  const [payerKind, setPayerKind] = useState<'CUSTOMER' | 'NON_CUSTOMER'>(
+    receipt && !receipt.customerId ? 'NON_CUSTOMER' : 'CUSTOMER'
+  )
+  const [customer, setCustomer] = useState<PickedCustomer | null>(
+    receipt?.customerId
+      ? { id: receipt.customerId, name: receipt.customer?.name ?? receipt.payerName }
+      : null
+  )
+  const [payerName, setPayerName] = useState(receipt?.payerName ?? '')
+  const [invoice, setInvoice] = useState<PickedInvoice | null>(
+    receipt?.invoiceNo ? { id: receipt.arInvoiceId ?? null, number: receipt.invoiceNo } : null
+  )
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [bankAccounts, setBankAccounts] = useState<BankAccountOption[]>([])
@@ -206,6 +227,45 @@ export default function NewAcknowledgementReceiptForm({
     setPayerKind(next)
   }
 
+  // Only a head-office receipt that landed in a bank can move to another bank.
+  const receivedInLocked = !!receipt && !(receipt.directToBank && receipt.bankAccountId)
+
+  const saveEdit = async ({ receipt: recorded, onSaved }: ReceiptEdit) => {
+    if (ownerEdit && !editReason.trim()) {
+      setError(EDIT_REASON_REQUIRED)
+      return
+    }
+    const input: UpdateAcknowledgementReceiptInput = {
+      receiptType: form.receiptType,
+      branchId: restrictedBranchId ?? (form.branchId || undefined),
+      paymentDate: form.paymentDate,
+      reference: form.reference || undefined,
+      payerName: customer ? undefined : payerName.trim(),
+      reason: form.reason,
+      clearedType: form.clearedType,
+      clearedDate: form.clearedType === 'SAME_DATE' ? undefined : form.clearedDate || undefined,
+      ...(ownerEdit ? { editReason: editReason.trim() } : {}),
+    }
+    if (customer && customer.id !== recorded.customerId) {
+      input.customerId = customer.id
+      input.payerName = customer.name
+    }
+    if ((invoice?.number ?? '') !== (recorded.invoiceNo ?? '')) {
+      input.invoiceNo = invoice?.number ?? ''
+      input.arInvoiceId = invoice?.id ?? null
+    }
+    if (method !== (recorded.method ?? 'CASH')) input.method = method
+    if (!receivedInLocked && form.bankAccountId) input.bankAccountId = form.bankAccountId
+    setSaving(true)
+    const res = await AcknowledgementReceipts.update(recorded.id, input)
+    setSaving(false)
+    if (!res.success) {
+      setError(res.message || res.error || 'Save failed')
+      return
+    }
+    onSaved()
+  }
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError(null)
@@ -238,6 +298,10 @@ export default function NewAcknowledgementReceiptForm({
     }
     if (clearErr) {
       setError(clearErr)
+      return
+    }
+    if (edit) {
+      await saveEdit(edit)
       return
     }
     setSaving(true)
@@ -273,7 +337,9 @@ export default function NewAcknowledgementReceiptForm({
   // Docket NIG #90 — a Collection has its own, simpler form. Only the
   // Acknowledgement type (and the batch upload) keep Cleared, Received in
   // account, Subsidy, Withholding Tax, Sales Invoice No. and Net amount.
-  if (form.receiptType === 'COLLECTION') {
+  // A recorded receipt keeps the form it was recorded with: one with a gross is a
+  // settlement, whatever its type says now.
+  if (receipt ? receipt.grossAmount == null : form.receiptType === 'COLLECTION') {
     return (
       <CollectionReceiptForm
         restrictedBranchId={restrictedBranchId}
@@ -282,27 +348,41 @@ export default function NewAcknowledgementReceiptForm({
         branchesLoading={branchesLoading}
         acknowledgementOnly={acknowledgementOnly}
         onReceiptTypeChange={(receiptType) => setForm({ ...form, receiptType })}
+        edit={edit}
       />
     )
   }
 
   return (
     <div className="px-6 py-8 lg:px-10">
-      <Link
-        href="/pos/collections"
-        className="mb-4 inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-800"
-      >
-        <ArrowLeft className="h-4 w-4" />
-        Back to Collections
-      </Link>
+      {edit ? (
+        <button
+          type="button"
+          onClick={edit.onCancel}
+          className="mb-4 inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-800"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Back to receipt
+        </button>
+      ) : (
+        <Link
+          href="/pos/collections/acknowledgement"
+          className="mb-4 inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-800"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Back to New Receipts
+        </Link>
+      )}
 
       <h1 className="text-2xl font-semibold text-prominent-purple-900">
-        New Acknowledgement Receipt
+        {receipt
+          ? `Edit ${form.receiptType === 'COLLECTION' ? 'Collection' : 'Acknowledgement'} Receipt`
+          : 'New Acknowledgement Receipt'}
       </h1>
       <p className="mt-1 text-sm text-gray-500">
-        Record money received — for a customer&apos;s sale, or from someone who is not a customer —
-        gross, less any subsidy, plus any withholding tax, with the net that reached the bank.
-        Receipts from earlier dates can be recorded too.
+        {receipt
+          ? `Receipt ${receipt.number ?? '—'}. Its account and amounts are fixed once posted.`
+          : "Record money received — for a customer's sale, or from someone who is not a customer — gross, less any subsidy, plus any withholding tax, with the net that reached the bank. Receipts from earlier dates can be recorded too."}
       </p>
 
       <form
@@ -348,7 +428,7 @@ export default function NewAcknowledgementReceiptForm({
               type="date"
               value={form.paymentDate}
               onChange={(e) => setForm({ ...form, paymentDate: e.target.value })}
-              className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm read-only:bg-gray-50 read-only:text-gray-700"
             />
           </Field>
           <Field label="Reference">
@@ -356,7 +436,7 @@ export default function NewAcknowledgementReceiptForm({
               value={form.reference}
               onChange={(e) => setForm({ ...form, reference: e.target.value })}
               placeholder="Optional"
-              className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm read-only:bg-gray-50 read-only:text-gray-700"
             />
           </Field>
         </div>
@@ -400,24 +480,26 @@ export default function NewAcknowledgementReceiptForm({
           </Field>
         </div>
 
-        <Field
-          label="Payer"
-          hint={
-            payerKind === 'NON_CUSTOMER'
-              ? "For money from someone who is not a customer. It is not on any customer's ledger or in AR Aging."
-              : undefined
-          }
-        >
-          <SegmentedControl
-            name="Payer"
-            value={payerKind}
-            onChange={changePayerKind}
-            options={[
-              { value: 'CUSTOMER', label: 'Customer' },
-              { value: 'NON_CUSTOMER', label: 'Non-customer' },
-            ]}
-          />
-        </Field>
+        {!receipt?.customerId && (
+          <Field
+            label="Payer"
+            hint={
+              payerKind === 'NON_CUSTOMER'
+                ? "For money from someone who is not a customer. It is not on any customer's ledger or in AR Aging."
+                : undefined
+            }
+          >
+            <SegmentedControl
+              name="Payer"
+              value={payerKind}
+              onChange={changePayerKind}
+              options={[
+                { value: 'CUSTOMER', label: 'Customer' },
+                { value: 'NON_CUSTOMER', label: 'Non-customer' },
+              ]}
+            />
+          </Field>
+        )}
 
         <div className="grid grid-cols-2 gap-3">
           {payerKind === 'CUSTOMER' ? (
@@ -446,7 +528,11 @@ export default function NewAcknowledgementReceiptForm({
 
         <Field
           label="Received in"
-          hint="Pick the bank it landed in and the receipt goes straight to Cash in Bank, with no deposit to make. Leave it empty for cash taken over the counter."
+          hint={
+            receivedInLocked
+              ? 'Fixed once the receipt is recorded.'
+              : 'Pick the bank it landed in and the receipt goes straight to Cash in Bank, with no deposit to make. Leave it empty for cash taken over the counter.'
+          }
         >
           <SearchableSelect
             value={form.bankAccountId}
@@ -455,8 +541,9 @@ export default function NewAcknowledgementReceiptForm({
               value: acc.id,
               label: `${acc.name} — ${acc.bankName} (${acc.accountNumber})`,
             }))}
-            placeholder="— Not tracked —"
-            clearable
+            placeholder={receivedInLocked && receipt?.branchId ? 'Cash on Hand' : '— Not tracked —'}
+            disabled={receivedInLocked}
+            clearable={!receipt}
           />
         </Field>
 
@@ -468,8 +555,9 @@ export default function NewAcknowledgementReceiptForm({
             value={form.receivedInAccountId || undefined}
             onChange={(value) => setForm({ ...form, receivedInAccountId: value ?? '' })}
             options={accountOptions}
-            placeholder="Default: Cash in Bank"
+            placeholder={receipt?.branchId ? 'Default: Cash on Hand' : 'Default: Cash in Bank'}
             noun="accounts"
+            disabled={!!receipt}
           />
         </Field>
 
@@ -501,12 +589,24 @@ export default function NewAcknowledgementReceiptForm({
               type="number"
               step="0.01"
               min="0"
+              readOnly={!!receipt}
               value={form.gross}
               onChange={(e) => setForm({ ...form, gross: e.target.value })}
-              className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm read-only:bg-gray-50 read-only:text-gray-700"
             />
           </Field>
         </div>
+
+        {receipt && (
+          <Field label="Account">
+            <p
+              data-testid="receipt-account-locked"
+              className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700"
+            >
+              {accountLabel(receipt.creditAccountId ?? '') ?? '—'}
+            </p>
+          </Field>
+        )}
 
         <div className="grid grid-cols-2 gap-3">
           <Field label="Subsidy (debit)">
@@ -514,9 +614,10 @@ export default function NewAcknowledgementReceiptForm({
               type="number"
               step="0.01"
               min="0"
+              readOnly={!!receipt}
               value={form.subsidy}
               onChange={(e) => setForm({ ...form, subsidy: e.target.value })}
-              className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm read-only:bg-gray-50 read-only:text-gray-700"
             />
           </Field>
           <Field label="Subsidy account">
@@ -526,7 +627,7 @@ export default function NewAcknowledgementReceiptForm({
               options={accountOptions}
               placeholder="Default: Sales Discounts and Rebates"
               noun="accounts"
-              disabled={!(subsidy > 0)}
+              disabled={!!receipt || !(subsidy > 0)}
             />
           </Field>
         </div>
@@ -537,9 +638,10 @@ export default function NewAcknowledgementReceiptForm({
               type="number"
               step="0.01"
               min="0"
+              readOnly={!!receipt}
               value={form.withholding}
               onChange={(e) => setForm({ ...form, withholding: e.target.value })}
-              className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm read-only:bg-gray-50 read-only:text-gray-700"
             />
           </Field>
           <Field label="Withholding Tax account" required={withholding > 0}>
@@ -549,7 +651,7 @@ export default function NewAcknowledgementReceiptForm({
               options={accountOptions}
               placeholder="Pick the account it is credited to"
               noun="accounts"
-              disabled={!(withholding > 0)}
+              disabled={!!receipt || !(withholding > 0)}
             />
           </Field>
         </div>
@@ -572,27 +674,43 @@ export default function NewAcknowledgementReceiptForm({
           )}
         </Field>
 
-        <div className="border-t border-gray-100 pt-4">
-          <h2 className="text-sm font-semibold text-prominent-purple-900">Journal entry preview</h2>
-          {journalLines.length === 0 ? (
-            <p className="mt-2 text-sm text-gray-400">Enter the Gross amount to see the entry.</p>
-          ) : (
-            <div className="mt-2 space-y-1 text-sm text-gray-800">
-              {journalLines.map((line, i) => (
-                <div
-                  key={`${line.side}-${i}`}
-                  className={`flex justify-between gap-4 ${line.side === 'Cr' ? 'pl-8' : ''}`}
-                >
-                  <span>
-                    <span className="inline-block w-7 font-medium text-gray-500">{line.side}</span>
-                    {line.label}
-                  </span>
-                  <span className="tabular-nums">{fmtMoney(line.amount)}</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+        {!receipt && (
+          <div className="border-t border-gray-100 pt-4">
+            <h2 className="text-sm font-semibold text-prominent-purple-900">
+              Journal entry preview
+            </h2>
+            {journalLines.length === 0 ? (
+              <p className="mt-2 text-sm text-gray-400">Enter the Gross amount to see the entry.</p>
+            ) : (
+              <div className="mt-2 space-y-1 text-sm text-gray-800">
+                {journalLines.map((line, i) => (
+                  <div
+                    key={`${line.side}-${i}`}
+                    className={`flex justify-between gap-4 ${line.side === 'Cr' ? 'pl-8' : ''}`}
+                  >
+                    <span>
+                      <span className="inline-block w-7 font-medium text-gray-500">
+                        {line.side}
+                      </span>
+                      {line.label}
+                    </span>
+                    <span className="tabular-nums">{fmtMoney(line.amount)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {receipt && <PaymentMethodField value={method} onChange={setMethod} />}
+        {receipt && (
+          <EditReceiptFields
+            reason={editReason}
+            onReasonChange={setEditReason}
+            ownerEdit={ownerEdit}
+            financialChange={false}
+          />
+        )}
 
         {error && (
           <div className="rounded border border-red-200 bg-red-50 p-2 text-xs text-red-700">
@@ -600,12 +718,22 @@ export default function NewAcknowledgementReceiptForm({
           </div>
         )}
         <div className="flex justify-end gap-2 border-t border-gray-100 pt-3">
+          {edit && (
+            <button
+              type="button"
+              onClick={edit.onCancel}
+              disabled={saving}
+              className="rounded-lg border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+            >
+              Cancel
+            </button>
+          )}
           <button
             type="submit"
             disabled={saving}
             className="rounded-lg bg-purple-700 px-4 py-2 text-sm font-semibold text-white hover:bg-purple-800 disabled:opacity-50"
           >
-            {saving ? 'Saving…' : 'Record Receipt'}
+            {saving ? 'Saving…' : edit ? 'Save' : 'Record Receipt'}
           </button>
         </div>
       </form>

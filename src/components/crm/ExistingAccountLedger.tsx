@@ -123,23 +123,22 @@ export default function ExistingAccountLedger({
   // drawer at Close Session — AR New Receipt takes no session, and a payment
   // recorded there never reached the drawer.
   //
+  // Another branch's account opens there too: Collections lists the linked plan
+  // whatever its branch, and the payment stays with the branch that takes it.
+  //
   // A loaded account goes to AR New Receipt (its one invoice picked, and back
-  // here afterwards) only where Collections can't take it, so the button never
-  // leads to a 403 or an empty list: someone who can pay an AR invoice but not
-  // collect in POS (Accounting), or a branch-tied user on another branch's
-  // account (Collections lists a branch user's own branch and the unbranched).
+  // here afterwards) only for someone who can pay an AR invoice but not collect
+  // in POS (Accounting), who would get a 403 from Collections.
   const here = `${pathname}${searchParams.toString() ? `?${searchParams}` : ''}`
   const canCollectAtPos = !!me && hasPermission(me, POS_PERMISSIONS.COLLECTIONS_MANAGE)
   const canPayArInvoice =
     !!me &&
     hasPermission(me, ACCOUNTING_PERMISSIONS.AR_INVOICES_READ) &&
     hasPermission(me, ACCOUNTING_PERMISSIONS.AR_INVOICES_PAY)
-  const listedInCollections = !me?.branchId || !account.branchId || account.branchId === me.branchId
   const collectionsScheduleId =
     account.installmentScheduleId ?? (account.arInvoiceId ? `aging:${accountId}` : null)
   const paymentAtPos =
-    !!collectionsScheduleId &&
-    (!!account.installmentScheduleId || (canCollectAtPos && listedInCollections))
+    !!collectionsScheduleId && (!!account.installmentScheduleId || canCollectAtPos)
   const paymentHref =
     paymentAtPos && collectionsScheduleId
       ? `/pos/collections?${new URLSearchParams({
@@ -177,7 +176,7 @@ export default function ExistingAccountLedger({
     !!me &&
     WITHHOLDING_BOX_ROLES.some((r) => me.primaryRole === r || me.roles.includes(r)) &&
     hasPermission(me, CRM_PERMISSIONS.INSTALLMENT_ACCOUNTS_RECORD_PAYMENT) &&
-    listedInCollections
+    (!me.branchId || !account.branchId || account.branchId === me.branchId)
 
   return (
     <div data-testid="existing-ledger">

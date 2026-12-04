@@ -548,13 +548,13 @@ export function useInstallmentPreview() {
 
 export function useCustomerInstallmentSchedules(
   customerId?: string,
-  options: { withAgingAccounts?: boolean } = {}
+  options: { withAgingAccounts?: boolean; linkedPlanId?: string } = {}
 ) {
   return useQuery({
     queryKey: [
       'pos-customer-installment-schedules',
       customerId,
-      { withAgingAccounts: !!options.withAgingAccounts },
+      { withAgingAccounts: !!options.withAgingAccounts, linkedPlanId: options.linkedPlanId },
     ],
     queryFn: () => getCustomerInstallmentSchedules(customerId as string, options),
     enabled: !!customerId,
