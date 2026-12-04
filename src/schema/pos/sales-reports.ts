@@ -36,6 +36,9 @@ export type SalesReportsParams = {
   itemTypeIds?: string
   groupIds?: string
   brandIds?: string
+  /** Docket #106 — Sales Report tab only: cash, charge, installment,
+   * installment_inhouse or installment_tpf, matched per unit row. */
+  invoiceType?: string
 }
 
 /** Scenario 85 Part 2 — one sold (or refunded) unit on the Sales Report tab.

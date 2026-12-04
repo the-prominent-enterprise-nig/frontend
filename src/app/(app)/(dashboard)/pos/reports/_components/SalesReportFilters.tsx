@@ -3,8 +3,10 @@
 import ReportDateRange, { type DateRange } from '@/src/components/common/ReportDateRange'
 import SearchableSelect from '@/src/components/ui/SearchableSelect'
 import type { SalesFilterOptions } from '@/src/schema/pos/sales-reports'
+import { SALES_REPORT_INVOICE_TYPE_OPTIONS } from '@/src/libs/pos/invoice-type-options'
 import {
   activeRange,
+  appliesInvoiceType,
   type SalesFilterKey,
   type SalesReportFilters,
 } from '../_hooks/useSalesReportFilters'
@@ -122,6 +124,21 @@ export default function SalesReportFilters({
             portal
           />
         </Filter>
+        {/* Docket #106 — cash or installment, for reconciling the Sales
+            Report. The other tabs stay on every sale. */}
+        {appliesInvoiceType(filters) && (
+          <Filter label="Invoice Type">
+            <SearchableSelect
+              value={filters.invoiceType}
+              onChange={(v) => onFilter('invoiceType', v)}
+              options={SALES_REPORT_INVOICE_TYPE_OPTIONS}
+              placeholder="All invoice types"
+              ariaLabel="Invoice Type"
+              clearable
+              portal
+            />
+          </Filter>
+        )}
         {hasFilters && (
           <button
             type="button"
