@@ -44,22 +44,22 @@ The customer's deposit ledger shows received, applied and remaining.
 
 ## Decisions
 
-Defaults chosen so the build can start; **Q** rows still need NIG's answer before Part 5 ships.
+Defaults chosen so the build could start; the questions they raised are settled.
 
-| #   | Question                              | Default                                                                                                                                     | Status                      |
-| --- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
-| D1  | Which sales                           | Cash sale and **In-house installment DP** only. Not TPF, Charge, X-Deal, Reserve                                                            | Ticket says so              |
-| D2  | Which deposits fund it                | **Customer Deposits** from New Receipt (`customer_deposits`, Docket #90/#91). Reserve-mode `CustomerAdvance` stays out                      | Developer                   |
-| D3  | Branch                                | A branch uses only the deposits it received; Head Office may pick any branch's                                                              | Decided 2026-12-04 (was Q1) |
-| D4  | Customer first                        | Already true: in the right panel the Customer card (step 2) is above Items (step 3). The green box goes in the Customer card; no reordering | **Q2** (confirm)            |
-| D5  | GL account                            | `CUSTOMER_ADVANCES` mapping (2-01-040 Customer Deposits), fail closed if unmapped                                                           | **Q3** (Finance)            |
-| D6  | Approval                              | None at POS (that's the point of the ticket). The cap and the pool lock are the control                                                     | Ticket                      |
-| D7  | Void                                  | Restores the deposit (cash sale; same-day void request)                                                                                     | Ticket                      |
-| D8  | Partial refund of a deposit-paid sale | Back to the deposit first, only the rest in cash. Full refund restores the deposit                                                          | Decided 2026-12-04 (was Q4) |
-| D9  | Loyalty points                        | Earned on the full sale as today (the deposit is the customer's money)                                                                      | Developer                   |
-| D10 | Submit label                          | "Complete sale and issue invoice" **only** when the deposit covers everything due. Other labels unchanged (existing e2e match them)         | Developer                   |
+| #   | Question                              | Default                                                                                                                                     | Status                        |
+| --- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| D1  | Which sales                           | Cash sale and **In-house installment DP** only. Not TPF, Charge, X-Deal, Reserve                                                            | Ticket says so                |
+| D2  | Which deposits fund it                | **Customer Deposits** from New Receipt (`customer_deposits`, Docket #90/#91). Reserve-mode `CustomerAdvance` stays out                      | Developer                     |
+| D3  | Branch                                | A branch uses only the deposits it received; Head Office may pick any branch's                                                              | Decided 2026-12-04 (was Q1)   |
+| D4  | Customer first                        | Already true: in the right panel the Customer card (step 2) is above Items (step 3). The green box goes in the Customer card; no reordering | Confirmed 2026-12-04 (was Q2) |
+| D5  | GL account                            | `CUSTOMER_ADVANCES` mapping (2-01-040 Customer Deposits), fail closed if unmapped                                                           | Confirmed 2026-12-04 (was Q3) |
+| D6  | Approval                              | None at POS (that's the point of the ticket). The cap and the pool lock are the control                                                     | Ticket                        |
+| D7  | Void                                  | Restores the deposit (cash sale; same-day void request)                                                                                     | Ticket                        |
+| D8  | Partial refund of a deposit-paid sale | Back to the deposit first, only the rest in cash. Full refund restores the deposit                                                          | Decided 2026-12-04 (was Q4)   |
+| D9  | Loyalty points                        | Earned on the full sale as today (the deposit is the customer's money)                                                                      | Developer                     |
+| D10 | Submit label                          | "Complete sale and issue invoice" **only** when the deposit covers everything due. Other labels unchanged (existing e2e match them)         | Developer                     |
 
-Q2 and Q3 go to NIG as one docket comment.
+No open questions (Q1–Q4 settled 2026-12-04).
 
 ## Current state (verified 2026-12-01 on `development`)
 
