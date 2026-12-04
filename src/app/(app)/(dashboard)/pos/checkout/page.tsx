@@ -783,6 +783,8 @@ const DR_SALE_ERRORS: Record<string, string> = {
     'A delivery receipt’s sale is cash or charge only for now — switch the lines off installment, or unlink the delivery receipt.',
 }
 
+const NO_CUSTOMER_DEPOSIT: CustomerDepositBalance = { canChooseBranch: false, branches: [] }
+
 export default function CheckoutPage() {
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -1215,10 +1217,11 @@ export default function CheckoutPage() {
   // Docket NIG #104 — the picked customer's unapplied deposit (null = the
   // lookup failed, which is not the same as none), and whether the cashier
   // has applied it to this sale.
-  const [customerDeposit, setCustomerDeposit] = useState<CustomerDepositBalance | null>({
-    available: 0,
-    oldestDate: null,
-  })
+  const [customerDeposit, setCustomerDeposit] = useState<CustomerDepositBalance | null>(
+    NO_CUSTOMER_DEPOSIT
+  )
+  // Head Office only: the branch whose deposit to use ('' = every branch).
+  const [depositBranchId, setDepositBranchId] = useState('')
   const [customerDepositLoading, setCustomerDepositLoading] = useState(false)
   const customerDepositRequestRef = useRef(0)
   const [depositOn, setDepositOn] = useState(false)
@@ -2639,7 +2642,13 @@ export default function CheckoutPage() {
       : cart.length > 0 && tenderTarget <= 0
         ? "Nothing is due at checkout on this sale, so it can't be used here."
         : null
-  const depositAvailable = customerDeposit?.available ?? 0
+  const depositBranches = customerDeposit?.branches ?? []
+  const usableDeposits = depositBranchId
+    ? depositBranches.filter((b) => b.branchId === depositBranchId)
+    : depositBranches
+  const depositAvailable =
+    Math.round(usableDeposits.reduce((sum, b) => sum + b.available, 0) * 100) / 100
+  const depositOldestDate = usableDeposits[0]?.oldestDate ?? null
   const depositCap = depositEligible
     ? Math.round(Math.min(depositAvailable, tenderTarget) * 100) / 100
     : 0
@@ -3356,12 +3365,13 @@ export default function CheckoutPage() {
   useEffect(() => {
     const requestId = ++customerDepositRequestRef.current
     setDepositOn(false)
+    setDepositBranchId('')
     if (!selectedCustomerId || isOffline) {
-      setCustomerDeposit({ available: 0, oldestDate: null })
+      setCustomerDeposit(NO_CUSTOMER_DEPOSIT)
       setCustomerDepositLoading(false)
       return
     }
-    setCustomerDeposit({ available: 0, oldestDate: null })
+    setCustomerDeposit(NO_CUSTOMER_DEPOSIT)
     setCustomerDepositLoading(true)
     getCustomerDepositBalance(selectedCustomerId).then((res) => {
       if (requestId !== customerDepositRequestRef.current) return
@@ -6168,7 +6178,10 @@ export default function CheckoutPage() {
             depositLeft = Math.round((depositLeft - take) * 100) / 100
           }
           for (const portion of portions) {
-            const depositRes = await applyCustomerDeposit(txId, portion)
+            const depositRes = await applyCustomerDeposit(txId, {
+              ...portion,
+              depositBranchId: depositBranchId || undefined,
+            })
             if (!depositRes.success) {
               setError(
                 `Transaction created but the customer deposit could not be applied: ${depositRes.error}`
@@ -7468,7 +7481,7 @@ export default function CheckoutPage() {
                       >
                         Couldn&apos;t check the customer&apos;s deposit.
                       </p>
-                    ) : customerDeposit.available > 0.009 ? (
+                    ) : depositAvailable > 0.009 ? (
                       <div
                         className="mt-2 flex items-start justify-between gap-3 rounded-lg border border-green-200 bg-green-50 px-3 py-2"
                         data-testid="customer-deposit-available"
@@ -7478,10 +7491,32 @@ export default function CheckoutPage() {
                             Customer deposit available
                           </p>
                           <p className="text-[12px] text-green-800">
-                            {customerDeposit.oldestDate
-                              ? `Received ${new Date(customerDeposit.oldestDate).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'Asia/Manila' })} · unapplied`
+                            {depositOldestDate
+                              ? `Received ${new Date(depositOldestDate).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'Asia/Manila' })} · unapplied`
                               : 'Unapplied'}
                           </p>
+                          {customerDeposit.canChooseBranch && (
+                            <select
+                              aria-label="Use the deposit received at"
+                              data-testid="customer-deposit-branch"
+                              value={depositBranchId}
+                              onChange={(e) => {
+                                setDepositBranchId(e.target.value)
+                                setDepositOn(false)
+                              }}
+                              className="my-1 w-full rounded-md border border-green-300 bg-white px-2 py-1 text-[12px] text-gray-800"
+                            >
+                              <option value="">All branches</option>
+                              {depositBranches.map(
+                                (b) =>
+                                  b.branchId && (
+                                    <option key={b.branchId} value={b.branchId}>
+                                      {b.branchName ?? 'Unnamed branch'} · {fmt(b.available)}
+                                    </option>
+                                  )
+                              )}
+                            </select>
+                          )}
                           {depositBlockedReason ? (
                             <p
                               className="text-[12px] font-medium text-amber-700"
@@ -7501,7 +7536,7 @@ export default function CheckoutPage() {
                           className="text-lg font-bold text-green-800"
                           data-testid="customer-deposit-amount"
                         >
-                          {fmt(customerDeposit.available)}
+                          {fmt(depositAvailable)}
                         </p>
                       </div>
                     ) : null)}

@@ -46,20 +46,20 @@ The customer's deposit ledger shows received, applied and remaining.
 
 Defaults chosen so the build can start; **Q** rows still need NIG's answer before Part 5 ships.
 
-| #   | Question                              | Default                                                                                                                                     | Status                                  |
-| --- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
-| D1  | Which sales                           | Cash sale and **In-house installment DP** only. Not TPF, Charge, X-Deal, Reserve                                                            | Ticket says so                          |
-| D2  | Which deposits fund it                | **Customer Deposits** from New Receipt (`customer_deposits`, Docket #90/#91). Reserve-mode `CustomerAdvance` stays out                      | Developer                               |
-| D3  | Branch                                | Any branch's deposit for the same customer (the pool is per customer today, #91 doesn't restrict)                                           | **Q1** ("allowed branch" in the ticket) |
-| D4  | Customer first                        | Already true: in the right panel the Customer card (step 2) is above Items (step 3). The green box goes in the Customer card; no reordering | **Q2** (confirm)                        |
-| D5  | GL account                            | `CUSTOMER_ADVANCES` mapping (2-01-040 Customer Deposits), fail closed if unmapped                                                           | **Q3** (Finance)                        |
-| D6  | Approval                              | None at POS (that's the point of the ticket). The cap and the pool lock are the control                                                     | Ticket                                  |
-| D7  | Void                                  | Restores the deposit (cash sale; same-day void request)                                                                                     | Ticket                                  |
-| D8  | Partial refund of a deposit-paid sale | Paid back the way refunds are today (cash). Full refund restores the deposit                                                                | **Q4**                                  |
-| D9  | Loyalty points                        | Earned on the full sale as today (the deposit is the customer's money)                                                                      | Developer                               |
-| D10 | Submit label                          | "Complete sale and issue invoice" **only** when the deposit covers everything due. Other labels unchanged (existing e2e match them)         | Developer                               |
+| #   | Question                              | Default                                                                                                                                     | Status                      |
+| --- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| D1  | Which sales                           | Cash sale and **In-house installment DP** only. Not TPF, Charge, X-Deal, Reserve                                                            | Ticket says so              |
+| D2  | Which deposits fund it                | **Customer Deposits** from New Receipt (`customer_deposits`, Docket #90/#91). Reserve-mode `CustomerAdvance` stays out                      | Developer                   |
+| D3  | Branch                                | A branch uses only the deposits it received; Head Office may pick any branch's                                                              | Decided 2026-12-04 (was Q1) |
+| D4  | Customer first                        | Already true: in the right panel the Customer card (step 2) is above Items (step 3). The green box goes in the Customer card; no reordering | **Q2** (confirm)            |
+| D5  | GL account                            | `CUSTOMER_ADVANCES` mapping (2-01-040 Customer Deposits), fail closed if unmapped                                                           | **Q3** (Finance)            |
+| D6  | Approval                              | None at POS (that's the point of the ticket). The cap and the pool lock are the control                                                     | Ticket                      |
+| D7  | Void                                  | Restores the deposit (cash sale; same-day void request)                                                                                     | Ticket                      |
+| D8  | Partial refund of a deposit-paid sale | Paid back the way refunds are today (cash). Full refund restores the deposit                                                                | **Q4**                      |
+| D9  | Loyalty points                        | Earned on the full sale as today (the deposit is the customer's money)                                                                      | Developer                   |
+| D10 | Submit label                          | "Complete sale and issue invoice" **only** when the deposit covers everything due. Other labels unchanged (existing e2e match them)         | Developer                   |
 
-Q1–Q4 go to NIG as one docket comment.
+Q2–Q4 go to NIG as one docket comment.
 
 ## Current state (verified 2026-12-01 on `development`)
 
@@ -392,6 +392,11 @@ FE has no unit test runner; `pnpm type-check`, `pnpm lint`, `pnpm format:check` 
   (toggle), Limit / Applied / Deposit balance after sale, cash/card rows cover only the rest,
   footer note, "Complete sale and issue invoice" when fully covered; submit applies the deposit
   before any cash.
+- 2026-12-04 — After Chloe's review: a branch user sees and uses only their own branch's deposits,
+  Head Office picks a branch (or all); Checkout reads the balance from
+  `GET /pos/customers/:id/deposit-balance` (`pos:customers:read`, no CRM permission needed); a void
+  or full refund and the deposit coming back are one write, so it fails whole instead of logging;
+  Close Session shows "Paid from customer deposits". Partial refunds (Q4) wait for NIG.
 - Tests (each run alone): BE unit `transactions.service.spec` 226/226, `pos-posting.service.spec`
   72/72, `sessions.service.spec` 47/47, `return-refund-requests.service.spec` 50/50; BE e2e
   `docket-104-pos-customer-deposit` 10/10, `docket-104-customer-deposit-pos-draws` 5/5,
