@@ -1095,6 +1095,12 @@ function CloseSessionModal({
       amount: Number(reconciliation?.totalNewReceiptsCash ?? 0),
     },
     {
+      key: 'heldSales',
+      label: 'Sales awaiting approval',
+      note: 'cash down payments and delivery fees already paid on them',
+      amount: Number(reconciliation?.totalHeldSalesCash ?? 0),
+    },
+    {
       key: 'pettyIn',
       label: 'Petty cash returned',
       note: 'unspent float put back in the drawer',
@@ -1131,6 +1137,7 @@ function CloseSessionModal({
     'collections',
     'turnovers',
     'newReceipts',
+    'heldSales',
     'pettyIn',
     'drops',
     'pettyOut',
