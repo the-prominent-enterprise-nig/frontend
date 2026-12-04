@@ -59,6 +59,13 @@ type Props = {
    * default; turn it off for a required field whose value can change but never
    * go back to nothing (the checkout's Selling Agent). */
   clearable?: boolean
+  /** Never serve a remembered result list: every open and every keystroke
+   * asks the server again. Off by default (results are reused for 30s and
+   * kept for 5 minutes); turn it on where the row's own text — the name and
+   * phone shown beside each result, and copied into the box once picked —
+   * must be what the record says right now, because that record can be
+   * edited on another screen between two openings of this picker. */
+  alwaysFresh?: boolean
   /** A closing row under the results — "+ Add "<typed>" as new customer" —
    * shown whenever something is typed and no result already carries exactly
    * that text. Clicking it closes the list and hands the typed text to the
@@ -110,6 +117,7 @@ export function SearchCombobox({
   initialLabel,
   compact = false,
   clearable = true,
+  alwaysFresh = false,
   addOption,
 }: Props) {
   // confirmedLabel: what gets shown when the dropdown is closed (only changes on select/clear)
@@ -213,7 +221,11 @@ export function SearchCombobox({
     queryKey: [queryKey, debouncedQuery],
     queryFn: () => search(debouncedQuery),
     enabled: open,
-    staleTime: 30_000,
+    staleTime: alwaysFresh ? 0 : 30_000,
+    // gcTime 0 drops the list as soon as the dropdown closes, so the next
+    // opening starts empty instead of flashing the previous (possibly
+    // out-of-date) rows first.
+    ...(alwaysFresh ? { gcTime: 0, refetchOnMount: 'always' as const } : {}),
   })
 
   const options = data ?? []
