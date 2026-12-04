@@ -469,6 +469,9 @@ export default function CollectionsScreen({ canCollect = true }: { canCollect?: 
   // checked and still counts toward the payment.
   const [collapsedPlanIds, setCollapsedPlanIds] = useState<Set<string>>(new Set())
   const [pendingScheduleId, setPendingScheduleId] = useState<string | null>(null)
+  // The plan a Record payment link opened. Kept while this customer is open, so
+  // another branch's plan stays listed here after a payment reloads the plans.
+  const [linkedPlanId, setLinkedPlanId] = useState<string | null>(null)
 
   const debouncedQuery = useDebounced(query, 300)
   const customersQuery = useCollectionsCustomers(branchId || undefined, debouncedQuery || undefined)
@@ -477,6 +480,7 @@ export default function CollectionsScreen({ canCollect = true }: { canCollect?: 
   // "No installment plans" here, though the ledger and CRM both had them.
   const schedulesQuery = useCustomerInstallmentSchedules(customer?.id, {
     withAgingAccounts: true,
+    linkedPlanId: linkedPlanId ?? undefined,
   })
 
   const customers = customersQuery.data?.success ? (customersQuery.data.data ?? []) : []
@@ -502,6 +506,7 @@ export default function CollectionsScreen({ canCollect = true }: { canCollect?: 
 
   function selectCustomer(next: PosCustomer | null) {
     setCustomer(next)
+    setLinkedPlanId(null)
     setSelectedLineIds(new Set())
     setCollapsedPlanIds(new Set())
   }
@@ -519,27 +524,31 @@ export default function CollectionsScreen({ canCollect = true }: { canCollect?: 
   // Account Detail) — arrives as ?customerId&customerName&scheduleId. It
   // pre-selects the customer and, once schedules load, checks that
   // schedule's next open due and opens the pay modal on it, which is the
-  // "Pay Selected" equivalent of landing straight on that due. The query
-  // string is cleared right after so a refresh doesn't re-trigger it.
+  // "Pay Selected" equivalent of landing straight on that due.
   useEffect(() => {
     if (deepLinkHandled.current) return
     const dlCustomerId = searchParams.get('customerId')
     if (!dlCustomerId) return
     deepLinkHandled.current = true
     selectCustomer({ id: dlCustomerId, name: searchParams.get('customerName') || 'Customer' })
-    setPendingScheduleId(searchParams.get('scheduleId'))
-    router.replace('/pos/collections')
-  }, [searchParams, router])
+    setLinkedPlanId(searchParams.get('scheduleId'))
+    setPendingScheduleId(searchParams.get('scheduleId') ?? '')
+  }, [searchParams])
 
+  // The query string is cleared so a refresh doesn't re-trigger the link, but
+  // only once the lists have loaded: a navigation drops the server actions still
+  // in flight, which left this screen on "Loading installment plans…" for good.
+  const listsLoading = schedulesQuery.isFetching || customersQuery.isFetching
   useEffect(() => {
-    if (!pendingScheduleId || schedulesQuery.isLoading) return
+    if (pendingScheduleId === null || listsLoading) return
+    router.replace('/pos/collections')
     const match = schedules.find((s) => s.id === pendingScheduleId)
     const nextDue = match?.lines.filter(isEligibleForBulkPay)[0]
     if (match && nextDue) {
       setSelectedLineIds(toggleLineSelection(match.lines, nextDue, new Set()))
     }
     setPendingScheduleId(null)
-  }, [pendingScheduleId, schedules, schedulesQuery.isLoading])
+  }, [pendingScheduleId, schedules, listsLoading, router])
 
   return (
     <div className="min-h-full w-full bg-zinc-50 p-4 md:p-6 lg:p-8">
