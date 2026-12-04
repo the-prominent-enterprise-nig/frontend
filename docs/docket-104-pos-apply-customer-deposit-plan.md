@@ -55,11 +55,11 @@ Defaults chosen so the build can start; **Q** rows still need NIG's answer befor
 | D5  | GL account                            | `CUSTOMER_ADVANCES` mapping (2-01-040 Customer Deposits), fail closed if unmapped                                                           | **Q3** (Finance)            |
 | D6  | Approval                              | None at POS (that's the point of the ticket). The cap and the pool lock are the control                                                     | Ticket                      |
 | D7  | Void                                  | Restores the deposit (cash sale; same-day void request)                                                                                     | Ticket                      |
-| D8  | Partial refund of a deposit-paid sale | Paid back the way refunds are today (cash). Full refund restores the deposit                                                                | **Q4**                      |
+| D8  | Partial refund of a deposit-paid sale | Back to the deposit first, only the rest in cash. Full refund restores the deposit                                                          | Decided 2026-12-04 (was Q4) |
 | D9  | Loyalty points                        | Earned on the full sale as today (the deposit is the customer's money)                                                                      | Developer                   |
 | D10 | Submit label                          | "Complete sale and issue invoice" **only** when the deposit covers everything due. Other labels unchanged (existing e2e match them)         | Developer                   |
 
-Q2–Q4 go to NIG as one docket comment.
+Q2 and Q3 go to NIG as one docket comment.
 
 ## Current state (verified 2026-12-01 on `development`)
 
@@ -210,7 +210,7 @@ GL:
 - `voidTransaction`'s "installment with a DP can't be voided" rule stays as it is (out of scope). The
   same-day void request path is where an installment sale is actually voided, so it restores there and
   also cancels the DP `CollectionReceipt`/`ARPayment` with `method = DEPOSIT`.
-- Partial refund: unchanged (D8, pending Q4).
+- Partial refund: back to the deposit first (D8). API only: the Refund button refunds whole sales.
 
 ### Checkout (FE)
 
@@ -396,7 +396,7 @@ FE has no unit test runner; `pnpm type-check`, `pnpm lint`, `pnpm format:check` 
   Head Office picks a branch (or all); Checkout reads the balance from
   `GET /pos/customers/:id/deposit-balance` (`pos:customers:read`, no CRM permission needed); a void
   or full refund and the deposit coming back are one write, so it fails whole instead of logging;
-  Close Session shows "Paid from customer deposits". Partial refunds (Q4) wait for NIG.
+  Close Session shows "Paid from customer deposits". A partial refund goes back to the deposit first.
 - Tests (each run alone): BE unit `transactions.service.spec` 226/226, `pos-posting.service.spec`
   72/72, `sessions.service.spec` 47/47, `return-refund-requests.service.spec` 50/50; BE e2e
   `docket-104-pos-customer-deposit` 10/10, `docket-104-customer-deposit-pos-draws` 5/5,
