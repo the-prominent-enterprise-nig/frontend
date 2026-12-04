@@ -5,8 +5,8 @@ import NewReceiptForm from './_components/NewReceiptForm'
 
 export const metadata = { title: 'New Receipt' }
 // Scenario 79 — ?customerId&customerName&invoiceId pre-fill the form, as the
-// CRM Installment Account page's "Record payment" links here for an
-// imported/hand-entered account (POS Collections only lists POS-sale plans).
+// CRM Installment Account page's "Record payment" links here for someone who
+// can pay an AR invoice but not collect in POS (Accounting).
 // ?returnTo sends the user back there after saving.
 export default async function Page({
   searchParams,
