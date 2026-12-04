@@ -132,6 +132,23 @@ import { toCents, dateInputFromToday, coveringMonthly, typedPlanProblem } from '
 import { applicationFmiNote, fmiDateProblem, longDate } from './_utils/application-fmi'
 import { shareByAmount, splitDownPayment, type DpRow } from './_utils/down-payment-groups'
 import CopyAmountButton from './_components/CopyAmountButton'
+import SearchableSelect from '@/src/components/ui/SearchableSelect'
+import {
+  MAX_WITHHOLDING_ROWS,
+  WITHHOLDING_RATE_CHIPS,
+  WITHHOLDING_TYPE_OPTIONS,
+  defaultWithholdingBase,
+  newWithholdingRow,
+  resolveWithholdings,
+  round2 as round2Wht,
+  rowBase,
+  rowRate,
+  withholdingEligible,
+  withholdingLineLabel,
+  withholdingPayload,
+  type ResolvedWithholding,
+  type WithholdingRow,
+} from './_utils/withholding'
 import DeliverySection from './_components/DeliverySection'
 import TenderPanel from './_components/TenderPanel'
 import PaymentAmountFields, { ReferenceField } from './_components/PaymentAmountFields'
@@ -1066,6 +1083,13 @@ export default function CheckoutPage() {
   // flag — named for the switch it replaced.
   const isTaxExempt = outputVatCode !== OUTPUT_VAT_STANDARD
   const { options: vatChoices } = useOutputVatCodes(POS_OUTPUT_VAT_CODES)
+
+  // Docket NIG #121 — tax a business customer withholds from the sale (BIR
+  // Form 2307). The card is offered only on a plain cash sale to one; the
+  // customer then pays the total LESS what they withhold.
+  const [hasWht, setHasWht] = useState(false)
+  const [whtRows, setWhtRows] = useState<WithholdingRow[]>([])
+  const whtKeyRef = useRef(0)
 
   // The sale's document number — required on every sale, typed in from the
   // physical booklet. It is either a Sales Invoice No. or a Delivery Receipt
@@ -2523,7 +2547,40 @@ export default function CheckoutPage() {
   // Number, one payment method, one balance. It's split back out only when
   // posting against each installment schedule at submit time (see
   // regularTenderTarget in handleConfirm), not in the UI.
-  const regularTenderTarget = Math.round((cashLinesTotal + tpfCollectedAtRegister) * 100) / 100
+  // Docket NIG #121 — withholding is for a plain cash sale to a business
+  // customer, made online (the same cases the server accepts). What the
+  // customer withholds is not handed over, so it comes off what is collected
+  // here; the invoice total (totalAmount) stays gross. withheldTotal is 0
+  // while the card is off, ineligible, or has a problem to fix.
+  const whtEligible = withholdingEligible({
+    saleMode,
+    customerType: selectedCustomer?.customerType,
+    cartLineModes: cart.map((l) => l.invoiceType),
+    xDeal: xDealActive,
+    employeeApplianceLoan: employeeApplianceLoanActive,
+    alreadyCreated: !!fromTab?.posTransactionId,
+    offline: isOffline,
+  })
+  const whtVatInTotal = subtotal > 0 ? round2Wht((taxTotal * totalAmount) / subtotal) : 0
+  const whtDefaultBase = defaultWithholdingBase(totalAmount, whtVatInTotal, isTaxExempt)
+  const whtActive = whtEligible && hasWht
+  const whtResult = whtActive
+    ? resolveWithholdings(whtRows, totalAmount, whtDefaultBase)
+    : { entries: [], withheld: 0, issues: [] as string[] }
+  const withheldTotal = whtResult.withheld
+  // The card is cleared the moment the sale stops qualifying — the customer
+  // switched to a non-business one, a line went installment, an X-Deal was
+  // ticked — so nothing withheld is carried onto a sale that cannot take it.
+  useEffect(() => {
+    if (!whtEligible && (hasWht || whtRows.length > 0)) {
+      setHasWht(false)
+      setWhtRows([])
+    }
+  }, [whtEligible, hasWht, whtRows.length])
+  const updateWhtRow = (key: number, patch: Partial<WithholdingRow>) =>
+    setWhtRows((rows) => rows.map((r) => (r.key === key ? { ...r, ...patch } : r)))
+  const regularTenderTarget =
+    Math.round((cashLinesTotal - withheldTotal + tpfCollectedAtRegister) * 100) / 100
   const tenderTarget = Math.round((regularTenderTarget + installmentDownPaymentsTotal) * 100) / 100
 
   // CR Number (collection receipt) is optional, a down payment's included
@@ -5241,6 +5298,15 @@ export default function CheckoutPage() {
       )
       return
     }
+    // Docket NIG #121 — Has WHT is ticked: the card has to be complete.
+    if (whtActive && whtRows.length === 0) {
+      setError('Enter the tax withheld, or untick Has WHT.')
+      return
+    }
+    if (whtActive && whtResult.issues.length > 0) {
+      setError(whtResult.issues[0])
+      return
+    }
 
     if (hasChargeOrInstallmentLine) {
       if (!selectedCustomer) {
@@ -5628,6 +5694,10 @@ export default function CheckoutPage() {
           outputVatCode,
           taxExemptionRef: isTaxExempt ? taxExemptionRef : undefined,
           taxOverrideReason: departsFromDefault ? taxOverrideReason.trim() : undefined,
+          // Docket NIG #121 — tax the customer withholds; the server works the
+          // amount out from rate and base and refuses it on a sale that is not
+          // a plain cash one to a business customer.
+          withholdings: whtActive ? withholdingPayload(whtResult.entries) : undefined,
           isEmployeeApplianceLoan: employeeApplianceLoanActive || undefined,
           hrApplianceLoanApplicationNumber: employeeApplianceLoanActive
             ? hrApplianceLoanApplicationNumber.trim()
@@ -6095,6 +6165,8 @@ export default function CheckoutPage() {
     setOutputVatCode(OUTPUT_VAT_STANDARD)
     setTaxExemptionRef('')
     setTaxOverrideReason('')
+    setHasWht(false)
+    setWhtRows([])
     setExceptionReasonId('')
     setExceptionNote('')
     setCreditApplicationWaived(false)
@@ -6301,6 +6373,7 @@ export default function CheckoutPage() {
         activeTaxRate={activeTaxRate}
         inclusivePricing={inclusivePricing}
         isTaxExempt={isTaxExempt}
+        withholdings={whtResult.entries}
       />
     )
   }
@@ -7952,6 +8025,32 @@ export default function CheckoutPage() {
                     The delivery fee is on its own CR — the invoice stays the sale amount.
                   </p>
                 )}
+                {withheldTotal > 0 && (
+                  <div
+                    className="mt-2 space-y-0.5 border-t border-purple-200 pt-2"
+                    data-testid="order-summary-withholding"
+                  >
+                    {whtResult.entries.map((e) => (
+                      <div
+                        key={e.type}
+                        className="flex justify-between text-sm text-gray-700"
+                        data-testid={`order-summary-withholding-${e.type}`}
+                      >
+                        <span>{withholdingLineLabel(e)}</span>
+                        <span>−{fmt(e.amount)}</span>
+                      </div>
+                    ))}
+                    <div className="flex items-baseline justify-between pt-1">
+                      <span className="text-sm font-semibold text-gray-700">Amount to collect</span>
+                      <span
+                        className="text-xl font-bold text-gray-900"
+                        data-testid="order-summary-amount-to-collect"
+                      >
+                        {fmt(round2Wht(totalWithDeliveryFee - withheldTotal))}
+                      </span>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* VAT treatment (Scenario 69 Part F). Not offered on a table tab's
@@ -8047,6 +8146,206 @@ export default function CheckoutPage() {
                         value={taxOverrideReason}
                         onChange={(e) => setTaxOverrideReason(e.target.value)}
                       />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Docket NIG #121 — Withholding tax. Offered only on a plain cash
+                sale to a business (Institutional) customer: the customer pays the
+                total less what they withhold, and the invoice stays the full
+                amount. Ticking Has WHT opens up to two rows, one per type. */}
+              {whtEligible && (
+                <div className="mt-3 border-t border-purple-200 pt-3" data-testid="withholding-tax">
+                  <label className="flex cursor-pointer items-center gap-2">
+                    <input
+                      type="checkbox"
+                      data-testid="withholding-has-wht"
+                      checked={hasWht}
+                      onChange={(e) => {
+                        const on = e.target.checked
+                        setHasWht(on)
+                        if (on && whtRows.length === 0) {
+                          whtKeyRef.current += 1
+                          setWhtRows([newWithholdingRow(whtKeyRef.current, [])])
+                        }
+                      }}
+                    />
+                    <span className="text-sm font-semibold text-prominent-purple-900">
+                      Withholding tax
+                    </span>
+                    <span className="text-xs text-gray-700">Has WHT</span>
+                  </label>
+                  {hasWht && (
+                    <div className="mt-3 space-y-4">
+                      {whtRows.map((row, i) => {
+                        const rate = rowRate(row)
+                        const base = rowBase(row, whtDefaultBase)
+                        const amount =
+                          rate !== null && base !== null && rate > 0 && base > 0
+                            ? round2Wht((base * rate) / 100)
+                            : 0
+                        const typeOptions = WITHHOLDING_TYPE_OPTIONS.filter(
+                          (o) =>
+                            o.value === row.type ||
+                            !whtRows.some((r) => r.key !== row.key && r.type === o.value)
+                        )
+                        return (
+                          <div
+                            key={row.key}
+                            className="space-y-3 rounded-lg border border-purple-200 p-3"
+                            data-testid={`withholding-row-${i + 1}`}
+                          >
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs font-semibold uppercase tracking-wider text-gray-700">
+                                Withholding {i + 1}
+                              </span>
+                              {whtRows.length > 1 && (
+                                <button
+                                  type="button"
+                                  aria-label={`Remove withholding ${i + 1}`}
+                                  data-testid={`withholding-remove-${i + 1}`}
+                                  onClick={() =>
+                                    setWhtRows((rows) => rows.filter((r) => r.key !== row.key))
+                                  }
+                                  className="text-gray-600 hover:text-red-600"
+                                >
+                                  <X size={14} />
+                                </button>
+                              )}
+                            </div>
+                            <div>
+                              <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-gray-700">
+                                Type
+                              </p>
+                              <SearchableSelect
+                                value={row.type}
+                                onChange={(v) =>
+                                  updateWhtRow(row.key, {
+                                    type: v === 'income_tax' || v === 'vat' ? v : '',
+                                  })
+                                }
+                                options={typeOptions}
+                                placeholder="Choose type"
+                                ariaLabel={`Withholding ${i + 1} type`}
+                              />
+                            </div>
+                            <div>
+                              <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-gray-700">
+                                Rate
+                              </p>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {WITHHOLDING_RATE_CHIPS.map((r) => (
+                                  <button
+                                    key={r}
+                                    type="button"
+                                    aria-pressed={row.rate === r}
+                                    data-testid={`withholding-${i + 1}-rate-${r}`}
+                                    onClick={() => updateWhtRow(row.key, { rate: r })}
+                                    className={`rounded-md border px-3 py-1 text-xs font-medium transition-colors ${
+                                      row.rate === r
+                                        ? 'border-purple-500 bg-purple-200 text-purple-700'
+                                        : 'border-purple-200 bg-white text-gray-700 hover:border-purple-300'
+                                    }`}
+                                  >
+                                    {r}%
+                                  </button>
+                                ))}
+                                <button
+                                  type="button"
+                                  aria-pressed={row.rate === 'custom'}
+                                  data-testid={`withholding-${i + 1}-rate-custom`}
+                                  onClick={() => updateWhtRow(row.key, { rate: 'custom' })}
+                                  className={`rounded-md border px-3 py-1 text-xs font-medium transition-colors ${
+                                    row.rate === 'custom'
+                                      ? 'border-purple-500 bg-purple-200 text-purple-700'
+                                      : 'border-purple-200 bg-white text-gray-700 hover:border-purple-300'
+                                  }`}
+                                >
+                                  Custom
+                                </button>
+                                {row.rate === 'custom' && (
+                                  <span className="flex items-center gap-1">
+                                    <input
+                                      inputMode="decimal"
+                                      aria-label={`Withholding ${i + 1} custom rate`}
+                                      data-testid={`withholding-${i + 1}-custom-rate`}
+                                      className="w-20 rounded-lg border border-purple-200 px-2 py-1 text-xs outline-none focus:border-purple-400 focus:ring-2 focus:ring-purple-100"
+                                      placeholder="0.00"
+                                      value={row.customRate}
+                                      onChange={(e) =>
+                                        updateWhtRow(row.key, { customRate: e.target.value })
+                                      }
+                                    />
+                                    <span className="text-xs text-gray-700">%</span>
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            <div className="grid grid-cols-2 gap-3">
+                              <div>
+                                <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-gray-700">
+                                  Tax base
+                                </p>
+                                <input
+                                  inputMode="decimal"
+                                  aria-label={`Withholding ${i + 1} tax base`}
+                                  data-testid={`withholding-${i + 1}-tax-base`}
+                                  className="w-full rounded-lg border border-purple-200 px-3 py-1.5 text-sm outline-none focus:border-purple-400 focus:ring-2 focus:ring-purple-100"
+                                  value={row.taxBase ?? whtDefaultBase.toFixed(2)}
+                                  onChange={(e) =>
+                                    updateWhtRow(row.key, { taxBase: e.target.value })
+                                  }
+                                />
+                              </div>
+                              <div>
+                                <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-gray-700">
+                                  Amount
+                                </p>
+                                <input
+                                  readOnly
+                                  tabIndex={-1}
+                                  aria-label={`Withholding ${i + 1} amount`}
+                                  data-testid={`withholding-${i + 1}-amount`}
+                                  className="w-full rounded-lg border border-purple-100 bg-purple-50 px-3 py-1.5 text-sm text-gray-900"
+                                  value={amount.toFixed(2)}
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        )
+                      })}
+                      {whtRows.length < MAX_WITHHOLDING_ROWS && (
+                        <button
+                          type="button"
+                          data-testid="withholding-add"
+                          onClick={() => {
+                            whtKeyRef.current += 1
+                            setWhtRows((rows) => [
+                              ...rows,
+                              newWithholdingRow(whtKeyRef.current, rows),
+                            ])
+                          }}
+                          className="flex items-center gap-1 text-xs font-semibold text-purple-700 hover:text-purple-900"
+                        >
+                          <Plus size={12} /> Add another withholding
+                        </button>
+                      )}
+                      {whtResult.issues.length > 0 && (
+                        <div
+                          role="alert"
+                          className="space-y-0.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700"
+                          data-testid="withholding-issues"
+                        >
+                          {whtResult.issues.map((msg) => (
+                            <p key={msg}>{msg}</p>
+                          ))}
+                        </div>
+                      )}
+                      <p className="text-xs text-gray-700">
+                        The tax base starts at the total net of VAT. The customer pays the total
+                        less what is withheld; the invoice stays the full amount.
+                      </p>
                     </div>
                   )}
                 </div>
@@ -8724,6 +9023,29 @@ export default function CheckoutPage() {
               cart.length > 0 &&
               (tenderTarget > 0 || deliveryFeeAmount > 0) && (
                 <div className="rounded-xl bg-purple-50/60 p-4" data-testid="checkout-totals">
+                  {/* Docket NIG #121 — what the customer withholds comes off the
+                    total; the invoice itself stays the full amount. */}
+                  {withheldTotal > 0 && tenderTarget > 0 && (
+                    <div
+                      className="mb-2 space-y-0.5 border-b border-purple-200 pb-2"
+                      data-testid="checkout-withholding"
+                    >
+                      <div className="flex justify-between text-base text-gray-700">
+                        <span>Total</span>
+                        <span className="font-medium">{fmt(totalAmount)}</span>
+                      </div>
+                      {whtResult.entries.map((e) => (
+                        <div
+                          key={e.type}
+                          className="flex justify-between text-sm text-gray-700"
+                          data-testid={`checkout-withholding-${e.type}`}
+                        >
+                          <span>{withholdingLineLabel(e)}</span>
+                          <span>−{fmt(e.amount)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   {tenderTarget > 0 && deliveryFeeAmount > 0 && (
                     <>
                       <div
@@ -8731,9 +9053,11 @@ export default function CheckoutPage() {
                         data-testid="checkout-sale-amount"
                       >
                         <span>
-                          {Math.abs(tenderTarget - totalAmount) < 0.01
-                            ? 'Amount'
-                            : 'Amount due now'}
+                          {withheldTotal > 0
+                            ? 'Amount to collect'
+                            : Math.abs(tenderTarget - totalAmount) < 0.01
+                              ? 'Amount'
+                              : 'Amount due now'}
                         </span>
                         <span className="flex items-center gap-3">
                           {feeInPaymentBox <= 0 && (
@@ -8778,7 +9102,11 @@ export default function CheckoutPage() {
                   {tenderTarget > 0 && deliveryFeeAmount <= 0 && (
                     <div className="flex items-baseline justify-between">
                       <span className="text-sm font-semibold text-gray-700">
-                        {Math.abs(tenderTarget - totalAmount) < 0.01 ? 'Total' : 'Total due now'}
+                        {withheldTotal > 0
+                          ? 'Amount to collect'
+                          : Math.abs(tenderTarget - totalAmount) < 0.01
+                            ? 'Total'
+                            : 'Total due now'}
                       </span>
                       <span className="flex items-center gap-3">
                         <CopyAmountButton amount={tenderTarget} testId="checkout-total-copy" />
@@ -10298,6 +10626,7 @@ function SuccessScreen({
   activeTaxRate,
   inclusivePricing,
   isTaxExempt,
+  withholdings,
 }: {
   success: {
     transactionId: string
@@ -10349,6 +10678,9 @@ function SuccessScreen({
   // The receipt has to price its lines the way the sale did, or a printed
   // exempt receipt shows VAT-inclusive lines against a net total.
   isTaxExempt: boolean
+  /** Docket NIG #121 — tax the customer withheld from this sale. totalAmount is
+   * the gross invoice; the customer paid totalAmount less these. */
+  withholdings: ResolvedWithholding[]
 }) {
   const { branchName } = usePosBranchContext()
   const [branding, setBranding] = useState<{
@@ -10395,7 +10727,14 @@ function SuccessScreen({
     0,
     Math.round((totalTendered - success.change - (success.feeInPayments ?? 0)) * 100) / 100
   )
-  const notCollectedHere = Math.max(0, Math.round((totalAmount - paidNow) * 100) / 100)
+  // Docket NIG #121 — what the customer withheld was never going to be paid
+  // here, and it is not a financed or billed balance either: it has its own
+  // line below, and comes off the figure the register is expected to have taken.
+  const withheldTotal = Math.round(withholdings.reduce((s, w) => s + w.amount, 0) * 100) / 100
+  const notCollectedHere = Math.max(
+    0,
+    Math.round((totalAmount - withheldTotal - paidNow) * 100) / 100
+  )
   const tpfOutcomes = installmentOutcomes.filter((o) => o.installmentProvider === 'tpf')
   const allTpf = tpfOutcomes.length > 0 && tpfOutcomes.length === installmentOutcomes.length
   const allInhouse = installmentOutcomes.length > 0 && tpfOutcomes.length === 0
@@ -10410,7 +10749,7 @@ function SuccessScreen({
             ? 'Financed on installment'
             : 'Financed / billed to account'
   // What the sale itself took at this register.
-  const saleCollected = notCollectedHere > 0 ? paidNow : totalAmount
+  const saleCollected = notCollectedHere > 0 || withheldTotal > 0 ? paidNow : totalAmount
   // Everything taken at this register: the sale's part plus the fee.
   const headlineAmount = Math.round((saleCollected + deliveryFeeCollected) * 100) / 100
   // Worth spelling out only when the cash handed over for the sale isn't the
@@ -10767,7 +11106,7 @@ function SuccessScreen({
               nobody paid at this register spelled out above it whenever the
               two differ. */}
           <div className="border-t border-gray-100 bg-gray-50 px-6 py-4 text-center">
-            {(notCollectedHere > 0 || deliveryFeeCollected > 0) && (
+            {(notCollectedHere > 0 || deliveryFeeCollected > 0 || withheldTotal > 0) && (
               <div className="mb-3 space-y-1">
                 {/* Scenario 70 — the sale and the delivery fee on their own lines:
                     two documents (the invoice and the fee's CR). The fee is part
@@ -10779,6 +11118,16 @@ function SuccessScreen({
                   <span>Sale total</span>
                   <span className="font-medium text-gray-700">{fmt(totalAmount)}</span>
                 </div>
+                {withholdings.map((w) => (
+                  <div
+                    key={w.type}
+                    className="flex justify-between text-[11px] text-gray-500"
+                    data-testid={`success-withholding-${w.type}`}
+                  >
+                    <span>{withholdingLineLabel(w)}</span>
+                    <span className="font-medium text-gray-700">−{fmt(w.amount)}</span>
+                  </div>
+                ))}
                 {notCollectedHere > 0 && (
                   <div className="flex justify-between text-[11px] text-gray-500">
                     <span>{notCollectedLabel}</span>
@@ -10797,7 +11146,9 @@ function SuccessScreen({
               </div>
             )}
             <p className="text-sm text-gray-500">
-              {notCollectedHere > 0 || deliveryFeeCollected > 0 ? 'Paid Now' : 'Total Charged'}
+              {notCollectedHere > 0 || deliveryFeeCollected > 0 || withheldTotal > 0
+                ? 'Paid Now'
+                : 'Total Charged'}
             </p>
             <p className="text-3xl font-bold text-gray-900">{fmt(headlineAmount)}</p>
             {(showTendered || success.change > 0) && (
