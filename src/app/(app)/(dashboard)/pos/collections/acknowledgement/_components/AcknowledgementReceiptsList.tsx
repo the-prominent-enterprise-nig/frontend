@@ -42,15 +42,15 @@ export default function AcknowledgementReceiptsList({
 
   return (
     <div className="px-4 py-4 sm:px-6 lg:px-8">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
           <h2 className="text-2xl font-bold text-prominent-purple-900">New Receipts</h2>
-          <p className="text-sm text-gray-500">
+          <p className="max-w-xl text-sm text-gray-500">
             Money received outside the regular sales flow — walk-in payments, and customer
             settlements recorded one at a time or imported from a file.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           {canImport && (
             <button
               onClick={() => router.push('/pos/collections/acknowledgement/import')}
