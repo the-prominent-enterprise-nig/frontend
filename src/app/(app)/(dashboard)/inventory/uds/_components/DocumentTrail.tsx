@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { ChevronDown, Truck, Wrench, PackageCheck, HandCoins, ReceiptText } from 'lucide-react'
 import type { Uds, UdsStatus } from '@/src/schema/inventory/uds'
 import { formatManilaDate } from '@/src/libs/format/manila-date'
+import { transferHref } from '@/src/libs/format/transfer-ref'
 
 /**
  * What an empty document means. `missing` is the only one anybody has to act
@@ -119,9 +120,7 @@ export function udsDocumentTrail(uds: Uds): TrailHop[] {
             label: 'Stock transfer',
             number: uds.linkedStockTransfer?.transferNumber ?? null,
             at: null,
-            href: uds.linkedStockTransfer
-              ? `/inventory/stock-transaction?tab=transfers&transfer=${encodeURIComponent(uds.linkedStockTransfer.transferNumber)}`
-              : undefined,
+            href: uds.linkedStockTransfer ? transferHref(uds.linkedStockTransfer) : undefined,
             dueFrom: 'in_transit',
           },
         ]

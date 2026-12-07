@@ -205,7 +205,8 @@ const UdsRepairProviderSchema = z.object({
 
 const UdsLinkedStockTransferSchema = z.object({
   id: z.string(),
-  transferNumber: z.string(),
+  // Null until dispatch — the ST number is drawn when the transfer ships.
+  transferNumber: z.string().nullable(),
   status: z.string(),
 })
 
