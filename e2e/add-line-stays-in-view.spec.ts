@@ -10,7 +10,8 @@ import {
 
 // "So I don't have to scroll down every time I add something": on the inventory
 // forms the add control sits below the lines and stays on screen after each add,
-// and new lines still go to the end of the list.
+// and new lines still go to the end of the list. The Stock Request is the
+// exception: its search sits above the list and a new line goes to the top.
 //
 // Nothing is submitted. The one record made (an in-transit transfer, for the
 // receiving form) is made through the API.
@@ -60,7 +61,9 @@ async function pickFirstItem(page: Page, search: Locator): Promise<void> {
 }
 
 test.describe('Add-line control stays in view', () => {
-  test('Stock Request: the item search follows the list', async ({ page }) => {
+  test('Stock Request: the item search stays at the top and new lines go to the top', async ({
+    page,
+  }) => {
     await gotoReady(page, '/inventory/stock-transaction?tab=stock-request')
     const search = page.getByRole('button', { name: /Add item — search name or SKU/ })
     const removes = page.getByText(/^\d+ lines? · \d+ units$/)
@@ -71,7 +74,10 @@ test.describe('Add-line control stays in view', () => {
       await expect(removes).toContainText(`${n} line`)
       await expectReachable(search)
     }
-    await expectBelow(search, page.getByLabel('Units to send').last())
+    // The search sits above every line, so the newest line is the first one.
+    const searchBox = await search.boundingBox()
+    const firstLine = await page.getByLabel('Units to send').first().boundingBox()
+    expect(searchBox && firstLine && searchBox.y < firstLine.y).toBe(true)
 
     // The button beside the search opens it.
     await page.getByRole('button', { name: '+ Add item' }).click()
