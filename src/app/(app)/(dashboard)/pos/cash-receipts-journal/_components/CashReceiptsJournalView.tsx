@@ -1,11 +1,12 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import Link from 'next/link'
 import { useQuery } from '@tanstack/react-query'
-import { Download, Pencil } from 'lucide-react'
+import { Pencil } from 'lucide-react'
 import SearchableSelect from '@/src/components/ui/SearchableSelect'
 import { Skeleton } from '@/src/components/ui/Skeleton'
+import ExportButton from '@/src/components/common/ExportButton'
 import DateRangeCalendar from './DateRangeCalendar'
 import { formatManilaDate, manilaDateOf, manilaToday } from '@/src/libs/format/manila-date'
 import {
@@ -16,15 +17,9 @@ import {
   type JournalRow,
   type JournalSource,
 } from '@/src/libs/data/CashReceiptsJournalData'
-import {
-  DATE_PRESETS,
-  journalCsv,
-  presetRange,
-  type DatePreset,
-} from '@/src/libs/pos/cash-receipts-journal'
+import { DATE_PRESETS, presetRange, type DatePreset } from '@/src/libs/pos/cash-receipts-journal'
 import { getBranchesIncludingEnded } from '../../_actions/pos-actions'
 
-const PAGE_SIZE = 100
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/
 
 const peso = (n: number) =>
@@ -109,39 +104,27 @@ export default function CashReceiptsJournalView({
     label: b.name,
   }))
 
+  // The same filters feed the screen and the export, so the two always agree.
+  const filters = {
+    from,
+    to,
+    ...(scopedBranchId ? { branchId: scopedBranchId } : {}),
+    ...(stub ? { stub } : {}),
+    ...(method ? { method } : {}),
+    ...(source !== 'all' ? { source } : {}),
+  }
   const { data, isLoading, isError, isFetching } = useQuery({
-    queryKey: ['pos-cash-receipts-journal', from, to, scopedBranchId, stub, method, source],
+    queryKey: ['pos-cash-receipts-journal', filters, page],
     enabled: validRange,
-    queryFn: () =>
-      CashReceiptsJournalApi.list({
-        from,
-        to,
-        ...(scopedBranchId ? { branchId: scopedBranchId } : {}),
-        ...(stub ? { stub } : {}),
-        ...(method ? { method } : {}),
-        ...(source !== 'all' ? { source } : {}),
-      }),
+    queryFn: () => CashReceiptsJournalApi.list({ ...filters, page }),
     placeholderData: (prev) => prev,
   })
   const journal = data?.success ? data.data : undefined
-  const rows = useMemo(() => journal?.rows ?? [], [journal])
+  const rows = journal?.rows ?? []
   const summary = journal?.summary
-  const lastPage = Math.max(1, Math.ceil(rows.length / PAGE_SIZE))
-  const visible = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
-
-  // Each day's total, over every row the filters leave — not only the rows on
-  // this page — so the figure under a day always matches the day.
-  const dayTotals = useMemo(() => {
-    const totals = new Map<string, { amount: number; count: number }>()
-    for (const r of rows) {
-      const day = manilaDateOf(r.date)
-      const t = totals.get(day) ?? { amount: 0, count: 0 }
-      t.amount = Math.round((t.amount + r.amount) * 100) / 100
-      t.count += 1
-      totals.set(day, t)
-    }
-    return totals
-  }, [rows])
+  const total = journal?.total ?? 0
+  const limit = journal?.limit ?? 100
+  const lastPage = Math.max(1, Math.ceil(total / limit))
 
   const stubOptions = [
     { value: 'office', label: 'Office' },
@@ -176,16 +159,6 @@ export default function CashReceiptsJournalView({
     setPage(1)
   }
 
-  function exportCsv() {
-    const csv = journalCsv(rows, dayLabel)
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `cash-receipts-journal-${from}${to !== from ? `_${to}` : ''}.csv`
-    a.click()
-    URL.revokeObjectURL(url)
-  }
-
   const banner = sessionBranchId
     ? `You're viewing the ${sessionBranchName ?? 'your'} branch. Only receipts created by ${sessionBranchName ?? 'your branch'} are shown.`
     : canEdit
@@ -202,16 +175,15 @@ export default function CashReceiptsJournalView({
             Every collection of the day, logged in one ledger.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={exportCsv}
-          disabled={rows.length === 0}
-          data-testid="journal-export"
-          className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-semibold text-gray-900 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          <Download className="h-4 w-4" />
-          Export
-        </button>
+        <div data-testid="journal-export">
+          <ExportButton
+            endpoint="/pos/cash-receipts-journal/export"
+            params={filters}
+            fallbackFilename="cash-receipts-journal.xlsx"
+            label="Export"
+            disabled={!validRange || total === 0}
+          />
+        </div>
       </div>
 
       <p
@@ -396,11 +368,15 @@ export default function CashReceiptsJournalView({
             {!isLoading && data && !data.success && (
               <tr>
                 <td colSpan={canEdit ? 10 : 9} className="px-4 py-8 text-center text-red-600">
-                  {data.message || data.error || 'Could not load the Cash Receipts Journal.'}
+                  {(
+                    data.message ||
+                    data.error ||
+                    'Could not load the Cash Receipts Journal.'
+                  ).replace('range_too_long: ', '')}
                 </td>
               </tr>
             )}
-            {!isLoading && journal && rows.length === 0 && (
+            {!isLoading && journal && total === 0 && (
               <tr>
                 <td
                   colSpan={canEdit ? 10 : 9}
@@ -411,17 +387,16 @@ export default function CashReceiptsJournalView({
                 </td>
               </tr>
             )}
-            {visible.map((r: JournalRow, i) => {
+            {rows.map((r: JournalRow, i) => {
               const day = manilaDateOf(r.date)
-              const next = visible[i + 1]
+              const next = rows[i + 1]
               const endsDay = !next || manilaDateOf(next.date) !== day
-              const total = dayTotals.get(day)
               return (
                 <RowGroup
                   key={r.key}
                   row={r}
                   canEdit={canEdit}
-                  dayTotal={endsDay ? (total ?? null) : null}
+                  dayTotal={endsDay ? (journal?.dayTotals[day] ?? null) : null}
                   day={day}
                 />
               )
@@ -430,13 +405,10 @@ export default function CashReceiptsJournalView({
         </table>
       </div>
 
-      {truncatedNote(journal?.truncated)}
-
-      {rows.length > PAGE_SIZE && (
+      {total > limit && (
         <div className="flex items-center justify-between text-[13px] text-gray-700">
-          <span>
-            Showing {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, rows.length)} of{' '}
-            {rows.length}
+          <span data-testid="journal-paging">
+            Showing {(page - 1) * limit + 1}–{Math.min(page * limit, total)} of {total}
             {isFetching ? ' …' : ''}
           </span>
           <div className="flex gap-2">
@@ -460,16 +432,6 @@ export default function CashReceiptsJournalView({
         </div>
       )}
     </div>
-  )
-}
-
-function truncatedNote(truncated: boolean | undefined): React.ReactNode {
-  if (!truncated) return null
-  return (
-    <p className="text-[12px] text-amber-700">
-      This range holds more collections than the journal can list. Narrow it by branch or date; the
-      cards above still add up every one.
-    </p>
   )
 }
 

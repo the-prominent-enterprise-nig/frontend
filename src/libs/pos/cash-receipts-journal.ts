@@ -1,7 +1,6 @@
 import { addDaysIso, manilaToday } from '@/src/libs/format/manila-date'
-import type { JournalRow } from '@/src/libs/data/CashReceiptsJournalData'
 
-// Docket NIG #109 — the Cash Receipts Journal's date presets and spreadsheet.
+// Docket NIG #109 — the Cash Receipts Journal's date presets.
 
 export type DatePreset = 'today' | 'yesterday' | 'week' | 'month' | 'last_month' | 'custom'
 
@@ -55,42 +54,4 @@ export function presetOf(from: string, to: string, today: string = manilaToday()
     return r.from === from && r.to === to
   })
   return found ? found.value : 'custom'
-}
-
-const csvCell = (value: string | number): string => {
-  const text = String(value)
-  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
-}
-
-/** The filtered journal as a spreadsheet: the table's columns, in its order,
- * one line per row, the amount as a plain number. */
-export function journalCsv(rows: JournalRow[], dateLabel: (iso: string) => string): string {
-  const header = [
-    'Date',
-    'Receipt no.',
-    'Stub',
-    'Source',
-    'Payor',
-    'Branch',
-    'Cashier',
-    'Method',
-    'Amount',
-  ]
-  const lines = rows.map((r) =>
-    [
-      dateLabel(r.date),
-      r.receiptNo ?? '',
-      r.stub,
-      r.sourceLabel,
-      r.payor,
-      r.branch,
-      r.cashier,
-      r.method,
-      r.amount.toFixed(2),
-    ]
-      .map(csvCell)
-      .join(',')
-  )
-  // A leading BOM so Excel reads the peso-free text as UTF-8.
-  return `﻿${[header.map(csvCell).join(','), ...lines].join('\r\n')}\r\n`
 }

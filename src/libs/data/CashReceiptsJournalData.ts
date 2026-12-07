@@ -57,9 +57,16 @@ export interface JournalCollector {
 export interface CashReceiptsJournal {
   from: string
   to: string
+  /** One page of the lines. */
   rows: JournalRow[]
+  /** How many lines the filters leave, across every page. */
+  total: number
+  page: number
+  limit: number
+  /** Each day on this page, totalled over every line of that day. */
+  dayTotals: Record<string, { amount: number; count: number }>
+  /** The cards: over every line, not just this page. */
   summary: JournalSummary
-  truncated: boolean
   /** The collectors of the branch in view, for the Stub filter. */
   collectors: JournalCollector[]
   scope: {
@@ -78,6 +85,7 @@ export interface JournalQuery {
   stub?: string
   method?: JournalMethod
   source?: JournalSource
+  page?: number
 }
 
 export interface EditJournalEntryInput {

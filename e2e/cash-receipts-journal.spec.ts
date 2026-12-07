@@ -150,6 +150,9 @@ test('the cards add up exactly the rows shown, and each day has its total', asyn
   await expect(rowFor(page, PAYOR_BAGO)).toBeVisible({ timeout: 30_000 })
 
   const money = (s: string) => Number(s.replace(/[^0-9.-]/g, ''))
+  // This compares the cards with the rows on screen, so it needs them all on one
+  // page (paging itself is covered by the backend spec).
+  await expect(page.getByTestId('journal-paging')).toHaveCount(0)
   const amounts = (await page.getByTestId('cell-amount').allInnerTexts()).map(money)
   const sum = Math.round(amounts.reduce((a, b) => a + b, 0) * 100) / 100
   expect(money(await page.getByTestId('card-total').locator('p').nth(1).innerText())).toBe(sum)
@@ -249,19 +252,20 @@ test('the Edit button stays at the side while the table scrolls sideways', async
   expect(dateBox.x + dateBox.width).toBeLessThanOrEqual(area.x + 1)
 })
 
-test('Export downloads the filtered journal', async ({ page }) => {
+test('Export downloads the filtered journal as a workbook', async ({ page }) => {
   await gotoReady(page, '/pos/cash-receipts-journal')
   await expect(rowFor(page, PAYOR_BAGO)).toBeVisible({ timeout: 30_000 })
   const [download] = await Promise.all([
     page.waitForEvent('download'),
-    page.getByTestId('journal-export').click(),
+    page.getByTestId('journal-export').getByRole('button', { name: 'Export' }).click(),
   ])
-  expect(download.suggestedFilename()).toMatch(/^cash-receipts-journal-\d{4}-\d{2}-\d{2}\.csv$/)
-  const path = await download.path()
-  const text = (await import('node:fs')).readFileSync(path, 'utf8')
-  expect(text).toContain('Date,Receipt no.,Stub,Source,Payor,Branch,Cashier,Method,Amount')
-  expect(text).toContain(PAYOR_BAGO)
-  expect(text).toContain('321.00')
+  expect(download.suggestedFilename()).toMatch(
+    /^cash-receipts-journal-\d{4}-\d{2}-\d{2}-to-\d{4}-\d{2}-\d{2}\.xlsx$/
+  )
+  // An .xlsx is a zip archive; its contents are checked by the backend's spec.
+  const bytes = (await import('node:fs')).readFileSync(await download.path())
+  expect(bytes.subarray(0, 2).toString()).toBe('PK')
+  expect(bytes.length).toBeGreaterThan(2000)
 })
 
 test('Head Office edits a line: the new payor shows, and it stays on its day with the same day total', async ({
