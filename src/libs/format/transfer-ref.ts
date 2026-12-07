@@ -1,23 +1,13 @@
-import { formatManilaDate } from '@/src/libs/format/manila-date'
-
 /**
  * A stock request gets its ST number only when it is dispatched. Until then
- * it is named "Request · Dec 7 · #EBDF" and linked by its id.
+ * it is named "Request · #EBDF" and linked by its id.
  */
-type TransferRefSource = {
-  id: string
-  transferNumber?: string | null
-  transferDate?: string | null
-}
+type TransferRefSource = { id: string; transferNumber?: string | null }
 
-/** The ST number, or "Request · Dec 7 · #EBDF" for a request not yet
- * dispatched (the date dropped when it isn't known). */
+/** The ST number, or "Request · #EBDF" for a request not yet dispatched. No
+ * date: every place that shows this already shows the request's date beside it. */
 export function transferRef(t: TransferRefSource): string {
-  if (t.transferNumber) return t.transferNumber
-  const date = t.transferDate
-    ? formatManilaDate(t.transferDate, { month: 'short', day: 'numeric' }, 'en-US')
-    : null
-  return ['Request', date, `#${t.id.slice(0, 4).toUpperCase()}`].filter(Boolean).join(' · ')
+  return t.transferNumber ?? `Request · #${t.id.slice(0, 4).toUpperCase()}`
 }
 
 /** The `?transfer=` deep-link key: the ST number, or the id before dispatch. */
