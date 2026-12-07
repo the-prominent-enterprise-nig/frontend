@@ -168,14 +168,20 @@ test.describe('POS sidebar — Business Owner', () => {
     await expect(subStrip(page)).toHaveCount(0)
   })
 
-  test('Credit & Collections: Collections, Credit Applications and Customers, in that order', async ({
+  test('Credit & Collections: Collections, Credit Applications, Customers and the Withholding Log, in that order', async ({
     page,
   }) => {
     const lit = /bg-prominent-orange-200\/20/
 
     await gotoReady(page, '/pos/catalog')
     await clickRow(page, 'Credit & Collections', '/pos/collections')
-    expect(await tabOrder(page)).toEqual(['Collections', 'Credit Applications', 'Customers'])
+    // The Withholding Log (Docket #122) follows Customers, as its ticket asks.
+    expect(await tabOrder(page)).toEqual([
+      'Collections',
+      'Credit Applications',
+      'Customers',
+      'Withholding Log',
+    ])
     await expect(row(page, 'Credit & Collections')).toHaveClass(lit)
 
     await clickTab(page, 'Credit Applications', '/pos/credit-applications')
@@ -228,6 +234,10 @@ test.describe('POS sidebar — Business Owner', () => {
       'Refund Approvals',
       'Void Requests',
       'Cancellations',
+      // Docket #91 and #122: neither comes through a wildcard, but the Business
+      // Owner holds every row.
+      'Deposit Applications',
+      '2307 Edit Requests',
     ])
     await clickTab(page, 'Unit Release Approvals', '/pos/release-approvals')
     await clickTab(page, 'Refund Approvals', '/pos/return-refund-approvals')
