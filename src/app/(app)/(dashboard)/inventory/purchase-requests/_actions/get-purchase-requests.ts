@@ -8,6 +8,7 @@ type Params = {
   limit?: number
   status?: string
   branchId?: string
+  warehouseId?: string
   search?: string
 }
 
@@ -17,6 +18,7 @@ export async function getPurchaseRequests(params: Params = {}) {
     limit: params.limit,
     status: params.status,
     branchId: params.branchId,
+    warehouseId: params.warehouseId,
     search: params.search,
   }
 
