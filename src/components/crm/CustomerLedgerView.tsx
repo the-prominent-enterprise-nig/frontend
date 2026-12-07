@@ -21,6 +21,7 @@ import {
 } from '@/src/components/crm/LedgerParts'
 import SearchableSelect from '@/src/components/ui/SearchableSelect'
 import LedgerTransactionActions from './LedgerTransactionActions'
+import WithholdingTaxPanel from './WithholdingTaxPanel'
 import {
   buildCashSaleLedgerHtml,
   buildCustomerLedgerHtml,
@@ -325,6 +326,16 @@ export default function CustomerLedgerView({
             key={selectedTransaction.id}
             transaction={selectedTransaction}
             onDeleted={() => setTransaction('')}
+          />
+        )}
+
+        {/* Docket #122 — a cash sale the customer withheld tax from: what was
+            withheld and the BIR 2307, with the Branch cashier's "2307 received".
+            Nothing shows for a sale that carried no withholding. */}
+        {selectedTransaction?.kind === 'cash' && selectedTransaction.saleId && (
+          <WithholdingTaxPanel
+            key={selectedTransaction.saleId}
+            saleId={selectedTransaction.saleId}
           />
         )}
 

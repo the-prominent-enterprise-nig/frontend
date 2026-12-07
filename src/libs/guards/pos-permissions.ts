@@ -30,6 +30,14 @@ export const POS_PERMISSIONS = {
   // only what this form prints beside it.
   DAILY_COLLECTION_UPDATE: 'pos:daily-collection:update',
   TRANSACTIONS_OVERRIDE: 'pos:transaction:override',
+  // Docket #122 — the Withholding Log under Credit & Collections. read shows it;
+  // receive (the Branch cashier) marks a 2307 received and asks Head Office to
+  // undo it; verify and approve are Head Office AR's. The last three are
+  // explicit-only: no pos:*:* wildcard hands them out.
+  WITHHOLDING_LOG_READ: 'pos:withholding-log:read',
+  WITHHOLDING_LOG_RECEIVE: 'pos:withholding-log:receive',
+  WITHHOLDING_LOG_VERIFY: 'pos:withholding-log:verify',
+  WITHHOLDING_LOG_APPROVE: 'pos:withholding-log:approve',
   TRANSACTIONS_PRICE_OVERRIDE: 'pos:transactions:price_override',
   PROMO_CODES_READ: 'pos:promo-codes:read',
   PROMO_CODES_MANAGE: 'pos:promo-codes:manage',
@@ -142,6 +150,14 @@ export const POS_PERMISSION_DESCRIPTIONS: Record<
   'pos:acknowledgement-receipts:create':
     'Create acknowledgment receipts on New Receipts, and no other receipt type',
   'pos:new-receipts:edit': 'Edit a New Receipt, with a reason (Business Owner only)',
+  'pos:withholding-log:read':
+    'View the Withholding Log under Credit & Collections (a branch user sees only their own branch)',
+  'pos:withholding-log:receive':
+    "Mark a withholding sale's BIR 2307 as received, and ask Head Office to undo it (Branch cashier)",
+  'pos:withholding-log:verify':
+    'Tick Verified and write Remarks on a Withholding Log line (Head Office AR)',
+  'pos:withholding-log:approve':
+    'Approve or reject a request to take a 2307 back to Pending (Head Office AR)',
   'pos:recorded-sales:edit':
     "Edit a recorded sale's invoice date and agent, and each item's price used, credit, commission and SMI, for the POS Sales Report (Business Owner and Sales Admin Clerk)",
   'pos:reservations:read': 'View reservations on POS',
