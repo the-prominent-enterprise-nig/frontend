@@ -155,7 +155,8 @@ export default function NewCollectorForm() {
           <p className="mt-0.5 mb-2 text-[12px] text-gray-500">
             Towns this collector covers — a new installment account is assigned to the collector who
             covers the customer&apos;s town, and its Area is filled in from it. Where several
-            collectors cover one town, the one with the fewest active accounts gets it.
+            collectors cover one town, the one with the fewest active accounts gets it. Business
+            customers go to the OFFICE collector instead.
           </p>
           <CollectorTownPicker
             value={form.areaTowns ?? []}

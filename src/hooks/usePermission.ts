@@ -1,4 +1,5 @@
 import { adminManageCovers } from '@/src/libs/guards/permission'
+import { isExplicitOnlyPermission } from '@/src/libs/guards/explicit-only-permissions'
 
 interface SessionUser {
   id: string
@@ -25,6 +26,12 @@ interface SessionUser {
  */
 function matchesPermission(userPermission: string, requiredPermission: string): boolean {
   if (userPermission === requiredPermission) return true
+
+  // A permission a wildcard never hands out (explicit-only-permissions.ts): only
+  // the row itself, or the all-permissions row, holds it. Same rule as the
+  // backend and as guards/permission.ts, so a screen never offers what the
+  // server will refuse.
+  if (isExplicitOnlyPermission(requiredPermission)) return userPermission === '*:*:*'
 
   const userParts = userPermission.split(':')
   const requiredParts = requiredPermission.split(':')

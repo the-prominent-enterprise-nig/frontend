@@ -10,6 +10,8 @@ import {
   Clock,
   Coins,
   CreditCard,
+  FileCheck2,
+  FileClock,
   Gift,
   Key,
   LayoutDashboard,
@@ -312,6 +314,18 @@ export const CREDIT_COLLECTIONS_HUB: PosHub = {
       icon: Users,
       permissions: [POS_PERMISSIONS.CUSTOMERS_READ],
     },
+    {
+      // Docket #122 — one line per withholding of a completed cash sale (Docket
+      // #121), with the invoice's 2307 status, Head Office's Verified tick and
+      // Remarks. After Collections, Credit Applications and Customers, as the
+      // ticket asks. A branch user reads their own branch's; Head Office AR and
+      // the accountant read every branch's.
+      id: 'withholding-log',
+      label: 'Withholding Log',
+      href: '/pos/withholding-log',
+      icon: FileCheck2,
+      permissions: [POS_PERMISSIONS.WITHHOLDING_LOG_READ],
+    },
   ],
 }
 
@@ -433,6 +447,19 @@ export const APPROVALS_REVIEWS_HUB: PosHub = {
       permissions: [
         CRM_PERMISSIONS.INSTALLMENT_ACCOUNTS_APPLY_DEPOSIT,
         CRM_PERMISSIONS.INSTALLMENT_ACCOUNTS_APPROVE_DEPOSIT,
+      ],
+    },
+    {
+      // Docket #122 — requests to take a received 2307 back to Pending. The
+      // Branch cashier (receive) sees their own branch's; Head Office AR
+      // (approve) decides. Neither permission comes through a wildcard.
+      id: 'withholding-edit-requests',
+      label: '2307 Edit Requests',
+      href: '/pos/withholding-edit-requests',
+      icon: FileClock,
+      permissions: [
+        POS_PERMISSIONS.WITHHOLDING_LOG_RECEIVE,
+        POS_PERMISSIONS.WITHHOLDING_LOG_APPROVE,
       ],
     },
   ],
