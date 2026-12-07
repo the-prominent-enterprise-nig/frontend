@@ -88,6 +88,7 @@ import SerialLink from '@/src/components/inventory/serial-history/SerialLink'
 import { formatAge } from '@/src/libs/format/date'
 import { manilaToday, formatManilaDate, formatManilaDateTime } from '@/src/libs/format/manila-date'
 import { useRevealOnAdd } from '@/src/hooks/useRevealOnAdd'
+import { NO_ST_NUMBER_YET, transferRef } from '@/src/libs/format/transfer-ref'
 
 /** A transfer line's unit, opening its history when the line has one. */
 /** Statuses in which a serial-tracked line has no unit yet because the
@@ -1877,13 +1878,14 @@ export default function TransferDetailModal({
         <div className="sticky top-0 z-40 flex flex-wrap items-start justify-between gap-4 border-b border-[#e4e4e9] bg-white px-5 py-3">
           <div className="flex min-w-0 flex-col gap-[3px]">
             <h2 className="sr-only">Request Details</h2>
+            {/* Before dispatch it is still a request — the ST number comes
+                with the dispatch. */}
             <div className={`${MONO} text-[10.5px] uppercase tracking-[.08em] text-ink-subtle`}>
-              Stock Transfer
+              {transfer && !transfer.transferNumber ? 'Stock Request' : 'Stock Transfer'}
             </div>
             <div className="flex flex-wrap items-center gap-2.5">
               <p className={`${MONO} wrap-break-word text-[17px] font-semibold tracking-[-.01em]`}>
-                {transfer?.transferNumber ??
-                  (transfer ? `#${transfer.id.slice(0, 8).toUpperCase()}` : '—')}
+                {transfer ? transferRef(transfer) : '—'}
               </p>
               {transfer && (
                 <StatusBadge
@@ -2004,7 +2006,11 @@ export default function TransferDetailModal({
 
               {/* Facts */}
               <div className="grid grid-cols-2 content-start gap-x-4 gap-y-3 rounded-xl border border-[#e4e4e9] bg-white p-4">
-                <Fact label="Transfer Ref" value={transfer.transferNumber} mono />
+                <Fact
+                  label="Transfer Ref"
+                  value={transfer.transferNumber ?? NO_ST_NUMBER_YET}
+                  mono={!!transfer.transferNumber}
+                />
                 <Fact label="Transfer Date" value={formatDateOnly(transfer.transferDate)} />
                 <Fact
                   label="Expected Arrival"

@@ -39,7 +39,11 @@ const UDS_ERROR_MESSAGES: Record<string, string> = {
 const UDS_ERROR_PREFIXES: [string, (number: string) => string][] = [
   [
     'uds_moves_on_transfer:',
-    (n) => `This step happens on transfer ${n} — dispatch or receive it there.`,
+    // Empty number: the request isn't dispatched yet, so it has no ST # yet.
+    (n) =>
+      n
+        ? `This step happens on transfer ${n} — dispatch or receive it there.`
+        : 'This step happens on its stock request — dispatch or receive it there.',
   ],
   [
     'uds_unit_is_on_transfer:',

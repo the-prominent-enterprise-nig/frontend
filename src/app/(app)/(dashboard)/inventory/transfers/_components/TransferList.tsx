@@ -26,6 +26,7 @@ import Tooltip from '@/src/components/ui/Tooltip'
 import EndedCaravansBanner from '@/src/components/inventory/caravan/EndedCaravansBanner'
 import { STOCK_TABLE_HEAD } from '@/src/libs/design/plex'
 import { formatManilaDate } from '@/src/libs/format/manila-date'
+import { matchesTransferLink, transferRef } from '@/src/libs/format/transfer-ref'
 
 const PRIMARY_PILL_STATUSES: TransferStatus[] = [
   'requested',
@@ -443,7 +444,7 @@ export default function TransferList({ session }: { session: SessionUser }) {
 
   useEffect(() => {
     if (!deepLinkNumber || deepLinkOpened) return
-    const match = transfers.find((t) => t.transferNumber === deepLinkNumber)
+    const match = transfers.find((t) => matchesTransferLink(t, deepLinkNumber))
     if (!match) return
     setSelectedTransfer(match)
     setDeepLinkOpened(true)
@@ -734,7 +735,7 @@ export default function TransferList({ session }: { session: SessionUser }) {
                         <td className="px-[18px] py-[13px]">
                           <div className="flex flex-col gap-px">
                             <span className={`${MONO} text-[12.5px] font-semibold`}>
-                              {tr.transferNumber ?? `#${tr.id.slice(0, 8).toUpperCase()}`}
+                              {transferRef(tr)}
                             </span>
                             <span className="text-[11px] text-[#3d3d4a]">
                               {tr.transferDate
