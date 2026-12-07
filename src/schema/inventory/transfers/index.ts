@@ -361,7 +361,8 @@ const TransferLineSchema = z.object({
 export const TransferSummarySchema = z.object({
   id: z.string(),
   status: TransferStatusSchema,
-  transferNumber: z.string().optional(),
+  // Null until dispatch — the ST number is drawn when the request ships.
+  transferNumber: z.string().nullable().optional(),
   fromWarehouse: TransferWarehouseSchema.optional(),
   toWarehouse: TransferWarehouseSchema.optional(),
   transferDate: z.string().optional(),

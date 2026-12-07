@@ -10922,7 +10922,7 @@ export default function CheckoutPage() {
                                 </span>
                                 {/* Own line, never wrapped — beside the label
                                     in this narrow panel it broke mid-number. */}
-                                {sn.openTransfer && (
+                                {sn.openTransfer?.transferNumber && (
                                   <span className="whitespace-nowrap font-mono text-[10px] text-green-700/70">
                                     {sn.openTransfer.transferNumber}
                                   </span>

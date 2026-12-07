@@ -6,7 +6,7 @@ import { CreateTransferFormSchema } from '@/src/schema/inventory/transfers'
 
 export async function createTransfer(
   input: unknown
-): Promise<ApiResponse<{ id: string; transferNumber?: string }>> {
+): Promise<ApiResponse<{ id: string; transferNumber?: string | null }>> {
   const parsed = CreateTransferFormSchema.safeParse(input)
   if (!parsed.success) {
     return {
@@ -31,10 +31,13 @@ export async function createTransfer(
   delete data.destinationType
   delete data.newCaravan
   delete data.delivery
-  const result = await api.post<{ id: string; transferNumber?: string }>('/inventory/transfers', {
-    ...data,
-    expectedArrival: data.expectedArrival || undefined,
-  })
+  const result = await api.post<{ id: string; transferNumber?: string | null }>(
+    '/inventory/transfers',
+    {
+      ...data,
+      expectedArrival: data.expectedArrival || undefined,
+    }
+  )
 
   if (!result.success) {
     const errStr = Array.isArray(result.error) ? result.error.join(' ') : (result.error ?? '')

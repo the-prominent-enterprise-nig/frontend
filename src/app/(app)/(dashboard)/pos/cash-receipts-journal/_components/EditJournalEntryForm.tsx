@@ -1,0 +1,323 @@
+'use client'
+
+import { useState } from 'react'
+import Link from 'next/link'
+import { useRouter } from 'next/navigation'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ArrowLeft, Loader2 } from 'lucide-react'
+import SearchableSelect from '@/src/components/ui/SearchableSelect'
+import { Skeleton } from '@/src/components/ui/Skeleton'
+import { showToast } from '@/src/components/ui/toast'
+import { formatManilaDate } from '@/src/libs/format/manila-date'
+import {
+  CashReceiptsJournalApi,
+  type EditableField,
+  type JournalCollector,
+  type JournalRow,
+  type JournalSource,
+} from '@/src/libs/data/CashReceiptsJournalData'
+
+const peso = (n: number) =>
+  new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' }).format(n)
+
+const INPUT =
+  'w-full rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-900 focus:border-prominent-purple-500 focus:outline-none focus:ring-1 focus:ring-prominent-purple-500'
+
+type Line = JournalRow & { collectors: JournalCollector[] }
+
+function Fact({ label, value, testId }: { label: string; value: string; testId: string }) {
+  return (
+    <div className="min-w-0" data-testid={testId}>
+      <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-700">{label}</p>
+      <p className="mt-0.5 break-words text-sm text-gray-900">{value}</p>
+    </div>
+  )
+}
+
+/**
+ * Cash Receipts Journal › Edit (Docket NIG #109) — Head Office only.
+ *
+ * A collection's receipt number, stub owner and payor can be corrected, with a
+ * reason that goes to the audit trail with who made the change and when. A New
+ * Receipt's amount can too: that is the New Receipt's own correction, which posts
+ * the difference as a new entry and is refused once its drawer has closed. The
+ * date it was taken never changes: a line stays on its day. The method is never
+ * changed here: the books follow the Received-in account, so relabelling alone
+ * would make the reports disagree with them. A credit collection's money is
+ * applied to the customer's dues, so it changes by cancelling the receipt and
+ * recording it again; a sale's own payment is changed through the sale.
+ */
+export default function EditJournalEntryForm({
+  source,
+  id,
+}: {
+  source: JournalSource
+  id: string
+}): React.JSX.Element {
+  const router = useRouter()
+  const qc = useQueryClient()
+  const { data, isLoading } = useQuery({
+    queryKey: ['pos-cash-receipts-journal-line', source, id],
+    queryFn: () => CashReceiptsJournalApi.get(source, id),
+    staleTime: 0,
+  })
+  const line: Line | undefined = data?.success ? (data.data as Line) : undefined
+
+  if (isLoading) {
+    return (
+      <div className="space-y-3 px-6 py-5">
+        <Skeleton className="h-6 w-64" />
+        <Skeleton className="h-40 w-full" />
+      </div>
+    )
+  }
+  if (!line) {
+    return (
+      <div className="space-y-3 px-6 py-5">
+        <BackLink />
+        <p className="text-red-600" data-testid="edit-error">
+          {data && !data.success
+            ? data.message || data.error || 'Could not open this collection.'
+            : 'Could not open this collection.'}
+        </p>
+      </div>
+    )
+  }
+
+  return (
+    <EditFields
+      // Re-keyed on what is saved, so the fields start from the stored values.
+      key={`${line.receiptNo}:${line.stubOwner}:${line.payor}:${line.amount}`}
+      line={line}
+      onSaved={async () => {
+        await qc.invalidateQueries({ queryKey: ['pos-cash-receipts-journal'] })
+        router.push('/pos/cash-receipts-journal')
+      }}
+    />
+  )
+}
+
+function BackLink(): React.JSX.Element {
+  return (
+    <Link
+      href="/pos/cash-receipts-journal"
+      className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-prominent-purple-700 hover:underline"
+    >
+      <ArrowLeft className="h-4 w-4" />
+      Cash Receipts Journal
+    </Link>
+  )
+}
+
+function EditFields({
+  line,
+  onSaved,
+}: {
+  line: Line
+  onSaved: () => Promise<void>
+}): React.JSX.Element {
+  const can = (f: EditableField) => line.editableFields.includes(f)
+  const [receiptNo, setReceiptNo] = useState(line.receiptNo ?? '')
+  const [stub, setStub] = useState(line.stubOwner)
+  const [payor, setPayor] = useState(line.payor)
+  const [amount, setAmount] = useState(String(line.amount))
+  const [reason, setReason] = useState('')
+
+  const amountValue = Number(amount)
+  const amountValid = Number.isFinite(amountValue) && amountValue > 0
+  const amountChanged = can('amount') && amountValid && amountValue !== line.amount
+  const changed =
+    (can('receiptNo') && receiptNo.trim() !== (line.receiptNo ?? '')) ||
+    (can('stub') && stub !== line.stubOwner) ||
+    (can('payor') && payor.trim() !== line.payor) ||
+    amountChanged
+  const valid = !can('amount') || amountValid
+
+  const save = useMutation({
+    mutationFn: () =>
+      CashReceiptsJournalApi.edit(line.source, line.recordId, {
+        editReason: reason.trim(),
+        ...(can('receiptNo') && receiptNo.trim() !== (line.receiptNo ?? '')
+          ? { receiptNo: receiptNo.trim() }
+          : {}),
+        ...(can('stub') && stub !== line.stubOwner ? { stub } : {}),
+        ...(can('payor') && payor.trim() !== line.payor ? { payor: payor.trim() } : {}),
+        ...(amountChanged ? { amount: Math.round(amountValue * 100) / 100 } : {}),
+      }),
+    onSuccess: async (res) => {
+      if (!res.success) {
+        showToast({
+          title: 'Could not save the change',
+          description: res.message || res.error,
+          status: 'error',
+        })
+        return
+      }
+      showToast({ title: 'Collection updated', status: 'success' })
+      await onSaved()
+    },
+  })
+
+  const readOnly = line.editableFields.length === 0
+  const moneyLocked = !readOnly && !can('amount')
+  const stubOptions = [
+    { value: 'office', label: 'Office' },
+    ...line.collectors.map((c) => ({ value: c.id, label: c.name })),
+  ]
+
+  return (
+    <div className="space-y-5 px-6 py-5" data-testid="journal-edit-page">
+      <BackLink />
+      <div>
+        <h1 className="text-lg font-bold text-prominent-purple-900">Edit collection</h1>
+        <p className="text-[13px] text-gray-700">
+          {line.sourceLabel} · {line.receiptNo ?? 'no receipt no.'}
+        </p>
+      </div>
+
+      <div className="grid grid-cols-2 gap-4 rounded-xl border border-gray-200 bg-white p-5 md:grid-cols-3 xl:grid-cols-6">
+        <Fact
+          label="Date"
+          value={formatManilaDate(line.date, { year: 'numeric', month: 'short', day: 'numeric' })}
+          testId="fact-date"
+        />
+        <Fact label="Source" value={line.sourceLabel} testId="fact-source" />
+        <Fact label="Branch" value={line.branch} testId="fact-branch" />
+        <Fact label="Cashier" value={line.cashier} testId="fact-cashier" />
+        <Fact label="Method" value={line.method} testId="fact-method" />
+        <Fact label="Amount" value={peso(line.amount)} testId="fact-amount" />
+      </div>
+
+      {readOnly ? (
+        <div
+          className="space-y-3 rounded-xl border border-gray-200 bg-white p-5"
+          data-testid="edit-readonly"
+        >
+          <p className="text-sm text-gray-900">
+            This is a sale&apos;s own payment, so there is nothing to correct on the journal. Its
+            figures change through the sale.
+          </p>
+          {line.transactionId && (
+            <Link
+              href={`/pos/transactions?id=${line.transactionId}`}
+              className="inline-flex rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-semibold text-gray-900 hover:bg-gray-50"
+            >
+              Open the sale
+            </Link>
+          )}
+        </div>
+      ) : (
+        <form
+          className="space-y-5 rounded-xl border border-gray-200 bg-white p-5"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (changed && valid && reason.trim().length >= 3 && !save.isPending) save.mutate()
+          }}
+        >
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+            {can('receiptNo') && (
+              <label className="flex flex-col gap-1 text-[12px] font-medium text-gray-700">
+                Receipt no.
+                <input
+                  className={INPUT}
+                  value={receiptNo}
+                  maxLength={100}
+                  data-testid="edit-receipt-no"
+                  onChange={(e) => setReceiptNo(e.target.value)}
+                />
+              </label>
+            )}
+            {can('stub') && (
+              <div className="flex flex-col gap-1 text-[12px] font-medium text-gray-700">
+                Stub
+                <SearchableSelect
+                  ariaLabel="Stub"
+                  value={stub}
+                  onChange={(v) => setStub(v || 'office')}
+                  options={stubOptions}
+                />
+              </div>
+            )}
+            {can('payor') && (
+              <label className="flex flex-col gap-1 text-[12px] font-medium text-gray-700">
+                Payor
+                <input
+                  className={INPUT}
+                  value={payor}
+                  maxLength={255}
+                  data-testid="edit-payor"
+                  onChange={(e) => setPayor(e.target.value)}
+                />
+              </label>
+            )}
+            {can('amount') && (
+              <label className="flex flex-col gap-1 text-[12px] font-medium text-gray-700">
+                Amount
+                <input
+                  className={INPUT}
+                  type="number"
+                  inputMode="decimal"
+                  min="0.01"
+                  step="0.01"
+                  value={amount}
+                  data-testid="edit-amount"
+                  onChange={(e) => setAmount(e.target.value)}
+                />
+              </label>
+            )}
+          </div>
+
+          <label className="flex flex-col gap-1 text-[12px] font-medium text-gray-700">
+            <span>
+              Reason for the change <span className="text-red-500">*</span>
+            </span>
+            <textarea
+              className={`${INPUT} min-h-[5rem]`}
+              value={reason}
+              maxLength={500}
+              data-testid="edit-reason"
+              placeholder="Why is this collection being corrected?"
+              onChange={(e) => setReason(e.target.value)}
+            />
+          </label>
+
+          <p className="text-[12px] text-gray-600" data-testid="edit-note">
+            The date it was taken stays as recorded, so the line keeps its day.
+            {can('amount')
+              ? ' A changed amount posts the difference to today’s books as a correction entry (earlier days stay as they were); a receipt counted in a drawer that has closed cannot be changed.'
+              : ''}{' '}
+            The change, who made it and when are kept in the audit trail, and the customer&apos;s
+            ledger shows the corrected details.
+          </p>
+          {moneyLocked && (
+            <p
+              className="rounded-lg bg-amber-50 px-3 py-2 text-[12px] text-amber-800"
+              data-testid="edit-money-locked"
+            >
+              The amount cannot be changed here: this collection is applied to the customer&apos;s
+              dues. To change it, cancel the receipt and record it again.
+            </p>
+          )}
+
+          <div className="flex items-center gap-3">
+            <button
+              type="submit"
+              disabled={!changed || !valid || reason.trim().length < 3 || save.isPending}
+              data-testid="edit-save"
+              className="inline-flex items-center gap-2 rounded-lg bg-prominent-purple-700 px-5 py-2 text-sm font-semibold text-white hover:bg-prominent-purple-800 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {save.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+              Save changes
+            </button>
+            <Link
+              href="/pos/cash-receipts-journal"
+              className="rounded-lg border border-gray-200 bg-white px-5 py-2 text-sm font-semibold text-gray-900 hover:bg-gray-50"
+            >
+              Cancel
+            </Link>
+          </div>
+        </form>
+      )}
+    </div>
+  )
+}

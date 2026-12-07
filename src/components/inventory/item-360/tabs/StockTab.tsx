@@ -496,7 +496,7 @@ export default function StockTab({
                                   {!selectable && (
                                     <span className="shrink-0 rounded-[5px] bg-[#f1f1f4] px-1.5 py-0.5 text-[10px] font-medium text-[#4b4b5a]">
                                       {serial.status === 'in_stock' && serial.openTransfer
-                                        ? `On ${serial.openTransfer.transferNumber}`
+                                        ? `On ${serial.openTransfer.transferNumber ?? 'a stock request'}`
                                         : SERIAL_STATUS_LABELS[serial.status]}
                                     </span>
                                   )}
