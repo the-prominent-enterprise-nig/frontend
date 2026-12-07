@@ -1,7 +1,7 @@
 import { hasPrivilegedRole, isSuperAdmin, type SessionUser } from '@/src/libs/guards/permission'
 
 // Seeded as "EDP Head"; the client's sheet calls it "Inventory/EDP Head".
-const SERIAL_EDITOR_ROLES = new Set(['EDP HEAD', 'INVENTORY/EDP HEAD'])
+const SERIAL_EDITOR_ROLES = new Set(['EDP HEAD', 'INVENTORY/EDP HEAD', 'INVENTORY OIC'])
 
 function norm(value: string | null | undefined): string {
   return (value ?? '')

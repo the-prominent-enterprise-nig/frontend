@@ -53,6 +53,7 @@ async function createApplicant(
     data: {
       name,
       customerType,
+      ...(customerType === 'business' ? { taxId: '000-000-000-000' } : {}),
       ...(businessCategory ? { businessCategory } : {}),
       phone: `+63917${Date.now().toString().slice(-7)}`,
       coMakers: [
@@ -142,7 +143,7 @@ test.describe('Credit application — ₱0 down for a business customer (Docket 
     await openForFan(page, applicant.id)
 
     await expect(zeroAllowedHint(page)).toBeVisible({ timeout: 15_000 })
-    await expect(zeroAllowedHint(page)).toHaveText(/^Business customer — down payment can be 0.$/)
+    await expect(zeroAllowedHint(page)).toHaveText(/^Institution — down payment can be 0.$/)
     await expect(downPayment(page)).toHaveAttribute('placeholder', 'Any amount, including 0')
 
     await downPayment(page).fill('0')
@@ -152,7 +153,11 @@ test.describe('Credit application — ₱0 down for a business customer (Docket 
 
     await fillTheRest(page)
     await fillNoPpd(page)
+    // Docket #117 — a contact person's name does not rename the institution.
+    await input(page, /^First name/).fill('Maria')
     const id = await submit(page)
+    const customer = await (await page.request.get(`/api/crm/customers/${applicant.id}`)).json()
+    expect(customer).toMatchObject({ name: applicant.name, firstName: 'Maria' })
 
     const app = await getApplication(page, id)
     expect(Number(app.downPayment)).toBe(0)
@@ -178,13 +183,17 @@ test.describe('Credit application — ₱0 down for a business customer (Docket 
     page,
   }) => {
     const applicant = await createApplicant(page, 'individual')
+    // Docket #117 — becoming an institution needs a TIN on file.
+    await page.request.patch(`/api/pos/customers/${applicant.id}`, {
+      data: { taxId: '000-000-000-000' },
+    })
     await openForFan(page, applicant.id)
 
     await downPayment(page).fill('0')
     await expect(refusedZero(page).first()).toBeVisible({ timeout: 10_000 })
 
     // Business — the refusal clears without touching the down payment again.
-    await pickOption(employment(page), page, 'Business')
+    await pickOption(employment(page), page, 'Institution')
     await expect(zeroAllowedHint(page)).toBeVisible({ timeout: 10_000 })
     await expect(refusedZero(page)).toHaveCount(0, { timeout: 10_000 })
 
@@ -195,7 +204,7 @@ test.describe('Credit application — ₱0 down for a business customer (Docket 
 
     // Business once more, and the application saves at ₱0 — the type change
     // reaches the customer's record first, so the server agrees.
-    await pickOption(employment(page), page, 'Business')
+    await pickOption(employment(page), page, 'Institution')
     await expect(refusedZero(page)).toHaveCount(0, { timeout: 10_000 })
     await fillTheRest(page)
     await fillNoPpd(page)
@@ -209,7 +218,7 @@ test.describe('Credit application — ₱0 down for a business customer (Docket 
     const id = await openEditFor(page, applicant.id)
 
     await expect(zeroAllowedHint(page)).toBeVisible({ timeout: 15_000 })
-    await expect(zeroAllowedHint(page)).toHaveText(/^Business customer — down payment can be 0.$/)
+    await expect(zeroAllowedHint(page)).toHaveText(/^Institution — down payment can be 0.$/)
     await downPayment(page).fill('0')
     await page.waitForTimeout(1_000)
     await expect(refusedZero(page)).toHaveCount(0)

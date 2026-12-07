@@ -213,8 +213,12 @@ export const customersApi = {
       transactionId ? { transactionId } : undefined
     ),
   create: (body: CreateCustomerInput) => api.post<Customer>('/crm/customers', body),
-  checkDuplicate: (params: { email?: string; phone?: string }) =>
-    api.get<DuplicateCheckResult>('/crm/customers/check-duplicate', params),
+  checkDuplicate: (params: {
+    email?: string
+    phone?: string
+    taxId?: string
+    companyName?: string
+  }) => api.get<DuplicateCheckResult>('/crm/customers/check-duplicate', params),
   update: (id: string, body: UpdateCustomerInput) =>
     api.patch<Customer>(`/crm/customers/${id}`, body),
   getInstallmentSchedules: (id: string, options: { withAgingAccounts?: boolean } = {}) =>

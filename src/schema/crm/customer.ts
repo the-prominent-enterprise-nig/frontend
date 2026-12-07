@@ -29,9 +29,13 @@ export const PAYMENT_TERMS_OPTIONS = [
  * anywhere in the scenario docs, so this is a reasonable default set; the
  * backend field itself just stores whatever string is sent (VARCHAR(50)),
  * so widening this list later is a frontend-only change. */
-/** Business-only sub-classification, alongside customerType (which stays
- * Individual/Business/Employee per the 2026-07-17 decision). */
-export const BUSINESS_CATEGORY_OPTIONS = ['private', 'government'] as const
+/** Docket #117 — where an individual's income comes from. Same values as the
+ * backend's INCOME_SOURCES. */
+export const INCOME_SOURCE_OPTIONS = [
+  { value: 'business_owner', label: 'Business owner' },
+  { value: 'employed', label: 'Employed' },
+  { value: 'va', label: 'VA' },
+] as const
 
 /** Scenario 64 item 27 — "Civil status: Select" on the credit application
  *  mockup. These are the backend's MaritalStatus enum members exactly,
@@ -85,6 +89,7 @@ export const createCustomerSchema = z.object({
   customerType: CustomerTypeEnum.optional(),
   companyName: z.string().max(255).optional().or(z.literal('')),
   businessCategory: z.enum(['private', 'government']).optional().or(z.literal('')),
+  incomeSources: z.array(z.string()).optional(),
   employeeNumber: z.string().max(50).optional().or(z.literal('')),
   birthday: z.date().optional(),
   // Scenario 64 item 27 — the credit application mockup's CUSTOMER PROFILE

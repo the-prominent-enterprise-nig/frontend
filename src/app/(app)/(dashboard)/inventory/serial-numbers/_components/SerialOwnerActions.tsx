@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useForm, Controller } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -96,7 +97,11 @@ function EditSerialModal({
     onClose()
   }
 
-  return (
+  // Portalled to <body> — like RowActionsMenu's own dropdown — because this
+  // opens from inside the stock book's sticky actions column: rendered in
+  // place, the backdrop would sit behind that sticky cell and the sticky tab
+  // bar above it instead of dimming them.
+  return createPortal(
     <Modal
       open
       title="Edit Serial Number"
@@ -135,7 +140,8 @@ function EditSerialModal({
           <p className="mt-1 text-xs text-red-600">{errors.serialNumber.message}</p>
         )}
       </form>
-    </Modal>
+    </Modal>,
+    document.body
   )
 }
 
@@ -170,7 +176,8 @@ function DeleteSerialDialog({
     onClose()
   }
 
-  return (
+  // Same sticky-column reason as EditSerialModal above.
+  return createPortal(
     <ConfirmDialog
       open
       title="Delete Serial Number"
@@ -188,7 +195,8 @@ function DeleteSerialDialog({
           onEditInstead={onEditInstead}
         />
       }
-    />
+    />,
+    document.body
   )
 }
 

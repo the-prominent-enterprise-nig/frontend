@@ -162,6 +162,7 @@ function TabBody({
           canCancel={procurement.canCancel}
           canClose={procurement.canClose}
           canEdit={procurement.canEdit}
+          canAmend={procurement.canAmend}
           canReceive={procurement.canReceive}
           canViewCost={procurement.canViewCost}
           canViewApBill={procurement.canViewApBill}

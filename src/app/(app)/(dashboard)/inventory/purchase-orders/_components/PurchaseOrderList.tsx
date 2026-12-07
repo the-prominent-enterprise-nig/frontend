@@ -33,6 +33,7 @@ import SearchableSelect from '@/src/components/ui/SearchableSelect'
 import Tooltip from '@/src/components/ui/Tooltip'
 import {
   DESTINATION_REQUIRED_MESSAGE,
+  isAmendable,
   type PurchaseOrderSummary,
 } from '@/src/schema/inventory/purchase-orders'
 import { SupplierSearchCombobox } from '@/src/components/inventory/SupplierSearchCombobox'
@@ -267,6 +268,7 @@ export function PurchaseOrderList({
   canCancel,
   canClose,
   canEdit,
+  canAmend = false,
   canReceive,
   canViewCost,
   canViewApBill,
@@ -283,6 +285,8 @@ export function PurchaseOrderList({
   canClose: boolean
   /** Scenario 29 PO-06/PO-08 — same PO_UPDATE permission as canClose. */
   canEdit: boolean
+  /** Business Owner — amend a sent / partially received PO, with a reason. */
+  canAmend?: boolean
   canReceive: boolean
   canViewCost: boolean
   /** Scenario 41 Part 3 — gates "View Invoice" so a role without AP
@@ -330,6 +334,8 @@ export function PurchaseOrderList({
     isCancelling,
     updatePO,
     isUpdating,
+    amendPO,
+    isAmending,
     refetch,
   } = usePurchaseOrders()
 
@@ -337,6 +343,7 @@ export function PurchaseOrderList({
 
   const [showCreatePo, setShowCreatePo] = useState(false)
   const [editingPo, setEditingPo] = useState<PurchaseOrderSummary | null>(null)
+  const [amendingPo, setAmendingPo] = useState<PurchaseOrderSummary | null>(null)
   const [cancelTarget, setCancelTarget] = useState<PurchaseOrderSummary | null>(null)
   const [approveTarget, setApproveTarget] = useState<PurchaseOrderSummary | null>(null)
   const [sendTarget, setSendTarget] = useState<PurchaseOrderSummary | null>(null)
@@ -506,6 +513,17 @@ export function PurchaseOrderList({
               icon: <Pencil className={icon} />,
               disabled: isActing,
               run: () => setEditingPo(po),
+            },
+          ]
+        : []),
+      ...(canAmend && isAmendable(po.status)
+        ? [
+            {
+              key: 'amend',
+              label: 'Amend order',
+              icon: <Pencil className={icon} />,
+              disabled: isActing,
+              run: () => setAmendingPo(po),
             },
           ]
         : []),
@@ -1146,13 +1164,16 @@ export function PurchaseOrderList({
       {/* ── Modals & panels ────────────────────────────────────────────────── */}
 
       <CreatePoModal
-        open={showCreatePo || editingPo !== null || deepLinkSupplier !== null}
+        open={
+          showCreatePo || editingPo !== null || amendingPo !== null || deepLinkSupplier !== null
+        }
         onClose={() => {
           setShowCreatePo(false)
           setEditingPo(null)
+          setAmendingPo(null)
           clearDeepLinkSupplier()
         }}
-        initialSupplier={editingPo ? null : deepLinkSupplier}
+        initialSupplier={editingPo || amendingPo ? null : deepLinkSupplier}
         onCreate={async (data) => {
           await createPR(data)
           // Creating here always drafts a Purchase Request, not a Purchase
@@ -1165,11 +1186,16 @@ export function PurchaseOrderList({
           } else router.replace(procurementHref(pathname, 'requests'))
         }}
         isCreating={isCreating}
-        po={editingPo}
+        po={editingPo ?? amendingPo}
         onUpdatePo={async (id, data) => {
           await updatePO(id, data)
         }}
         isSavingPo={isUpdating}
+        amend={amendingPo !== null}
+        onAmendPo={async (id, data) => {
+          await amendPO(id, data)
+        }}
+        isAmending={isAmending}
         currentUserBranchId={currentUserBranchId}
       />
 
@@ -1244,6 +1270,7 @@ export function PurchaseOrderList({
         canReceive={canReceive}
         canClose={canClose}
         canEdit={canEdit}
+        canAmend={canAmend}
         showPrices={showPrices}
         isDownloading={
           effectiveDetailsTarget != null && downloadingId === effectiveDetailsTarget.id
@@ -1271,6 +1298,10 @@ export function PurchaseOrderList({
         onEdit={(po) => {
           closeDetailsTarget()
           setEditingPo(po)
+        }}
+        onAmend={(po) => {
+          closeDetailsTarget()
+          setAmendingPo(po)
         }}
         onViewReceipts={(po) => {
           closeDetailsTarget()

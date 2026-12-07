@@ -31,7 +31,6 @@ import { MONO, PLEX } from '@/src/libs/design/plex'
 import WaybillPanel, { uploadStagedWaybills } from './WaybillPanel'
 import { locationLabel } from '@/src/libs/format/locationLabel'
 import { lineGross } from '../_lib/debit-memo-format'
-import { useRevealOnAdd } from '@/src/hooks/useRevealOnAdd'
 
 type Props = {
   open: boolean
@@ -242,9 +241,7 @@ export default function DebitMemoFormModal({ open, onClose, onSaved, memo }: Pro
     [allAccounts]
   )
 
-  const { fields, append, remove } = useFieldArray({ control, name: 'lines' })
-  const { ref: addItemBarRef, reveal: revealAddItemBar } = useRevealOnAdd(fields.length)
-  const { ref: addChargeBarRef, reveal: revealAddChargeBar } = useRevealOnAdd(fields.length)
+  const { fields, prepend, remove } = useFieldArray({ control, name: 'lines' })
   const totals = useLineTotals(control)
   const watchedLines = useWatch({ control, name: 'lines' })
   const supplierId = useWatch({ control, name: 'supplierId' })
@@ -619,6 +616,19 @@ export default function DebitMemoFormModal({ open, onClose, onSaved, memo }: Pro
                     </p>
                   )}
 
+                  <div
+                    className={`mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 ${fromDr ? 'hidden' : ''}`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => prepend(emptyGoodsLine)}
+                      className="flex items-center gap-1.5 rounded-lg border border-[#ddd0f7] bg-[#f1ebfb] px-3 py-2 text-xs font-medium text-[#3f1490] hover:bg-[#e9dffa]"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Add item line
+                    </button>
+                  </div>
+
                   {goodsRows.length === 0 ? (
                     <p className="rounded-lg border border-dashed border-[#d3d3db] px-4 py-6 text-center text-xs text-ink-muted">
                       Nothing added yet — add a line to search for what is going back.
@@ -700,23 +710,6 @@ export default function DebitMemoFormModal({ open, onClose, onSaved, memo }: Pro
                       </div>
                     </div>
                   )}
-
-                  <div
-                    ref={addItemBarRef}
-                    className={`mt-3 flex scroll-mb-24 flex-wrap items-center gap-x-3 gap-y-2 ${fromDr ? 'hidden' : ''}`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        revealAddItemBar()
-                        append(emptyGoodsLine)
-                      }}
-                      className="flex items-center gap-1.5 rounded-lg border border-[#ddd0f7] bg-[#f1ebfb] px-3 py-2 text-xs font-medium text-[#3f1490] hover:bg-[#e9dffa]"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      Add item line
-                    </button>
-                  </div>
                 </div>
               </section>
             )}
@@ -732,6 +725,14 @@ export default function DebitMemoFormModal({ open, onClose, onSaved, memo }: Pro
                       moves for these, so each one needs the account to credit.
                     </p>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => prepend(emptyChargeLine)}
+                    className="flex shrink-0 items-center gap-1.5 rounded-lg border border-[#ddd0f7] bg-[#f1ebfb] px-3 py-2 text-xs font-medium text-[#3f1490] hover:bg-[#e9dffa]"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Add charge
+                  </button>
                 </div>
 
                 {chargeRows.length === 0 ? (
@@ -749,19 +750,6 @@ export default function DebitMemoFormModal({ open, onClose, onSaved, memo }: Pro
                     ))}
                   </div>
                 )}
-                <div ref={addChargeBarRef} className="mt-3 scroll-mb-24">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      revealAddChargeBar()
-                      append(emptyChargeLine)
-                    }}
-                    className="flex items-center gap-1.5 rounded-lg border border-[#ddd0f7] bg-[#f1ebfb] px-3 py-2 text-xs font-medium text-[#3f1490] hover:bg-[#e9dffa]"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Add charge
-                  </button>
-                </div>
               </section>
             )}
 

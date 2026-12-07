@@ -8,6 +8,7 @@ import { STALE } from '@/src/libs/query/stale-times'
 import { getPurchaseOrders } from '../_actions/get-purchase-orders'
 import { createPurchaseOrder } from '../_actions/create-purchase-order'
 import { updatePurchaseOrder } from '../_actions/update-purchase-order'
+import { amendPurchaseOrder } from '../_actions/amend-purchase-order'
 import { convertPrToPo } from '../_actions/convert-pr-to-po'
 import { approvePurchaseOrder } from '../_actions/approve-purchase-order'
 import { sendPurchaseOrder } from '../_actions/send-purchase-order'
@@ -145,6 +146,27 @@ export function usePurchaseOrders({ onConverted }: { onConverted?: () => void } 
       } else {
         showToast({
           title: 'Failed to update purchase order',
+          description: result.message,
+          status: 'error',
+        })
+      }
+    },
+  })
+
+  const amendMutation = useMutation({
+    mutationFn: ({ id, data }: { id: string; data: CreatePoFormValues }) =>
+      amendPurchaseOrder(id, data),
+    onSuccess: (result) => {
+      if (result.success) {
+        showToast({
+          title: 'Purchase order amended',
+          description: result.message,
+          status: 'success',
+        })
+        invalidatePurchaseOrders()
+      } else {
+        showToast({
+          title: 'Failed to amend purchase order',
           description: result.message,
           status: 'error',
         })
@@ -290,6 +312,8 @@ export function usePurchaseOrders({ onConverted }: { onConverted?: () => void } 
 
     updatePO: (id: string, data: CreatePoFormValues) => updateMutation.mutateAsync({ id, data }),
     isUpdating: updateMutation.isPending,
+    amendPO: (id: string, data: CreatePoFormValues) => amendMutation.mutateAsync({ id, data }),
+    isAmending: amendMutation.isPending,
 
     convertFromPr: (prId: string, data: ConvertPrToPoFormValues) =>
       convertMutation.mutateAsync({ prId, data }),
