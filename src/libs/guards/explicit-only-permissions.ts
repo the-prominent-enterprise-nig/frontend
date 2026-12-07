@@ -1,7 +1,7 @@
 // Permissions that a module wildcard can never hand out. Mirrors the backend's
 // src/auth/explicit-only-permissions.ts.
 //
-// `accounting:*:*` and `pos:*:*` match every permission in their module, which
+// `accounting:*:*`, `pos:*:*` and `inventory:*` match every permission in their module, which
 // is how a "Business Owner only" permission ends up in the wrong hands. These
 // two let a person change an entry that is already recorded, so a role holds
 // them only through the row itself (the Business Owner holds every row), never
@@ -32,6 +32,10 @@ export const CRM_OWNER_ONLY_EDITS: readonly string[] = [
   'pos:customers:update',
 ]
 
+/** Amend a purchase order the supplier already has (sent or partially
+ * received), with a reason (NIG, 2026-12-02). */
+export const PO_AMEND = 'inventory:purchase-orders:amend'
+
 /** Apply a customer's unapplied deposit to an aging account (Docket #91). */
 export const DEPOSIT_APPLY = 'crm:installment-accounts:apply_deposit'
 
@@ -42,6 +46,7 @@ const EXPLICIT_ONLY: ReadonlySet<string> = new Set([
   RECORDED_ENTRIES_EDIT,
   NEW_RECEIPTS_EDIT,
   RECORDED_SALES_EDIT,
+  PO_AMEND,
   DEPOSIT_APPLY,
   DEPOSIT_APPROVE,
   ...CRM_OWNER_ONLY_EDITS,

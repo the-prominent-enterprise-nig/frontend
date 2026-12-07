@@ -24,6 +24,9 @@ export const PROCUREMENT_PERMISSIONS = {
   PO_SEND: 'inventory:purchase-orders:send',
   PO_CLOSE: 'inventory:purchase-orders:close',
   PO_CANCEL: 'inventory:purchase-orders:cancel',
+  // Amend a sent / partially received PO, with a reason. Business Owner only:
+  // explicit-only, so inventory:* never hands it out.
+  PO_AMEND: 'inventory:purchase-orders:amend',
   // Not currently enforced by any backend route (goods receiving actually
   // runs through /inventory/stock/receive, gated by inventory:receive:*) —
   // pre-existing gap, not introduced or fixed by this rename.

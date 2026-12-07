@@ -2,10 +2,14 @@
 
 import { useSeesSupplierPrices } from '@/src/hooks/useSeesSupplierPrices'
 import { useEffect, useState } from 'react'
-import { useForm } from 'react-hook-form'
+import { Controller, useForm, type Control } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Loader2, Trash2 } from 'lucide-react'
-import { CreatePoFormSchema, type CreatePoFormValues } from '@/src/schema/inventory/purchase-orders'
+import {
+  AmendPoFormSchema,
+  CreatePoFormSchema,
+  type CreatePoFormValues,
+} from '@/src/schema/inventory/purchase-orders'
 import { locationLabel } from '@/src/libs/format/locationLabel'
 import type { PurchaseRequestSummary } from '@/src/schema/inventory/purchase-requests'
 import type { PurchaseOrderSummary } from '@/src/schema/inventory/purchase-orders'
@@ -46,6 +50,13 @@ type Props = {
   po?: PurchaseOrderSummary | null
   onUpdatePo?: (id: string, data: CreatePoFormValues) => Promise<void>
   isSavingPo?: boolean
+  /** With `po`: the Business Owner amends a sent / partially received PO
+   * instead of editing it (NIG, 2026-12-02). Supplier and location are kept,
+   * lines with stock received keep their item, a reason is required, and the
+   * PO's status is not reset. */
+  amend?: boolean
+  onAmendPo?: (id: string, data: CreatePoFormValues) => Promise<void>
+  isAmending?: boolean
   /** Sent as branchId attribution ("requested by this branch") — not a
    * visible form field, forced server-side (user.branchId ?? dto.branchId)
    * for a branch-scoped creator regardless of what's submitted.
@@ -85,6 +96,10 @@ function getDefaultValues(
       paymentTerms: source.paymentTerms ?? undefined,
       notes: source.notes ?? undefined,
       lines: source.lines.map((line) => ({
+        // A PO line's id and received quantity ride along for an amendment
+        // (receipts stay attached; a received line keeps its item). The
+        // ordinary edit's PATCH ignores both.
+        ...(po ? poLineRef(line) : {}),
         itemId: line.itemId,
         quantity: Number(line.quantity),
         unitPrice: line.unitPrice != null ? Number(line.unitPrice) : 0,
@@ -94,6 +109,7 @@ function getDefaultValues(
         discounts: line.discounts ?? [],
         isFreebie: line.isFreebie ?? false,
       })),
+      amendReason: '',
     }
   }
 
@@ -114,6 +130,14 @@ function getDefaultValues(
   }
 }
 
+/** A PO line's id and what was received on it — the amend form's anchor. */
+function poLineRef(line: { id?: string; receivedQuantity?: number | null }): {
+  id?: string
+  receivedQuantity: number
+} {
+  return { id: line.id, receivedQuantity: Number(line.receivedQuantity ?? 0) }
+}
+
 export function CreatePoModal({
   open,
   onClose,
@@ -125,18 +149,28 @@ export function CreatePoModal({
   po,
   onUpdatePo,
   isSavingPo,
+  amend = false,
+  onAmendPo,
+  isAmending,
   currentUserBranchId,
   initialSupplier,
 }: Props) {
   const isPrEditMode = !!pr
   const isPoEditMode = !!po
+  const isAmendMode = isPoEditMode && amend
   // Editing a PO without receiving-cost access: the API blanks its prices and
   // the save keeps the order's own, so the price fields are hidden rather
   // than shown empty. A purchase request keeps them — they are the
   // requester's own estimates.
   const seesPrices = useSeesSupplierPrices()
   const showPrices = !isPoEditMode || seesPrices
-  const isBusy = isPoEditMode ? isSavingPo : isPrEditMode ? isSaving : isCreating
+  const isBusy = isAmendMode
+    ? isAmending
+    : isPoEditMode
+      ? isSavingPo
+      : isPrEditMode
+        ? isSaving
+        : isCreating
   // Nothing to save yet if editing and the loaded record hasn't been touched.
   const isEditMode = isPoEditMode || isPrEditMode
 
@@ -173,7 +207,7 @@ export function CreatePoModal({
     setValue,
     formState: { errors, isDirty, isSubmitted },
   } = useForm<CreatePoFormValues>({
-    resolver: zodResolver(CreatePoFormSchema),
+    resolver: zodResolver(isAmendMode ? AmendPoFormSchema : CreatePoFormSchema),
     defaultValues: getDefaultValues(pr, po, currentUserBranchId, initialSupplier),
   })
 
@@ -193,7 +227,9 @@ export function CreatePoModal({
   }, [open, pr, po, currentUserBranchId, initialSupplierId, reset])
 
   async function handleFormSubmit(data: CreatePoFormValues) {
-    if (po) {
+    if (po && isAmendMode) {
+      await onAmendPo?.(po.id, data)
+    } else if (po) {
       await onUpdatePo?.(po.id, data)
     } else if (pr) {
       await onUpdate?.(pr.id, data)
@@ -205,32 +241,40 @@ export function CreatePoModal({
 
   if (!open) return null
 
-  const title = isPoEditMode
-    ? 'Edit Purchase Order'
-    : isPrEditMode
-      ? 'Edit Purchase Request'
-      : 'New Purchase Request'
-  const submitLabel = isPoEditMode
+  const title = isAmendMode
+    ? 'Amend Purchase Order'
+    : isPoEditMode
+      ? 'Edit Purchase Order'
+      : isPrEditMode
+        ? 'Edit Purchase Request'
+        : 'New Purchase Request'
+  const submitLabel = isAmendMode
     ? isBusy
       ? 'Saving…'
-      : 'Save Changes'
-    : isPrEditMode
+      : 'Save Amendment'
+    : isPoEditMode
       ? isBusy
         ? 'Saving…'
         : 'Save Changes'
-      : isBusy
-        ? 'Creating…'
-        : 'Create Purchase Request'
+      : isPrEditMode
+        ? isBusy
+          ? 'Saving…'
+          : 'Save Changes'
+        : isBusy
+          ? 'Creating…'
+          : 'Create Purchase Request'
 
   // The code is assigned server-side on save, so there is nothing real to
   // show on a new record — the chip stands in until then.
   // Only a saved record has a code; a new one shows no chip at all.
   const code = po?.code ?? pr?.code ?? null
-  const breadcrumb = isPoEditMode
-    ? 'Purchase Orders › Edit'
-    : isPrEditMode
-      ? 'Purchase Requests › Edit'
-      : 'Purchase Orders › New'
+  const breadcrumb = isAmendMode
+    ? 'Purchase Orders › Amend'
+    : isPoEditMode
+      ? 'Purchase Orders › Edit'
+      : isPrEditMode
+        ? 'Purchase Requests › Edit'
+        : 'Purchase Orders › New'
   const statusLabel = isPoEditMode ? (STATUS_LABELS[po!.status] ?? 'Draft') : 'Draft'
 
   return (
@@ -280,7 +324,7 @@ export function CreatePoModal({
         </div>
       </div>
 
-      {isPoEditMode && (po?.status === 'approved' || po?.status === 'sent') && (
+      {!isAmendMode && isPoEditMode && po?.status === 'approved' && (
         <div className="mx-5 mt-3 rounded-lg border border-[#f7dfc0] bg-[#fdf3e7] px-4 py-2.5 text-[12px] text-[#8a4b06]">
           This PO is already {po?.status}. Saving changes reverts it to Draft and voids the existing
           approval — it will need to be approved again.
@@ -293,7 +337,9 @@ export function CreatePoModal({
         noValidate
         className="flex flex-1 flex-col overflow-y-auto"
       >
+        {isAmendMode && <AmendReasonCard control={control} error={errors.amendReason?.message} />}
         <PurchaseOrderFormFields
+          amend={isAmendMode}
           control={control}
           register={register}
           errors={errors}
@@ -333,6 +379,51 @@ export function CreatePoModal({
           onClose()
         }}
       />
+    </div>
+  )
+}
+
+/** Amend mode's header: what an amendment does, and the reason it needs. */
+function AmendReasonCard({
+  control,
+  error,
+}: {
+  control: Control<CreatePoFormValues>
+  error?: string
+}): React.ReactElement {
+  return (
+    <div className="mx-auto mt-3 w-full max-w-[1560px] px-3.5 min-[1240px]:px-5">
+      <div className="rounded-xl border border-[#f7dfc0] bg-[#fdf3e7] px-4 py-3">
+        <p className="text-[12.5px] text-[#8a4b06]">
+          This PO is already with the supplier. Change a line to the model that actually arrived, or
+          add the freebies that came with the delivery. Supplier and location stay as sent, and a
+          line with stock received keeps its item. The PO keeps its status, so receiving can carry
+          on.
+        </p>
+        <label
+          htmlFor="po-amend-reason"
+          className="mt-3 block text-[12px] font-medium text-[#3d3d4a]"
+        >
+          Reason for amending <span className="text-[#b42318]">*</span>
+        </label>
+        <Controller
+          name="amendReason"
+          control={control}
+          render={({ field }) => (
+            <textarea
+              id="po-amend-reason"
+              rows={2}
+              maxLength={500}
+              value={field.value ?? ''}
+              onChange={field.onChange}
+              onBlur={field.onBlur}
+              placeholder="e.g. Delivery came in as SHARP AH-X10 instead of AH-X9; 1 stand fan freebie included"
+              className="mt-1 w-full resize-y rounded-lg border border-[#d3d3db] bg-white px-3 py-2 text-[13px] text-[#3d3d4a] outline-none placeholder:text-ink-faint focus:border-[#5b21b6] focus:shadow-[0_0_0_3px_#f0e9fc]"
+            />
+          )}
+        />
+        {error && <p className="mt-1 text-[11.5px] text-[#b42318]">{error}</p>}
+      </div>
     </div>
   )
 }

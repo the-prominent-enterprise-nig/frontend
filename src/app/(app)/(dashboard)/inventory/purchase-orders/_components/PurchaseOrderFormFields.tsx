@@ -40,6 +40,10 @@ type Props = {
   /** Off when editing a PO without receiving-cost access: no SRP, discounts,
    * unit price, line totals or money summary — quantities only. */
   showPrices?: boolean
+  /** Amending a sent PO (Business Owner): supplier and location are shown,
+   * not edited, and a line with stock received keeps its item and freebie
+   * flag and can't be removed or go below what was received. */
+  amend?: boolean
 }
 
 const EMPTY_LINE = {
@@ -95,6 +99,7 @@ export function PurchaseOrderFormFields({
   submitted,
   warnNoDestination,
   showPrices = true,
+  amend = false,
 }: Props): React.ReactElement {
   const [openLines, setOpenLines] = useState<Record<string, boolean>>({})
   const searchRef = useRef<HTMLDivElement>(null)
@@ -112,6 +117,7 @@ export function PurchaseOrderFormFields({
           initialWarehouseLabel={initialWarehouseLabel}
           submitted={submitted}
           warnNoDestination={warnNoDestination}
+          lockHeader={amend}
         />
         <OrderSummaryRail control={control} showPrices={showPrices} />
       </div>
@@ -127,6 +133,7 @@ export function PurchaseOrderFormFields({
         setOpenLines={setOpenLines}
         searchRef={searchRef}
         showPrices={showPrices}
+        amend={amend}
       />
     </div>
   )
@@ -142,6 +149,7 @@ function PurchaseDetailsCard({
   initialWarehouseLabel,
   submitted,
   warnNoDestination,
+  lockHeader = false,
 }: {
   control: Control<CreatePoFormValues>
   register: UseFormRegister<CreatePoFormValues>
@@ -150,6 +158,9 @@ function PurchaseDetailsCard({
   initialWarehouseLabel?: string
   submitted?: boolean
   warnNoDestination?: boolean
+  /** A sent PO keeps its supplier and location (the supplier has it, the RRs
+   * name the location), so both are shown read-only. */
+  lockHeader?: boolean
 }): React.ReactElement {
   const instructions = useWatch({ control, name: 'deliveryInstructions' })
   const warehouseId = useWatch({ control, name: 'warehouseId' })
@@ -161,18 +172,22 @@ function PurchaseDetailsCard({
       </div>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-x-5 gap-y-4 px-[18px] py-4 min-[1240px]:grid-cols-2">
         <Field label="Supplier" required>
-          <Controller
-            name="supplierId"
-            control={control}
-            render={({ field }) => (
-              <SupplierSearchCombobox
-                value={field.value}
-                onChange={field.onChange}
-                error={errors.supplierId?.message}
-                initialLabel={initialSupplierLabel}
-              />
-            )}
-          />
+          {lockHeader ? (
+            <LockedValue value={initialSupplierLabel} />
+          ) : (
+            <Controller
+              name="supplierId"
+              control={control}
+              render={({ field }) => (
+                <SupplierSearchCombobox
+                  value={field.value}
+                  onChange={field.onChange}
+                  error={errors.supplierId?.message}
+                  initialLabel={initialSupplierLabel}
+                />
+              )}
+            />
+          )}
         </Field>
 
         {/* The destination is decided once here at creation and carried
@@ -183,18 +198,22 @@ function PurchaseDetailsCard({
             transfer afterward. Optional — a drop-ship PO goes from the
             supplier straight to the customer and never lands at one. */}
         <Field label="Location">
-          <Controller
-            name="warehouseId"
-            control={control}
-            render={({ field }) => (
-              <WarehouseSearchCombobox
-                value={field.value ?? ''}
-                onChange={field.onChange}
-                error={errors.warehouseId?.message}
-                initialLabel={initialWarehouseLabel}
-              />
-            )}
-          />
+          {lockHeader ? (
+            <LockedValue value={initialWarehouseLabel} />
+          ) : (
+            <Controller
+              name="warehouseId"
+              control={control}
+              render={({ field }) => (
+                <WarehouseSearchCombobox
+                  value={field.value ?? ''}
+                  onChange={field.onChange}
+                  error={errors.warehouseId?.message}
+                  initialLabel={initialWarehouseLabel}
+                />
+              )}
+            />
+          )}
         </Field>
 
         {/* On a request this is the date the PO it converts into will carry
@@ -247,6 +266,16 @@ function PurchaseDetailsCard({
         </div>
       </div>
       {submitted && null}
+    </div>
+  )
+}
+
+/** A header field an amendment keeps as sent. */
+function LockedValue({ value }: { value?: string }): React.ReactElement {
+  return (
+    <div className="flex h-10 items-center justify-between gap-2 rounded-lg border border-[#e4e4e9] bg-[#f7f7f9] px-3 text-[13px] text-[#3d3d4a]">
+      <span className="truncate">{value ?? '—'}</span>
+      <span className="shrink-0 text-[11px] text-ink-subtle">Kept as sent</span>
     </div>
   )
 }
@@ -412,7 +441,9 @@ function LineItemsCard({
   setOpenLines,
   searchRef,
   showPrices,
+  amend,
 }: {
+  amend: boolean
   control: Control<CreatePoFormValues>
   register: UseFormRegister<CreatePoFormValues>
   errors: FieldErrors<CreatePoFormValues>
@@ -549,6 +580,7 @@ function LineItemsCard({
                   labels={merged}
                   submitted={submitted}
                   showPrices={showPrices}
+                  amend={amend}
                   open={!!openLines[String(index)]}
                   onToggle={() =>
                     setOpenLines((s) => ({ ...s, [String(index)]: !s[String(index)] }))
@@ -575,6 +607,7 @@ function LineItemsCard({
                   labels={merged}
                   submitted={submitted}
                   showPrices={showPrices}
+                  amend={amend}
                   open={!!openLines[String(index)]}
                   onToggle={() =>
                     setOpenLines((s) => ({ ...s, [String(index)]: !s[String(index)] }))
@@ -638,6 +671,7 @@ type LineRowProps = {
   labels: Record<string, ItemLabel>
   submitted?: boolean
   showPrices: boolean
+  amend: boolean
   open: boolean
   onToggle: () => void
   onRemove: () => void
@@ -663,6 +697,9 @@ function LineRow(props: LineRowProps): React.ReactElement {
   const isFreebie = useWatch({ control, name: `lines.${index}.isFreebie` })
   const quantity = useWatch({ control, name: `lines.${index}.quantity` })
   const unitPrice = useWatch({ control, name: `lines.${index}.unitPrice` })
+  const receivedQuantity = useWatch({ control, name: `lines.${index}.receivedQuantity` })
+  // Only an amendment carries what was received; that line keeps its item.
+  const received = props.amend ? Number(receivedQuantity) || 0 : 0
 
   // Unit Price is a real input the buyer can type the price actually
   // negotiated into. Left alone it derives from srp with every discount step
@@ -715,18 +752,21 @@ function LineRow(props: LineRowProps): React.ReactElement {
   // discount nobody entered.
   const effective = Number(srp) ? (1 - chain.unit / Number(srp)) * 100 : 0
 
-  const badQty = !!submitted && (!quantity || qty < 1)
+  const belowReceived = received > 0 && qty < received
+  const badQty = belowReceived || (!!submitted && (!quantity || qty < 1))
   // A line priced by hand needs no SRP: one or the other has to give the
   // line a cost, and either alone is enough.
   const badSrp = props.showPrices && !!submitted && !srp && !isFreebie && unit <= 0
   const badItem = !!submitted && !itemId
   const errorText = badItem
     ? 'Item is required.'
-    : badQty
-      ? 'Quantity must be at least 1.'
-      : badSrp
-        ? 'Enter the supplier’s SRP, or type a unit price directly.'
-        : ''
+    : belowReceived
+      ? `${received} already received on this line — the quantity can’t go lower.`
+      : badQty
+        ? 'Quantity must be at least 1.'
+        : badSrp
+          ? 'Enter the supplier’s SRP, or type a unit price directly.'
+          : ''
 
   const label = itemId ? labels[itemId] : undefined
   const discCount = discountFields.length
@@ -743,6 +783,13 @@ function LineRow(props: LineRowProps): React.ReactElement {
     badSrp,
     label,
     discCount,
+    received,
+    // Amend: a line nothing was received against can be swapped to the model
+    // that actually arrived — clearing the item brings its picker back.
+    onChangeItem:
+      props.amend && received === 0
+        ? (): void => setValue(`lines.${index}.itemId`, '', { shouldDirty: true })
+        : undefined,
     isFreebie: !!isFreebie,
     discountFields,
     appendDiscount: addDiscount,
@@ -793,6 +840,9 @@ type RenderProps = LineRowProps & {
   badSrp: boolean
   label?: ItemLabel
   discCount: number
+  /** Units already received on this line (amend only; 0 otherwise). */
+  received: number
+  onChangeItem?: () => void
   isFreebie: boolean
   discountFields: { id: string }[]
   appendDiscount: (v: { name?: string; type: 'percentage'; value: number }) => void
@@ -931,6 +981,7 @@ function LineRowWide(p: RenderProps): React.ReactElement {
                 {p.isFreebie && <FreebieTag />}
               </div>
               <span className={`${MONO} text-[10.5px] text-ink-muted`}>{label?.sku ?? ''}</span>
+              <AmendLineNote received={p.received} onChangeItem={p.onChangeItem} />
               <InternalNoteInput index={index} control={control} />
             </>
           ) : (
@@ -1028,7 +1079,12 @@ function LineRowWide(p: RenderProps): React.ReactElement {
         )}
 
         <div className="flex min-h-8 items-center justify-center">
-          <FreebieBox index={index} control={control} setValue={p.setValue} />
+          <FreebieBox
+            index={index}
+            control={control}
+            setValue={p.setValue}
+            disabled={p.received > 0}
+          />
         </div>
 
         <div className="flex min-h-8 items-center justify-end gap-0.5">
@@ -1053,12 +1109,16 @@ function LineRowWide(p: RenderProps): React.ReactElement {
               <Copy className="h-3.25 w-3.25" />
             </button>
           </Tooltip>
-          <Tooltip label="Remove line" align="end">
+          <Tooltip
+            label={p.received > 0 ? 'Stock was received on this line' : 'Remove line'}
+            align="end"
+          >
             <button
               type="button"
               aria-label="Remove line"
+              disabled={p.received > 0}
               onClick={p.onRemove}
-              className="flex h-6 w-6 items-center justify-center rounded-md text-ink-subtle hover:bg-[#fdeceb] hover:text-[#b42318]"
+              className="flex h-6 w-6 items-center justify-center rounded-md text-ink-subtle hover:bg-[#fdeceb] hover:text-[#b42318] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
             >
               <Trash2 className="h-3.25 w-3.25" />
             </button>
@@ -1106,6 +1166,34 @@ function InternalNoteInput({
   )
 }
 
+/** Amend only: how much a line already received (it keeps its item), or a
+ * link to swap an unreceived line to the model that actually arrived. */
+function AmendLineNote({
+  received,
+  onChangeItem,
+}: {
+  received: number
+  onChangeItem?: () => void
+}): React.ReactElement | null {
+  if (received > 0) {
+    return (
+      <span className="text-[11px] text-[#0b6644]">
+        {received.toLocaleString('en-PH')} received · item kept
+      </span>
+    )
+  }
+  if (!onChangeItem) return null
+  return (
+    <button
+      type="button"
+      onClick={onChangeItem}
+      className="self-start text-[11px] font-medium text-[#5b21b6] hover:underline"
+    >
+      Change item
+    </button>
+  )
+}
+
 function FreebieTag(): React.ReactElement {
   return (
     <span
@@ -1120,10 +1208,12 @@ function FreebieBox({
   index,
   control,
   setValue,
+  disabled,
 }: {
   index: number
   control: Control<CreatePoFormValues>
   setValue: UseFormSetValue<CreatePoFormValues>
+  disabled?: boolean
 }): React.ReactElement {
   return (
     <Controller
@@ -1133,6 +1223,7 @@ function FreebieBox({
         <button
           type="button"
           role="checkbox"
+          disabled={disabled}
           aria-checked={!!field.value}
           aria-label="Freebie"
           title="Freebie (supplier-given free unit — no cost)"
@@ -1141,7 +1232,7 @@ function FreebieBox({
             field.onChange(next)
             if (next) setValue(`lines.${index}.unitPrice`, 0)
           }}
-          className={`flex h-[18px] w-[18px] items-center justify-center rounded-[5px] border text-[11px] ${
+          className={`flex h-[18px] w-[18px] items-center justify-center rounded-[5px] border text-[11px] disabled:cursor-not-allowed disabled:opacity-50 ${
             field.value
               ? 'border-[#0f7b52] bg-[#0f7b52] text-white'
               : 'border-[#d3d3db] bg-white text-transparent'
@@ -1343,6 +1434,7 @@ function LineCardNarrow(p: RenderProps): React.ReactElement {
                   {p.isFreebie && <FreebieTag />}
                 </div>
                 <span className={`${MONO} text-[10.5px] text-ink-muted`}>{label?.sku ?? ''}</span>
+                <AmendLineNote received={p.received} onChangeItem={p.onChangeItem} />
                 <InternalNoteInput index={index} control={control} />
               </>
             ) : (
@@ -1361,12 +1453,16 @@ function LineCardNarrow(p: RenderProps): React.ReactElement {
               />
             )}
           </div>
-          <Tooltip label="Remove line" align="end">
+          <Tooltip
+            label={p.received > 0 ? 'Stock was received on this line' : 'Remove line'}
+            align="end"
+          >
             <button
               type="button"
               aria-label="Remove line"
+              disabled={p.received > 0}
               onClick={p.onRemove}
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink-subtle hover:bg-[#fdeceb] hover:text-[#b42318]"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink-subtle hover:bg-[#fdeceb] hover:text-[#b42318] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
             >
               <Trash2 className="h-3.75 w-3.75" />
             </button>
@@ -1465,7 +1561,12 @@ function LineCardNarrow(p: RenderProps): React.ReactElement {
       {open && p.showPrices && <DiscountStack {...p} />}
 
       <div className="flex items-center justify-between gap-2.5 border-t border-[#eeeef1] bg-[#fbfbfc] px-3 py-2.5">
-        <FreebieToggleNarrow index={index} control={control} setValue={p.setValue} />
+        <FreebieToggleNarrow
+          index={index}
+          control={control}
+          setValue={p.setValue}
+          disabled={p.received > 0}
+        />
         {p.showPrices && (
           <div className="flex items-baseline gap-2">
             <span className="text-[11.5px] text-ink-muted">Line total</span>
@@ -1487,10 +1588,12 @@ function FreebieToggleNarrow({
   index,
   control,
   setValue,
+  disabled,
 }: {
   index: number
   control: Control<CreatePoFormValues>
   setValue: UseFormSetValue<CreatePoFormValues>
+  disabled?: boolean
 }): React.ReactElement {
   return (
     <Controller
@@ -1500,6 +1603,7 @@ function FreebieToggleNarrow({
         <button
           type="button"
           role="checkbox"
+          disabled={disabled}
           aria-checked={!!field.value}
           aria-label="Freebie"
           onClick={() => {
@@ -1507,7 +1611,7 @@ function FreebieToggleNarrow({
             field.onChange(next)
             if (next) setValue(`lines.${index}.unitPrice`, 0)
           }}
-          className={`flex min-h-9 items-center gap-1.5 rounded-lg border px-[11px] py-1.5 text-[12px] ${
+          className={`flex min-h-9 items-center gap-1.5 rounded-lg border px-[11px] py-1.5 text-[12px] disabled:cursor-not-allowed disabled:opacity-50 ${
             field.value
               ? 'border-[#b6e0cd] bg-[#e7f5ef] text-[#0b6644]'
               : 'border-[#d3d3db] bg-white text-[#4b4b5a]'
