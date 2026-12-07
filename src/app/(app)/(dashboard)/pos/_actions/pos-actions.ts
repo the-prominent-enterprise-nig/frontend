@@ -310,6 +310,8 @@ export async function getSalesSummary(filters?: {
 export async function getTransactions(filters?: {
   sessionId?: string
   branchId?: string
+  /** Only one caravan's sales — ended and closed caravans included. */
+  caravanId?: string
   transactionType?: string
   /** Ticket #24 follow-up — cash · installment · installment_inhouse ·
    * installment_tpf · charge · mixed (see INVOICE_TYPE_FILTER_OPTIONS). */
@@ -1143,14 +1145,16 @@ export async function listCollectionsCustomers(
 export async function getCustomerInstallmentSchedules(
   customerId: string,
   /** POS Collections only — also returns the customer's loaded (aging-sheet)
-   * accounts, each as a one-due plan, so they can be collected there. */
-  options: { withAgingAccounts?: boolean } = {}
+   * accounts, each as a plan, so they can be collected there. `linkedPlanId`
+   * adds the plan a Record payment link opened, whatever its branch. */
+  options: { withAgingAccounts?: boolean; linkedPlanId?: string } = {}
 ): Promise<ApiResponse<InstallmentSchedule[]>> {
   try {
+    const params = new URLSearchParams()
+    if (options.withAgingAccounts) params.set('withAgingAccounts', 'true')
+    if (options.linkedPlanId) params.set('linkedPlanId', options.linkedPlanId)
     const result = await api.get<InstallmentSchedule[]>(
-      `/pos/customers/${customerId}/installment-schedules${
-        options.withAgingAccounts ? '?withAgingAccounts=true' : ''
-      }`
+      `/pos/customers/${customerId}/installment-schedules${params.size ? `?${params}` : ''}`
     )
     if (!result.success || !result.data) {
       return { success: false, error: result.error || 'Failed to fetch installment schedules' }
@@ -1416,13 +1420,30 @@ export interface Branch {
   hostBranchId?: string | null
   eventName?: string | null
   addressLine1?: string | null
+  /** A caravan's first and last day (YYYY-MM-DD…) and when head office closed it. */
+  startDate?: string | null
+  endDate?: string | null
+  closedAt?: string | null
 }
 
 export async function getBranches(): Promise<ApiResponse<Branch[]>> {
+  return fetchBranches(false)
+}
+
+/**
+ * Every branch, plus caravans whose end date has passed or that head office
+ * has closed — the plain list drops those. For a picker over history: the
+ * Transactions list, where a clerk checks a caravan's late paper invoices.
+ */
+export async function getBranchesIncludingEnded(): Promise<ApiResponse<Branch[]>> {
+  return fetchBranches(true)
+}
+
+async function fetchBranches(includeEnded: boolean): Promise<ApiResponse<Branch[]>> {
   try {
     const result = await api.get<{ data: Branch[] } | Branch[]>(
       '/branches',
-      { limit: '200' },
+      { limit: '200', ...(includeEnded && { includeEnded: 'true' }) },
       {
         tags: ['branches'],
       }

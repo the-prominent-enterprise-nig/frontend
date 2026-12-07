@@ -126,6 +126,17 @@ export interface SessionTenderSummary {
    *  Already in the expected drawer; banked with the session. */
   turnovers?: SessionTurnover[]
   totalTurnoversIn?: number
+  /** Cash New Receipts the cashier recorded while this drawer was open.
+   *  Already in the expected drawer; banked with the session. */
+  newReceipts?: SessionNewReceipt[]
+  totalNewReceiptsCash?: number
+}
+
+export interface SessionNewReceipt {
+  id: string
+  number: string | null
+  payerName: string
+  amount: number
 }
 
 export interface SessionTurnover {
@@ -180,6 +191,10 @@ export interface SessionReconciliation {
   totalCollectionsCash: number
   /** Cash turned over from another branch, acknowledged into this drawer. */
   totalTurnoversIn?: number
+  /** Cash New Receipts recorded into this drawer while it was open. */
+  totalNewReceiptsCash?: number
+  /** Cash already paid on sales still waiting for approval. */
+  totalHeldSalesCash?: number
   /** Every transaction rung up on the shift, voids and refunds included. */
   transactions?: ShiftTransaction[]
 }
@@ -377,6 +392,18 @@ export interface PosExceptionSummary {
   lines: PosExceptionLine[]
 }
 
+/** Docket NIG #121 — the two kinds of tax a customer can withhold at the register. */
+export type SaleWithholdingType = 'income_tax' | 'vat'
+
+/** One tax the customer withheld, as the server kept it. */
+export interface SaleWithholdingEntry {
+  type: SaleWithholdingType
+  /** Percent, e.g. 2 for 2%. */
+  rate: number
+  taxBase: number
+  amount: number
+}
+
 export interface PosTransaction {
   id: string
   transactionNumber: string
@@ -413,6 +440,12 @@ export interface PosTransaction {
    * VAT-OUT-0ZR or VAT-OUT-EXEMPT). Null on a sale from before classification
    * existed: read it as VAT-OUT-12, or VAT-OUT-EXEMPT when isTaxExempt. */
   outputVatCode?: string | null
+  /** Docket NIG #121 — tax the customer withheld from this sale (BIR 2307):
+   * up to two {type, rate, taxBase, amount}. totalAmount stays gross; the
+   * customer pays totalAmount − withholdingTotal. Absent / empty = none. */
+  withholdings?: SaleWithholdingEntry[] | null
+  /** Sum of withholdings. Arrives as a string (Prisma Decimal) — Number() it. */
+  withholdingTotal?: number | string | null
   /** The certificate / reference a zero-rated or exempt sale rests on. */
   taxExemptionRef?: string | null
   /** The manager who approved a zero-rated or exempt sale, and their name. */
@@ -755,6 +788,10 @@ export interface CreateTransactionInput {
    * out, or VAT-OUT-0ZR / VAT-OUT-EXEMPT, which need taxExemptionRef and a
    * manager's approval (managerOverride + managerUserId). */
   outputVatCode?: string
+  /** Docket NIG #121 — tax the customer withholds: up to two entries, one per
+   * type. The server works the amount out; taxBase defaults to the total net
+   * of VAT. Only a plain cash sale to a business customer takes one. */
+  withholdings?: { type: SaleWithholdingType; rate: number; taxBase?: number }[]
   /** Older shorthand for outputVatCode VAT-OUT-EXEMPT. */
   isTaxExempt?: boolean
   taxExemptionRef?: string

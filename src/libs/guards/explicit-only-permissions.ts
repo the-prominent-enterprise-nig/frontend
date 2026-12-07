@@ -38,12 +38,25 @@ export const DEPOSIT_APPLY = 'crm:installment-accounts:apply_deposit'
 /** Approve or reject such a request (Docket #91). */
 export const DEPOSIT_APPROVE = 'crm:installment-accounts:approve_deposit'
 
+/** The Withholding Log (Docket #122): marking a withholding sale's BIR 2307 as
+ * received and asking Head Office to undo it (the Branch cashier). */
+export const WITHHOLDING_LOG_RECEIVE = 'pos:withholding-log:receive'
+
+/** Ticking Verified and writing Remarks on a log line (Head Office AR). */
+export const WITHHOLDING_LOG_VERIFY = 'pos:withholding-log:verify'
+
+/** Deciding a request to take a 2307 back to Pending (Head Office AR). */
+export const WITHHOLDING_LOG_APPROVE = 'pos:withholding-log:approve'
+
 const EXPLICIT_ONLY: ReadonlySet<string> = new Set([
   RECORDED_ENTRIES_EDIT,
   NEW_RECEIPTS_EDIT,
   RECORDED_SALES_EDIT,
   DEPOSIT_APPLY,
   DEPOSIT_APPROVE,
+  WITHHOLDING_LOG_RECEIVE,
+  WITHHOLDING_LOG_VERIFY,
+  WITHHOLDING_LOG_APPROVE,
   ...CRM_OWNER_ONLY_EDITS,
 ])
 

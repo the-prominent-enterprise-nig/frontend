@@ -423,7 +423,7 @@ function LineItemsCard({
   searchRef: React.RefObject<HTMLDivElement | null>
   showPrices: boolean
 }): React.ReactElement {
-  const { fields, append, insert, remove } = useFieldArray({ control, name: 'lines' })
+  const { fields, prepend, insert, remove } = useFieldArray({ control, name: 'lines' })
   // Scenario 71 — the search lists the chosen supplier's approved items.
   const supplierId = useWatch({ control, name: 'supplierId' })
   const supplierItemsQuery = useQuery({
@@ -457,7 +457,11 @@ function LineItemsCard({
   const addFromCatalog = (option: SearchComboboxOption): void => {
     setLabels((s) => ({ ...s, [option.id]: { name: option.primary, sku: option.secondary } }))
     setNonce((n) => n + 1)
-    append({ ...EMPTY_LINE, itemId: option.id })
+    // Rows' open/closed state is keyed by row number: move it down one with them.
+    setOpenLines((s) =>
+      Object.fromEntries(Object.entries(s).map(([row, open]) => [String(Number(row) + 1), open]))
+    )
+    prepend({ ...EMPTY_LINE, itemId: option.id })
   }
 
   return (

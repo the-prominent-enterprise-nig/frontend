@@ -14,6 +14,14 @@ export async function listSuppliers(params?: {
   page?: number
   /** true = service centers only, false = everyone else, omit = all. */
   isServiceCenter?: boolean
+  /** Exactly this code, any case — whether a code is already taken. */
+  code?: string
+  status?: 'active' | 'inactive' | 'blacklisted'
+  tier?: 'MAJOR' | 'MINOR'
+  /** 'name' = A–Z (the directory); omitted = newest first. */
+  sort?: 'name' | 'newest'
+  /** Adds meta.counts for the filter pills. */
+  withCounts?: boolean
 }): Promise<ApiResponse<PaginatedSupplier>> {
   try {
     const result = await api.get<unknown>('/suppliers', { ...params }, { tags: ['suppliers'] })

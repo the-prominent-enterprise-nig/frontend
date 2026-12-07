@@ -1016,6 +1016,13 @@ export interface AcknowledgementReceipt {
    * ledger and in AR Aging. */
   creditsAr?: boolean
   receivedInAccountId?: string | null
+  /** The money landed in a bank itself, so there is no deposit to make. */
+  directToBank?: boolean
+  /** The aging account this receipt pays down, if any. */
+  installmentAccountId?: string | null
+  /** The account it credits now, and the deposit it recorded — get(id) only. */
+  creditAccountId?: string
+  customerDeposit?: { id: string } | null
   account?: { id: string; name: string; number: string | null } | null
   reason: string | null
   amount: number
@@ -1111,6 +1118,11 @@ export interface CreateAcknowledgementReceiptInput {
 export interface UpdateAcknowledgementReceiptInput {
   payerName?: string
   accountId?: string
+  /** Moves it onto one of the customer's aging accounts. Not sent with `accountId`. */
+  installmentAccountId?: string
+  customerId?: string
+  invoiceNo?: string
+  arInvoiceId?: string | null
   reason?: string
   amount?: number
   correctionReason?: string
@@ -1139,6 +1151,8 @@ export interface AgingAccountOption {
   /** What is still owed, with every collection and receipt laid over it. */
   outstanding: number
   nextDueDate: string
+  /** The Chart of Accounts receivable it is carried in. */
+  receivableAccountId: string
 }
 // ============ Customer deposits applied to an aging account (Docket NIG #91) ============
 export type DepositApplicationStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED'
@@ -1223,7 +1237,7 @@ export const CustomerDeposits = {
 
 export const AcknowledgementReceipts = {
   /** A customer's open aging accounts (every branch's), for the Collection
-   * form's Aging account pick when the credit entry is Monthly instalment. */
+   * form's Aging account pick under a receivable credit entry. */
   agingAccounts: (customerId: string) =>
     api.get<AgingAccountOption[]>(
       `/accounting/acknowledgement-receipts/customers/${customerId}/aging-accounts`

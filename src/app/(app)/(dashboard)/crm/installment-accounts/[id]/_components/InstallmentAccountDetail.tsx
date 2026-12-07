@@ -160,7 +160,6 @@ export default function InstallmentAccountDetail({
   canEarlyPayoff,
   canCollectAtPos,
   canRecordReceipt,
-  userBranchId,
   canApproveGraduation,
   canApproveDamEscalation,
   canManageLegalEscalation,
@@ -177,13 +176,9 @@ export default function InstallmentAccountDetail({
   /** Record payment opens POS Collections: a POS-sale plan's own schedule, or
    * an imported account as `aging:<id>`. */
   canCollectAtPos: boolean
-  /** Record payment for an imported/hand-entered account Collections can't take
-   * (Accounting, or another branch's account) — it opens AR New Receipt. */
+  /** Record payment on an imported/hand-entered account for someone who can't
+   * collect in POS (Accounting) — it opens AR New Receipt. */
   canRecordReceipt: boolean
-  /** The viewer's branch; null for Head Office. Collections lists a branch user
-   * their own branch's accounts and the unbranched, so another branch's loaded
-   * account is sent to AR New Receipt instead of an empty list. */
-  userBranchId?: string | null
   canApproveGraduation: boolean
   canApproveDamEscalation: boolean
   canManageLegalEscalation: boolean
@@ -371,19 +366,16 @@ export default function InstallmentAccountDetail({
   // under its schedule's id, an imported/hand-entered account (one AR invoice,
   // no schedule) under `aging:<account id>`. Collections is where the open
   // session is attached to the receipt, so the cash counts in the cashier's
-  // drawer at Close Session — AR New Receipt takes no session.
+  // drawer at Close Session — AR New Receipt takes no session. Another branch's
+  // account opens there too: Collections lists the linked plan whatever its
+  // branch, and the payment stays with the branch that takes it.
   //
-  // An imported account goes to AR New Receipt (its invoice picked) only where
-  // Collections can't take it: someone who can pay an AR invoice but not
-  // collect in POS (Accounting), or a branch-tied user on another branch's
-  // account (Collections lists a branch user's own branch and the unbranched).
-  const listedInCollections =
-    !userBranchId || !account.branchId || account.branchId === userBranchId
+  // An imported account goes to AR New Receipt (its invoice picked) only for
+  // someone who can pay an AR invoice but not collect in POS (Accounting).
   const collectionsScheduleId =
     account.installmentScheduleId ?? (account.arInvoiceId ? `aging:${id}` : null)
   const paymentAtPos =
-    !!collectionsScheduleId &&
-    (!!account.installmentScheduleId || (canCollectAtPos && listedInCollections))
+    !!collectionsScheduleId && (!!account.installmentScheduleId || canCollectAtPos)
   const paymentHref =
     paymentAtPos && collectionsScheduleId
       ? `/pos/collections?${new URLSearchParams({

@@ -41,6 +41,7 @@ import {
   createCashDrawerEvent,
   getSalesSummary,
   getBranches,
+  getBranchesIncludingEnded,
   createLoyaltyAccount,
   getLoyaltyProgram,
   createLoyaltyProgram,
@@ -450,10 +451,13 @@ export function useCreateCashDrawerEvent() {
   })
 }
 
-export function useBranches() {
+/** `includeEnded` adds caravans that have ended or been closed — for history
+ * screens such as the Transactions list; every other picker leaves it off. */
+export function useBranches(opts?: { includeEnded?: boolean }) {
+  const includeEnded = opts?.includeEnded ?? false
   return useQuery({
-    queryKey: ['branches'],
-    queryFn: getBranches,
+    queryKey: includeEnded ? ['branches', 'include-ended'] : ['branches'],
+    queryFn: () => (includeEnded ? getBranchesIncludingEnded() : getBranches()),
     staleTime: 5 * 60 * 1000,
   })
 }
@@ -544,13 +548,13 @@ export function useInstallmentPreview() {
 
 export function useCustomerInstallmentSchedules(
   customerId?: string,
-  options: { withAgingAccounts?: boolean } = {}
+  options: { withAgingAccounts?: boolean; linkedPlanId?: string } = {}
 ) {
   return useQuery({
     queryKey: [
       'pos-customer-installment-schedules',
       customerId,
-      { withAgingAccounts: !!options.withAgingAccounts },
+      { withAgingAccounts: !!options.withAgingAccounts, linkedPlanId: options.linkedPlanId },
     ],
     queryFn: () => getCustomerInstallmentSchedules(customerId as string, options),
     enabled: !!customerId,

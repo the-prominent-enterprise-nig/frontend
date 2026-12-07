@@ -38,6 +38,7 @@ import { deliveryFeeReceiptTenderLabel, qrTenderLabel } from '../checkout/_utils
 import { outputVatLabel } from '@/src/libs/tax/output-vat'
 import { TaxOverrideSummary } from '@/src/components/accounting/TaxOverride'
 import { saleDocNo } from '@/src/libs/format/saleDocNo'
+import { saleBranchLabel } from '@/src/libs/format/locationLabel'
 import { useOwnerEdit } from '@/src/components/accounting/EditReasonSection'
 import { RECORDED_SALES_EDIT } from '@/src/libs/guards/explicit-only-permissions'
 import {
@@ -587,7 +588,10 @@ export function TransactionDetail({
                 )}
                 {/* On the page these three are in the Sale and Agent cards above. */}
                 {!isFull && tx.session?.terminal?.branch?.name && (
-                  <Row label="Branch" value={tx.session.terminal.branch.name} />
+                  <Row
+                    label="Branch"
+                    value={saleBranchLabel(tx.session.terminal) ?? tx.session.terminal.branch.name}
+                  />
                 )}
                 {!isFull && customerName && <Row label="Customer" value={customerName} />}
                 {!isFull && tx.sellingAgent && (
@@ -1350,7 +1354,7 @@ function SaleAccountCards({
           value={saleDocNo(tx)}
         />
         <Field label="Customer" value={customerName ?? '—'} />
-        <Field label="Branch" value={tx.session?.terminal?.branch?.name ?? '—'} />
+        <Field label="Branch" value={saleBranchLabel(tx.session?.terminal) ?? '—'} />
         {edit ? (
           <EditField label="Invoice Date">
             <InvoiceDateInput form={edit} />

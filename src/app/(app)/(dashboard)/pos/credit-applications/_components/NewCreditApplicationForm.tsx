@@ -29,6 +29,7 @@ import {
 } from './CreditApplicationItemFields'
 import { CreditApplicationFinancingFields } from './CreditApplicationFinancingFields'
 import { getApplicantCustomer } from '../_actions/search-applicants'
+import type { Customer } from '@/src/schema/crm/types'
 
 type Props = {
   /** Sent as branchId when set (a branch-locked actor). Left unsent
@@ -48,6 +49,55 @@ type Props = {
 
 const fieldClass =
   'w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm outline-none focus:border-prominent-purple-500 focus:ring-1 focus:ring-prominent-purple-500'
+
+/**
+ * The Customer Profile boxes that mirror one customer column: the column the
+ * change is PATCHed to, the form field, and what that box holds for a given
+ * customer. One list drives both filling the boxes and working out what the
+ * user changed, so the two cannot drift apart. The address is not in it: it
+ * is kept on the application and never written back to the customer.
+ */
+const PROFILE_BOXES = [
+  { key: 'phone', field: 'applicantPhone', read: (c: Customer) => c.phone ?? '' },
+  { key: 'email', field: 'applicantEmail', read: (c: Customer) => c.email ?? '' },
+  { key: 'firstName', field: 'applicantFirstName', read: (c: Customer) => c.firstName ?? '' },
+  { key: 'middleName', field: 'applicantMiddleName', read: (c: Customer) => c.middleName ?? '' },
+  { key: 'lastName', field: 'applicantLastName', read: (c: Customer) => c.lastName ?? '' },
+  { key: 'altPhone', field: 'applicantAltPhone', read: (c: Customer) => c.altPhone ?? '' },
+  {
+    key: 'birthday',
+    field: 'applicantBirthday',
+    read: (c: Customer) => (c.birthday ? c.birthday.slice(0, 10) : ''),
+  },
+  { key: 'civilStatus', field: 'applicantCivilStatus', read: (c: Customer) => c.civilStatus ?? '' },
+  { key: 'gender', field: 'applicantGender', read: (c: Customer) => c.gender ?? '' },
+  {
+    key: 'facebookName',
+    field: 'applicantFacebookName',
+    read: (c: Customer) => c.facebookName ?? '',
+  },
+  { key: 'companyName', field: 'applicantEmployer', read: (c: Customer) => c.companyName ?? '' },
+  {
+    key: 'customerType',
+    field: 'applicantCustomerType',
+    read: (c: Customer) => c.customerType ?? '',
+  },
+] as const
+
+type ProfileField =
+  | (typeof PROFILE_BOXES)[number]['field']
+  | 'applicantAddress'
+  | 'applicantBarangayCode'
+
+/** Everything the Customer Profile block shows for a customer, by form field. */
+function readProfile(c: Customer): Record<ProfileField, string> {
+  const values = {
+    applicantAddress: c.address ?? '',
+    applicantBarangayCode: c.barangayCode ?? '',
+  } as Record<ProfileField, string>
+  for (const box of PROFILE_BOXES) values[box.field] = box.read(c)
+  return values
+}
 
 export default function NewCreditApplicationForm({
   sessionBranchId,
@@ -171,6 +221,18 @@ export default function NewCreditApplicationForm({
     queryKey: ['credit-application-applicant-detail', applicantCustomerId],
     queryFn: () => getApplicantCustomer(applicantCustomerId),
     enabled: !!applicantCustomerId,
+    // Always the customer's record as it is NOW, never a remembered copy. The
+    // app-wide default keeps a query fresh for 1 minute and for 5 minutes
+    // after the page is left, and a customer edited in CRM in between was
+    // filled in from that old copy (the refetch that followed never reached
+    // the boxes). So: no remembered copy once this form closes (gcTime 0),
+    // a read on every open (refetchOnMount), and a read whenever the tab is
+    // returned to (refetchOnWindowFocus) — the usual way a CRM edit happens
+    // while this form sits open in another tab.
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: true,
   })
   const coMakers = applicantQuery.data?.data?.coMakers ?? []
   // Editing a customer's record is the Business Owner's alone
@@ -204,31 +266,46 @@ export default function NewCreditApplicationForm({
     })
   }, [applicantCustomerId, setValue, getValues])
 
+  // What the Customer Profile boxes were last filled with, and for whom. Two
+  // jobs: telling a box the user typed in from one that still holds what we
+  // put there (so newer data can replace the second kind only), and telling
+  // submit which boxes the user actually changed.
+  const seeded = useRef<{ id: string; values: Record<ProfileField, string> } | null>(null)
+
   useEffect(() => {
     if (!applicant) return
-    setValue('applicantPhone', applicant.phone ?? '')
-    setValue('applicantEmail', applicant.email ?? '')
     // Scenario 64 item 27 — "prefill for returning customers, then confirm
     // or edit". These all came back on this same query long before they were
     // rendered; seeding them is what makes the block a confirmation step
     // rather than a second data-entry form.
-    setValue('applicantFirstName', applicant.firstName ?? '')
-    setValue('applicantMiddleName', applicant.middleName ?? '')
-    setValue('applicantLastName', applicant.lastName ?? '')
-    setValue('applicantAltPhone', applicant.altPhone ?? '')
-    setValue('applicantBirthday', applicant.birthday ? applicant.birthday.slice(0, 10) : '')
-    setValue('applicantCivilStatus', applicant.civilStatus ?? '')
-    setValue('applicantGender', applicant.gender ?? '')
-    setValue('applicantFacebookName', applicant.facebookName ?? '')
-    setValue('applicantEmployer', applicant.companyName ?? '')
-    setValue('applicantCustomerType', applicant.customerType ?? '')
-    setValue('applicantAddress', applicant.address ?? '')
-    setValue('applicantBarangayCode', applicant.barangayCode ?? '')
-    // Only re-run when a *different* customer's data resolves — not on
-    // every background refetch of the same customer, which would stomp
-    // whatever the user is currently typing.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [applicant?.id, setValue])
+    const next = readProfile(applicant)
+    const prev = seeded.current
+    const fields = Object.keys(next) as ProfileField[]
+    if (!prev || prev.id !== applicant.id) {
+      // A different customer (or the first load): fill every box.
+      for (const field of fields) setValue(field, next[field])
+    } else {
+      // The same customer, newer data — the record was edited elsewhere (CRM)
+      // while this form was open, or the first copy came from the browser's
+      // memory. Move only what changed on the server, and only boxes the user
+      // has not typed in, so a refetch never stomps what they are entering.
+      for (const field of fields) {
+        if (next[field] === prev.values[field]) continue
+        // The address picker rewrites its own value as it loads (it splits and
+        // recomposes the string), so a box holding it can never be compared
+        // with what we seeded. The address is taken from the record whenever
+        // the record's own address changed.
+        const isAddress = field === 'applicantAddress' || field === 'applicantBarangayCode'
+        if (isAddress || (getValues(field) ?? '') === prev.values[field]) {
+          setValue(field, next[field])
+        }
+      }
+    }
+    seeded.current = { id: applicant.id, values: next }
+    // `applicant` keeps its identity while the data is unchanged, so this
+    // runs on a different customer or on genuinely different data — not on
+    // every background refetch.
+  }, [applicant, setValue, getValues])
 
   // Nov UAT — the Customer Profile is no longer collapsible: it is always
   // shown, since the profile is confirmed with the applicant at the counter.
@@ -295,27 +372,18 @@ export default function NewCreditApplicationForm({
         // an address changed on an application is recorded on the
         // application alone and never reaches the customer's record. It goes
         // up with the application itself (create-application.ts).
-        const profileDiff: [keyof typeof profilePatch, string, string][] = [
-          ['phone', data.applicantPhone || '', applicant.phone ?? ''],
-          ['email', data.applicantEmail || '', applicant.email ?? ''],
-          ['firstName', data.applicantFirstName || '', applicant.firstName ?? ''],
-          ['middleName', data.applicantMiddleName || '', applicant.middleName ?? ''],
-          ['lastName', data.applicantLastName || '', applicant.lastName ?? ''],
-          ['altPhone', data.applicantAltPhone || '', applicant.altPhone ?? ''],
-          [
-            'birthday',
-            data.applicantBirthday || '',
-            applicant.birthday ? applicant.birthday.slice(0, 10) : '',
-          ],
-          ['civilStatus', data.applicantCivilStatus || '', applicant.civilStatus ?? ''],
-          ['gender', data.applicantGender || '', applicant.gender ?? ''],
-          ['facebookName', data.applicantFacebookName || '', applicant.facebookName ?? ''],
-          ['companyName', data.applicantEmployer || '', applicant.companyName ?? ''],
-          ['customerType', data.applicantCustomerType || '', applicant.customerType ?? ''],
-        ]
         const profilePatch: Record<string, unknown> = {}
-        for (const [key, next, current] of profileDiff) {
-          if (next !== current) profilePatch[key] = next || undefined
+        // A box counts as changed only if it differs from the record AND from
+        // what it was filled with: a box still holding an older copy of the
+        // record (the customer was edited elsewhere since) is not something
+        // the user entered, and sending it would put the old value back over
+        // the newer edit.
+        const filledWith = seeded.current?.id === applicant.id ? seeded.current.values : null
+        for (const box of PROFILE_BOXES) {
+          const next = data[box.field] || ''
+          if (next === box.read(applicant)) continue
+          if (filledWith && next === filledWith[box.field]) continue
+          profilePatch[box.key] = next || undefined
         }
 
         if (Object.keys(profilePatch).length > 0) {

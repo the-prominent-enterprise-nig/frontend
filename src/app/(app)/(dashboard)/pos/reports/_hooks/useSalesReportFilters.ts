@@ -4,13 +4,14 @@ import { useCallback, useMemo, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import type { DateRange } from '@/src/components/common/ReportDateRange'
 import type { SalesReportsParams } from '@/src/schema/pos/sales-reports'
+import { SALES_REPORT_INVOICE_TYPE_OPTIONS } from '@/src/libs/pos/invoice-type-options'
 
 /** Scenario 85 — the three Sales Reports tabs. */
 export type SalesReportsTab = 'dashboard' | 'branch' | 'report'
 const TABS: SalesReportsTab[] = ['dashboard', 'branch', 'report']
 
-export type SalesFilterKey = 'region' | 'branch' | 'type' | 'group' | 'brand'
-const FILTER_KEYS: SalesFilterKey[] = ['region', 'branch', 'type', 'group', 'brand']
+export type SalesFilterKey = 'region' | 'branch' | 'type' | 'group' | 'brand' | 'invoiceType'
+const FILTER_KEYS: SalesFilterKey[] = ['region', 'branch', 'type', 'group', 'brand', 'invoiceType']
 
 export interface SalesReportFilters {
   tab: SalesReportsTab
@@ -24,6 +25,8 @@ export interface SalesReportFilters {
   type: string
   group: string
   brand: string
+  /** Docket #106 — Sales Report tab only (see toApiParams). */
+  invoiceType: string
 }
 
 function iso(d: Date): string {
@@ -42,6 +45,13 @@ export function monthToDate(now = new Date()): DateRange {
   return { from: iso(new Date(now.getFullYear(), now.getMonth(), 1)), to: iso(now) }
 }
 
+/** A link's Invoice Type, kept only if it is one of the filter's choices: the
+ * backend refuses any other value, which would leave the report failing to load
+ * under a filter the user cannot see (e.g. "mixed", the Transactions list's). */
+function knownInvoiceType(value: string | null): string {
+  return SALES_REPORT_INVOICE_TYPE_OPTIONS.some((o) => o.value === value) ? (value ?? '') : ''
+}
+
 function readFilters(params: URLSearchParams): SalesReportFilters {
   const tab = params.get('tab') as SalesReportsTab | null
   const fallback = defaultRange()
@@ -58,7 +68,15 @@ function readFilters(params: URLSearchParams): SalesReportFilters {
     type: params.get('type') ?? '',
     group: params.get('group') ?? '',
     brand: params.get('brand') ?? '',
+    invoiceType: knownInvoiceType(params.get('invoiceType')),
   }
+}
+
+/** Docket #106 — the Invoice Type filter is the Sales Report tab's alone: the
+ * Dashboard and Sales per Branch (whose figures are read against quotas) stay
+ * on every sale. Kept while switching tabs, applied only on the report tab. */
+export function appliesInvoiceType(filters: SalesReportFilters): boolean {
+  return filters.tab === 'report'
 }
 
 /** The date range the active tab reads. */
@@ -77,7 +95,13 @@ export function toApiParams(filters: SalesReportFilters): SalesReportsParams {
     itemTypeIds: filters.type || undefined,
     groupIds: filters.group || undefined,
     brandIds: filters.brand || undefined,
+    invoiceType: (appliesInvoiceType(filters) && filters.invoiceType) || undefined,
   }
+}
+
+/** The filters that narrow the active tab — what "Clear filters" is offered for. */
+function activeFilterKeys(filters: SalesReportFilters): SalesFilterKey[] {
+  return appliesInvoiceType(filters) ? FILTER_KEYS : FILTER_KEYS.filter((k) => k !== 'invoiceType')
 }
 
 /**
@@ -108,7 +132,9 @@ export function useSalesReportFilters() {
     /** Changing region clears a branch that isn't in it. */
     setRegion: (region: string, branchStillValid: boolean) =>
       write({ region, ...(branchStillValid ? {} : { branch: '' }) }),
-    clearFilters: () => write(Object.fromEntries(FILTER_KEYS.map((k) => [k, '']))),
-    hasFilters: FILTER_KEYS.some((k) => filters[k]),
+    // Clears what narrows the active tab: a hidden Invoice Type choice is kept
+    // for the Sales Report tab, as it is when switching tabs (Docket #106).
+    clearFilters: () => write(Object.fromEntries(activeFilterKeys(filters).map((k) => [k, '']))),
+    hasFilters: activeFilterKeys(filters).some((k) => filters[k]),
   }
 }

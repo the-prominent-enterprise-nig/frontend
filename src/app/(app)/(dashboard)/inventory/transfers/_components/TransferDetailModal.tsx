@@ -1373,7 +1373,7 @@ export default function TransferDetailModal({
   })
   const {
     fields: extraLineFields,
-    append: appendExtraLine,
+    prepend: prependExtraLine,
     remove: removeExtraLine,
   } = useFieldArray({
     control: receiveForm.control,
@@ -2924,7 +2924,7 @@ export default function TransferDetailModal({
                     <button
                       type="button"
                       onClick={() =>
-                        appendExtraLine({
+                        prependExtraLine({
                           itemId: '',
                           quantity: 1,
                           notes: '',

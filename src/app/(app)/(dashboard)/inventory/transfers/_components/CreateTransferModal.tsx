@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   useForm,
   useWatch,
@@ -483,7 +483,7 @@ export default function CreateTransferModal({
       : undefined
 
   // Remounts the header's "add item" search box after each pick — it never
-  // holds a confirmed value itself (each pick appends a new line instead),
+  // holds a confirmed value itself (each pick adds a new line instead),
   // so its own internal state has to be reset back to blank some other way.
   const [addItemKey, setAddItemKey] = useState(0)
 
@@ -509,7 +509,8 @@ export default function CreateTransferModal({
     },
   })
 
-  const { fields, append, remove } = useFieldArray({ control, name: 'lines' })
+  const { fields, prepend, remove } = useFieldArray({ control, name: 'lines' })
+  const addItemSearchRef = useRef<HTMLDivElement>(null)
   const fromId = watch('fromWarehouseId')
   const transferDate = watch('transferDate')
   const expectedArrival = watch('expectedArrival')
@@ -1180,30 +1181,41 @@ export default function CreateTransferModal({
                 {/* A dispatch carries exactly the units ticked in the
                     stockbook — each line names its serial. */}
                 <div
-                  className={`w-full sm:w-[520px] sm:max-w-[55%] sm:flex-1 ${isDispatchMode ? 'hidden' : ''}`}
+                  className={`flex w-full items-center gap-2 sm:w-[520px] sm:max-w-[55%] sm:flex-1 ${isDispatchMode ? 'hidden' : ''}`}
                 >
-                  <ItemSearchCombobox
-                    key={addItemKey}
-                    value=""
-                    onChange={() => {}}
-                    onSelect={(option) => {
-                      append({
-                        itemId: option.id,
-                        quantity: 1,
-                        itemLabel: option.primary,
-                        itemSku: option.secondary,
-                      })
-                      // The box never holds a confirmed value of its own —
-                      // remount it so it drops straight back to a blank
-                      // "add another" state instead of showing the last pick.
-                      setAddItemKey((k) => k + 1)
-                    }}
-                    placeholder="Add item — search name or SKU…"
-                    stockWarehouseId={fromId || undefined}
-                    stockFromOtherBranch
-                    // A caravan sends only what it holds — no catalog tail.
-                    stockOnly={isCaravanBranch(fromWarehouse?.branch)}
-                  />
+                  <div ref={addItemSearchRef} className="min-w-0 flex-1">
+                    <ItemSearchCombobox
+                      key={addItemKey}
+                      value=""
+                      onChange={() => {}}
+                      onSelect={(option) => {
+                        // New lines go to the top, right under this search.
+                        prepend({
+                          itemId: option.id,
+                          quantity: 1,
+                          itemLabel: option.primary,
+                          itemSku: option.secondary,
+                        })
+                        // The box never holds a confirmed value of its own —
+                        // remount it so it drops straight back to a blank
+                        // "add another" state instead of showing the last pick.
+                        setAddItemKey((k) => k + 1)
+                      }}
+                      placeholder="Add item — search name or SKU…"
+                      stockWarehouseId={fromId || undefined}
+                      stockFromOtherBranch
+                      // A caravan sends only what it holds — no catalog tail.
+                      stockOnly={isCaravanBranch(fromWarehouse?.branch)}
+                    />
+                  </div>
+                  {/* Opens the search beside it, as on the Purchase Order. */}
+                  <button
+                    type="button"
+                    onClick={() => addItemSearchRef.current?.querySelector('button')?.click()}
+                    className="shrink-0 rounded-[7px] border border-[#ddd0f7] bg-[#f1ebfb] px-3 py-1.5 text-[12.5px] font-medium text-[#3f1490] hover:bg-[#e8ddfa]"
+                  >
+                    + Add item
+                  </button>
                 </div>
               </div>
 
