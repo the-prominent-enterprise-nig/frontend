@@ -10,9 +10,10 @@ import { gotoReady, loginAs } from './utils'
 //                        account, in the client's order (Customers kept in POS on purpose)
 //   Pricing & Promotion  Promotions → second row: Promo Codes | Gift Cards | Loyalty
 //   Cash & Receipts      Management → second row: Sessions | Cash Drawer,
-//                        New Receipts | Collected Funds History
+//                        New Receipts | Cash Receipts Journal | Collected Funds History
 //   Approvals & Reviews  Price Override Log | Unit Release Approvals | Refund Approvals |
-//                        Void Requests | Cancellations
+//                        Void Requests | Cancellations | Deposit Applications | 2307 Edit
+//                        Requests (the last two for Head Office AR and the Approver only)
 //   Reports              Daily Collection | Sales Reports | Sales Quotas
 //   Operations & Admin   Service Jobs | POS PIN | Price Lists (Head Office and Business
 //                        Owner only) | Settings
@@ -200,13 +201,18 @@ test.describe('POS sidebar — Business Owner', () => {
     await expect(row(page, 'Credit & Collections')).not.toHaveClass(lit)
   })
 
-  test('Cash & Receipts: Management fronts Sessions and Cash Drawer, with New Receipts and Collected Funds History', async ({
+  test('Cash & Receipts: Management fronts Sessions and Cash Drawer, with New Receipts, the Cash Receipts Journal and Collected Funds History', async ({
     page,
   }) => {
     await gotoReady(page, '/pos/catalog')
     await clickRow(page, 'Cash & Receipts', '/pos/sessions')
 
-    expect(await tabOrder(page)).toEqual(['Management', 'New Receipts', 'Collected Funds History'])
+    expect(await tabOrder(page)).toEqual([
+      'Management',
+      'New Receipts',
+      'Cash Receipts Journal',
+      'Collected Funds History',
+    ])
     await expect(subStrip(page).getByRole('link')).toHaveText(['Sessions', 'Cash Drawer'])
     await expect(page.getByTestId('pos-branch-switcher')).toBeVisible()
 
@@ -308,7 +314,9 @@ test.describe('POS sidebar — Cashier', () => {
     )
   })
 
-  test('has Sales Counter and Product Catalog, and never Sales Reports', async ({ page }) => {
+  test('has Sales Counter and Product Catalog, and Sales Reports for their own branch, but never Sales Quotas', async ({
+    page,
+  }) => {
     await loginAs(page, CASHIER_EMAIL, PASSWORD)
     await gotoReady(page, '/pos/checkout')
     for (const label of [
@@ -320,11 +328,15 @@ test.describe('POS sidebar — Cashier', () => {
       await expect(row(page, label)).toHaveCount(1)
     }
 
-    // Sales Reports is Branch-Manager tier (pos:reports:read). Whatever else the
-    // cashier's Reports group holds (Daily Collection, when the role has it), the
-    // Sales Reports tab is never among it.
+    // Since NIG's UAT of 2026-11-09 ("branch must have access, but unit cost is
+    // hidden in branch POV") branch staff read the Sales Reports (pos:reports:read),
+    // held to their own branch with unit cost dropped by the server. The monthly
+    // Sales Quotas stay the Business Owner's alone.
     await gotoReady(page, '/pos/daily-collection')
-    await expectTabs(page, [], ['Sales Reports'])
+    await expectTabs(page, ['Sales Reports'], ['Sales Quotas'])
+    await gotoReady(page, '/pos/reports')
+    await expect(page).toHaveURL(/\/pos\/reports/, NAVIGATED)
+    await expect(page.getByText('Access Forbidden')).toHaveCount(0)
   })
 
   test('Credit & Collections and Cash & Receipts open without a 403', async ({ page }) => {
