@@ -77,7 +77,7 @@ type Props = {
   onPickInvoice: (key: string, id: string, meta?: InstallmentAccountMeta, label?: string) => void
   /** Repair/return: the sale picked by its Sales Invoice No. */
   onPickSale: (key: string, sale: RepairIntakeSale) => void
-  onPickCustomer: (key: string, id: string, label?: string) => void
+  onPickCustomer: (key: string, id: string, label?: string, code?: string) => void
   onToggleUnit: (key: string, unit: InstallmentAccountUnitItem, checked: boolean) => void
   onFallbackItem: (key: string, option: SearchComboboxOption) => void
   onFallbackSerial: (key: string, id: string, meta?: RepossessedSerialMeta, label?: string) => void
@@ -339,11 +339,8 @@ function Block({
                 </div>
               ) : (
                 <RepossessionCustomerSearchCombobox
-                  value=""
-                  onChange={(id) => onPickCustomer(block.key, id)}
-                  onSelect={(option: SearchComboboxOption) =>
-                    onPickCustomer(block.key, option.id, option.primary)
-                  }
+                  onPick={(c) => onPickCustomer(block.key, c.id, c.name, c.customerCode)}
+                  error={showErrors && block.manualUnit ? 'Pick or type the customer' : undefined}
                 />
               )}
             </div>
@@ -389,13 +386,13 @@ function Block({
         )}
       </div>
 
-      {manualEntry && !hasInvoice && !block.manualUnit && block.customerId && (
+      {manualEntry && !hasInvoice && !block.manualUnit && (
         <button
           type="button"
           onClick={() => manualEntry.start(block.key)}
           className="mt-2.5 text-[11.5px] font-medium text-[#3f1490] hover:underline"
         >
-          Unit not in the system? Enter it manually
+          Not in the system? Enter the customer, invoice # and unit manually
         </button>
       )}
 
