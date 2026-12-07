@@ -489,7 +489,7 @@ export default function ReceiveStockModal({
       key: `manual-model-${index}`,
       kind: 'error',
       lineIndex: index,
-      text: 'Pick the model of the hand-entered unit.',
+      text: 'Pick or type the model of the hand-entered unit.',
     } satisfies Blocker)
   })
   lines.forEach((line, index) => {
@@ -1483,19 +1483,12 @@ export default function ReceiveStockModal({
           (reason === 'repossession' || (reason === 'repair_return' && !scReturn)) && line.manualKey
             ? line.customerId || undefined
             : undefined,
+        // The old receipt's number typed on a hand-entered unit — kept on the
+        // receipt line, printed as the RR's Invoice No.
         legacyInvoiceNumber:
-          reason === 'repair_return' && !scReturn && line.manualKey
+          (reason === 'repossession' || (reason === 'repair_return' && !scReturn)) && line.manualKey
             ? manualInvoiceOf(line.manualKey)
             : undefined,
-        // A repossession has no repair ticket to carry the old receipt's
-        // number, so it rides on the line's notes.
-        ...(reason === 'repossession' && line.manualKey && manualInvoiceOf(line.manualKey)
-          ? {
-              notes: [`Old invoice: ${manualInvoiceOf(line.manualKey)}`, line.notes?.trim()]
-                .filter(Boolean)
-                .join(' — '),
-            }
-          : {}),
         manualBrandId: line.manualKey ? line.manualBrandId : undefined,
         manualModel: line.manualKey ? line.manualModel?.trim() || undefined : undefined,
         manualKey: undefined,
