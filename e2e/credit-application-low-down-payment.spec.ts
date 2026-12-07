@@ -2,7 +2,6 @@ import { test, expect } from '@playwright/test'
 import { fillStable, openCustomSelect } from './utils'
 import {
   addInstallmentLine,
-  addItemToCart,
   approvedApplication,
   gotoBagoCheckout,
   pickCustomer,
@@ -13,9 +12,9 @@ import {
 // worked that way; the credit application now does too, and the till takes the
 // approved figure as approved instead of raising it back to 10%.
 //
-// 2026-10-28: the application is the DEFAULT, not a rule. What the cashier
-// changes at the till (the term or the down payment, higher or lower) is what
-// stands; the application only fills in what has not been touched.
+// Docket NIG #118 turned the 2026-10-28 rule around: an application raised
+// beforehand overrides the till. Its term and down payment replace whatever was
+// there, and cannot be changed on the sale.
 
 test.describe('Credit application — a low down payment', () => {
   test.describe.configure({ timeout: 150_000 })
@@ -70,9 +69,7 @@ test.describe('Credit application — a low down payment', () => {
     await expect(dp).toHaveValue(app.downPayment.toFixed(2), { timeout: 15_000 })
   })
 
-  test('LD-F03: a down payment the cashier typed is still never reduced to the approved figure', async ({
-    page,
-  }) => {
+  test('LD-F03: the approved down payment replaces a bigger one typed before', async ({ page }) => {
     const app = await approvedApplication(page, { percent: 0.02 })
 
     await gotoBagoCheckout(page)
@@ -95,10 +92,11 @@ test.describe('Credit application — a low down payment', () => {
     await expect(
       page.getByRole('combobox', { name: new RegExp(app.applicationNumber) })
     ).toBeVisible({ timeout: 30_000 })
-    await expect(dp).toHaveValue(typedAmount.toFixed(2), { timeout: 15_000 })
+    await expect(dp).toHaveValue(app.downPayment.toFixed(2), { timeout: 15_000 })
+    await expect(dp).not.toBeEditable()
   })
 
-  test('LD-F04: a down payment the cashier typed BELOW the approved figure stands too', async ({
+  test('LD-F04: the approved down payment replaces a smaller one typed before', async ({
     page,
   }) => {
     // A bigger application figure, so there is room to go under it.
@@ -124,16 +122,12 @@ test.describe('Credit application — a low down payment', () => {
     await expect(
       page.getByRole('combobox', { name: new RegExp(app.applicationNumber) })
     ).toBeVisible({ timeout: 30_000 })
-    // Give the application every chance to land, then see what is in the box.
-    await page.waitForTimeout(1500)
-    await expect(dp).toHaveValue(typedAmount.toFixed(2))
+    await expect(dp).toHaveValue(app.downPayment.toFixed(2), { timeout: 15_000 })
+    await expect(dp).not.toBeEditable()
   })
 
-  test('LD-F05: a term the cashier changed after the application filled it in is not put back', async ({
-    page,
-  }) => {
+  test('LD-F05: the approved term cannot be changed at the till', async ({ page }) => {
     const app = await approvedApplication(page, { percent: 0.1 })
-    const otherMonths = app.termMonths === 12 ? 6 : 12
 
     await gotoBagoCheckout(page)
     await addInstallmentLine(page)
@@ -142,23 +136,8 @@ test.describe('Credit application — a low down payment', () => {
       page.getByRole('combobox', { name: new RegExp(app.applicationNumber) })
     ).toBeVisible({ timeout: 30_000 })
 
-    // The application's term is the default…
     const planTerm = page.getByTestId('installment-plan').getByRole('combobox').first()
     await expect(planTerm).toContainText(`${app.termMonths} months`, { timeout: 15_000 })
-
-    // …until the cashier picks another.
-    await openCustomSelect(planTerm)
-    await page
-      .getByRole('option', { name: new RegExp(`^${otherMonths} months`) })
-      .first()
-      .click()
-    await expect(planTerm).toContainText(`${otherMonths} months`)
-
-    // An item added afterwards makes the till look at the application again;
-    // the cashier's term is still the one on the plan.
-    await addItemToCart(page, 'F606HWL', 1)
-    await expect(page.getByTestId('installment-plan')).toHaveCount(1, { timeout: 15_000 })
-    await page.waitForTimeout(2000)
-    await expect(planTerm).toContainText(`${otherMonths} months`)
+    await expect(planTerm).toBeDisabled()
   })
 })

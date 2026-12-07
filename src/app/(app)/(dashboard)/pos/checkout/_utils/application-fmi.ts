@@ -37,8 +37,8 @@ export function fmiDateProblem(value: string | undefined): string | null {
  * they picked. The server decides (CreditApplication → schedule); this only
  * mirrors its rule so the answer is on screen before Confirm:
  *
- * - a date from today up to a year out starts the schedule — and an FMI date
- *   entered on the sale is the way to change it;
+ * - a date from today up to a year out starts the schedule, and cannot be
+ *   changed on the sale (Docket NIG #118);
  * - a date that has passed by sale day (the application is raised days before
  *   the customer collects), or one more than a year out, is not used and the
  *   first installment falls due one month after the sale.
@@ -65,6 +65,6 @@ export function applicationFmiNote(
   }
   return {
     warn: false,
-    text: `First installment due ${label} — the FMI date on this application. To use another date, enter it in the FMI date field.`,
+    text: `First installment due ${label} — the FMI date on this application.`,
   }
 }
