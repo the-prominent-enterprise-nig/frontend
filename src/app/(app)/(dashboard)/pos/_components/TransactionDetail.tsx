@@ -923,6 +923,10 @@ function RefundModal({
   const [reason, setReason] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
+  // Docket NIG #104
+  const paidByDeposit = (transaction.payments ?? [])
+    .filter((p) => p.paymentMethod === 'customer_deposit')
+    .reduce((sum, p) => sum + Number(p.amount), 0)
 
   useEffect(() => {
     if (!sessionId && openSessions.length === 1) setSessionId(openSessions[0].id)
@@ -1030,6 +1034,15 @@ function RefundModal({
               ). Submitting creates a return/refund request — funds are released only after a
               manager approves it.
             </div>
+            {paidByDeposit > 0 && (
+              <p
+                className="rounded-xl border border-green-200 bg-green-50 p-3 text-xs font-medium text-green-800"
+                data-testid="refund-to-deposit-note"
+              >
+                {formatCurrency(paidByDeposit)} was paid from the customer&apos;s deposit and goes
+                back to it. Don&apos;t hand it out in cash.
+              </p>
+            )}
 
             <div>
               <label className="mb-1 block text-xs font-semibold text-gray-600">
