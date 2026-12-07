@@ -40,7 +40,7 @@ async function makeCustomer(
     data: {
       name,
       customerType: type,
-      ...(type === 'business' ? { businessCategory: 'private' } : {}),
+      ...(type === 'business' ? { businessCategory: 'private', taxId: '000-000-000-000' } : {}),
       phone: `0917${Date.now().toString().slice(-7)}`,
     },
   })

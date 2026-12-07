@@ -175,6 +175,7 @@ async function createSale(
           customerType: 'business',
           businessCategory: 'government',
           companyName: `${PREFIX} Gov Office`,
+          taxId: '000-000-000-000',
         })
   const transactionId = await postSale(request, {
     sessionId: base.sessionId,

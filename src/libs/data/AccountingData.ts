@@ -346,6 +346,9 @@ export interface CustomerInput {
   firstName: string
   middleName?: string | null
   lastName: string
+  /** Docket #117 — an institution gives these instead of a person's name. */
+  companyName?: string | null
+  taxId?: string | null
   email?: string | null
   phoneNumber?: string | null
   address?: string | null
