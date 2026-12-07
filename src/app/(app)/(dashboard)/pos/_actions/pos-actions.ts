@@ -2608,7 +2608,7 @@ export interface SerialNumberRecord {
   /** Set when this unit already has an open transfer (requested, awaiting
    * approval, or in transit). The serial stays in_stock until dispatch, so
    * this is the only way the POS picker knows not to offer Request again. */
-  openTransfer?: { transferNumber: string } | null
+  openTransfer?: { transferNumber: string | null } | null
 }
 
 // `forSale` (Scenario 60): only units sellable at this terminal — a caravan's

@@ -454,7 +454,7 @@ export function refineDownPayment(
       path: ['downPayment'],
       message: zeroDownAllowed
         ? 'Down payment cannot be negative'
-        : 'Down payment must be more than 0 — it can only be 0 when an item has a price override, or the applicant is a business customer',
+        : 'Down payment must be more than 0 — it can only be 0 when an item has a price override, or the applicant is an institution',
     })
     return
   }

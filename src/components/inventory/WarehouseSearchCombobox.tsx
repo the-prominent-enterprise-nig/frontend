@@ -7,8 +7,9 @@ import { getWarehouses } from '@/src/app/(app)/(dashboard)/inventory/warehouses/
 // allBranches keeps a branch-scoped requester from being narrowed to their
 // own branch — honored server-side only for callers who can raise a
 // transfer/PR/PO (see warehouses.controller.ts), ignored for everyone else.
-const WAREHOUSE_LOOKUP_KEY = ['inventory-warehouses-lookup', 'all-branches']
-const WAREHOUSE_LOOKUP_PARAMS = { limit: 200, status: 'active', allBranches: true } as const
+// Exported so the PO list's location filter reads the same cached list.
+export const WAREHOUSE_LOOKUP_KEY = ['inventory-warehouses-lookup', 'all-branches']
+export const WAREHOUSE_LOOKUP_PARAMS = { limit: 200, status: 'active', allBranches: true } as const
 
 type Props = {
   value: string

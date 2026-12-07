@@ -41,6 +41,7 @@ import { getSerialNumbers } from '../../serial-numbers/_actions/get-serial-numbe
 import { getCrossBranchStock } from '@/src/app/(app)/(dashboard)/pos/_actions/pos-actions'
 import { PLEX, MONO, CONTROL_CHROME } from '../../purchase-orders/_components/procurementTokens'
 import { manilaToday } from '@/src/libs/format/manila-date'
+import { transferRef } from '@/src/libs/format/transfer-ref'
 
 type Props = {
   isOpen: boolean
@@ -811,11 +812,13 @@ export default function CreateTransferModal({
           <div className="min-w-0">
             <p className={`${MONO} mb-1 text-[10.5px] uppercase tracking-[0.08em] text-ink-subtle`}>
               Inventory &rsaquo; Stock transfers &rsaquo;{' '}
-              {isEditing ? (editing?.transferNumber ?? 'Edit') : 'New'}
+              {isEditing ? (editing ? transferRef(editing) : 'Edit') : 'New'}
             </p>
             <h2 className="text-[19px] font-semibold tracking-[-0.01em] text-[#17171c]">
               {isEditing
-                ? `Edit Request ${editing?.transferNumber ?? ''}`.trim()
+                ? editing?.transferNumber
+                  ? `Edit Request ${editing.transferNumber}`
+                  : `Edit ${editing ? transferRef(editing) : 'Request'}`
                 : isDispatchMode
                   ? 'New Stock Dispatch'
                   : 'New Stock Request'}

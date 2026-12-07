@@ -21,12 +21,12 @@ type CreateStockRequest = {
   branchOptions: BranchLookup[]
   createTransfer: (
     data: CreateTransferFormValues
-  ) => Promise<ApiResponse<{ id: string; transferNumber?: string }>>
+  ) => Promise<ApiResponse<{ id: string; transferNumber?: string | null }>>
   isCreating: boolean
   /** General Stockbook's Stock Transfer — created and dispatched at once. */
   createAndDispatch: (
     data: CreateTransferFormValues
-  ) => Promise<ApiResponse<{ id: string; transferNumber?: string }>>
+  ) => Promise<ApiResponse<{ id: string; transferNumber?: string | null }>>
   isDispatchingNow: boolean
   createCaravan: (data: NewCaravanFormValues) => Promise<ApiResponse<{ warehouseId: string }>>
   isCreatingCaravan: boolean

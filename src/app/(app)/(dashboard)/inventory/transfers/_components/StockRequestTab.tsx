@@ -8,6 +8,7 @@ import type { SessionUser } from '@/src/libs/guards/permission'
 import type { CreateTransferFormValues } from '@/src/schema/inventory/transfers'
 import { useCreateStockRequest } from '../_hooks/useCreateStockRequest'
 import CreateTransferModal from './CreateTransferModal'
+import { transferLinkKey } from '@/src/libs/format/transfer-ref'
 
 const TRANSFERS_TAB = '/inventory/stock-transaction?tab=transfers'
 
@@ -48,9 +49,12 @@ export default function StockRequestTab({ session }: { session: SessionUser }): 
   async function submit(data: CreateTransferFormValues): ReturnType<typeof createTransfer> {
     const result = await createTransfer(data)
     if (result.success) {
-      const number = result.data?.transferNumber
+      // A new request has no ST number yet (drawn at dispatch): link by id.
+      const created = result.data
       router.push(
-        number ? `${TRANSFERS_TAB}&transfer=${encodeURIComponent(number)}` : TRANSFERS_TAB
+        created?.id
+          ? `${TRANSFERS_TAB}&transfer=${encodeURIComponent(transferLinkKey(created))}`
+          : TRANSFERS_TAB
       )
     }
     return result

@@ -28,6 +28,11 @@ export const CreatePoLineSchema = z.object({
   discounts: z.array(LineDiscountSchema).optional(),
   // Scenario 10 Part 8 — a supplier-given free unit; price is forced to 0.
   isFreebie: z.boolean().optional(),
+  // Amend only (a sent PO): the PO line this row updates, so receipts booked
+  // against it stay attached, and what was already received on it (form-only
+  // — locks its item and sets its quantity floor). A create / edit ignores both.
+  id: z.string().optional(),
+  receivedQuantity: z.number().optional(),
 })
 
 /** Location is optional (drop-ship), but a PO can't be sent to the supplier
@@ -50,6 +55,8 @@ export const CreatePoFormSchema = z.object({
   paymentTerms: z.string().max(50).optional(),
   notes: z.string().max(1000).optional(),
   lines: z.array(CreatePoLineSchema).min(1, 'At least one line item is required'),
+  // Amend only — why a sent PO is being changed (kept in the audit log).
+  amendReason: z.string().max(500).optional(),
 })
 
 const CreatePoLineServerSchema = CreatePoLineSchema.extend({
@@ -68,6 +75,39 @@ export const CreatePoServerSchema = CreatePoFormSchema.extend({
 export const UpdatePoFormSchema = CreatePoFormSchema
 
 export const UpdatePoServerSchema = CreatePoServerSchema
+
+// ─── Amend PO (Business Owner — sent / partially received; NIG 2026-12-02) ──
+// Lines change in place on the server, so receipts stay attached: a line with
+// stock received keeps its item and can't go below what was received.
+
+export const AMENDABLE_PO_STATUSES: readonly string[] = ['sent', 'partially_received']
+
+/** Whether the Business Owner may amend a PO in this status. */
+export function isAmendable(status: string): boolean {
+  return AMENDABLE_PO_STATUSES.includes(status)
+}
+
+export const AmendPoFormSchema = CreatePoFormSchema.extend({
+  amendReason: z.string().trim().min(1, 'Say why this purchase order is being amended').max(500),
+}).superRefine((data, ctx) => {
+  data.lines.forEach((line, i) => {
+    const received = line.receivedQuantity ?? 0
+    if (received > 0 && line.quantity < received) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['lines', i, 'quantity'],
+        message: `${received} already received — can't go lower`,
+      })
+    }
+  })
+})
+
+export const AmendPoServerSchema = CreatePoServerSchema.extend({
+  lines: z
+    .array(CreatePoLineServerSchema.extend({ id: z.string().optional() }))
+    .min(1, 'At least one line item is required'),
+  amendReason: z.string().trim().min(1, 'Say why this purchase order is being amended').max(500),
+})
 
 // ─── Cancel PO ────────────────────────────────────────────────────────────────
 

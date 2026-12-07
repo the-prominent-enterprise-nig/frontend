@@ -252,10 +252,12 @@ function CustomerFormDialog({
 }) {
   const [form, setForm] = useState<Partial<CustomerInput>>(defaultFormInput())
   const [saving, setSaving] = useState(false)
-  const [errors, setErrors] = useState<{ email?: string }>({})
+  const [errors, setErrors] = useState<{ email?: string; companyName?: string; taxId?: string }>({})
+  const isInstitution = form.customerType === 'business'
   const set = <K extends keyof CustomerInput>(k: K, v: CustomerInput[K]) => {
     setForm((p) => ({ ...p, [k]: v }))
-    if (k === 'email') setErrors((p) => ({ ...p, email: undefined }))
+    if (k === 'email' || k === 'companyName' || k === 'taxId')
+      setErrors((p) => ({ ...p, [k]: undefined }))
   }
 
   const submit = async (e: React.FormEvent) => {
@@ -265,9 +267,24 @@ function CustomerFormDialog({
       toast.error('Email is required')
       return
     }
+    if (isInstitution) {
+      const errs: typeof errors = {}
+      if (!form.companyName?.trim()) errs.companyName = 'Company name is required'
+      if ((form.taxId ?? '').replace(/D/g, '').length < 9)
+        errs.taxId = form.taxId?.trim() ? 'A TIN has at least 9 digits' : 'TIN is required'
+      if (Object.keys(errs).length > 0) {
+        setErrors(errs)
+        return
+      }
+    }
     setSaving(true)
     try {
-      await onSave(form)
+      // An institution sends its company name and TIN, not a person's name.
+      await onSave(
+        isInstitution
+          ? { ...form, firstName: undefined, middleName: undefined, lastName: undefined }
+          : { ...form, companyName: undefined, taxId: undefined }
+      )
     } finally {
       setSaving(false)
     }
@@ -299,38 +316,67 @@ function CustomerFormDialog({
             </select>
           </Field>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <Field
-              label="First Name *"
-              count={[form.firstName?.length ?? 0, FIELD_LIMITS.firstName]}
-            >
-              <input
-                required
-                maxLength={FIELD_LIMITS.firstName}
-                value={form.firstName ?? ''}
-                onChange={(e) => set('firstName', e.target.value)}
-                className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm"
-              />
-            </Field>
-            <Field label="Last Name *" count={[form.lastName?.length ?? 0, FIELD_LIMITS.lastName]}>
-              <input
-                required
-                maxLength={FIELD_LIMITS.lastName}
-                value={form.lastName ?? ''}
-                onChange={(e) => set('lastName', e.target.value)}
-                className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm"
-              />
-            </Field>
-            <Field
-              label="Middle Name"
-              count={[form.middleName?.length ?? 0, FIELD_LIMITS.middleName]}
-            >
-              <input
-                maxLength={FIELD_LIMITS.middleName}
-                value={form.middleName ?? ''}
-                onChange={(e) => set('middleName', e.target.value)}
-                className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm"
-              />
-            </Field>
+            {isInstitution ? (
+              <>
+                {/* Docket #117 — an institution is its company name and TIN. */}
+                <Field label="Company Name *" error={errors.companyName}>
+                  <input
+                    aria-label="Company Name"
+                    maxLength={255}
+                    value={form.companyName ?? ''}
+                    onChange={(e) => set('companyName', e.target.value)}
+                    className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm"
+                  />
+                </Field>
+                <Field label="TIN (Tax ID) *" error={errors.taxId}>
+                  <input
+                    aria-label="TIN"
+                    maxLength={50}
+                    value={form.taxId ?? ''}
+                    onChange={(e) => set('taxId', e.target.value)}
+                    className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm"
+                  />
+                </Field>
+              </>
+            ) : (
+              <>
+                <Field
+                  label="First Name *"
+                  count={[form.firstName?.length ?? 0, FIELD_LIMITS.firstName]}
+                >
+                  <input
+                    required
+                    maxLength={FIELD_LIMITS.firstName}
+                    value={form.firstName ?? ''}
+                    onChange={(e) => set('firstName', e.target.value)}
+                    className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm"
+                  />
+                </Field>
+                <Field
+                  label="Last Name *"
+                  count={[form.lastName?.length ?? 0, FIELD_LIMITS.lastName]}
+                >
+                  <input
+                    required
+                    maxLength={FIELD_LIMITS.lastName}
+                    value={form.lastName ?? ''}
+                    onChange={(e) => set('lastName', e.target.value)}
+                    className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm"
+                  />
+                </Field>
+                <Field
+                  label="Middle Name"
+                  count={[form.middleName?.length ?? 0, FIELD_LIMITS.middleName]}
+                >
+                  <input
+                    maxLength={FIELD_LIMITS.middleName}
+                    value={form.middleName ?? ''}
+                    onChange={(e) => set('middleName', e.target.value)}
+                    className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm"
+                  />
+                </Field>
+              </>
+            )}
             <Field
               label="Email *"
               count={[form.email?.length ?? 0, FIELD_LIMITS.email]}

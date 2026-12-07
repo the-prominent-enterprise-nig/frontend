@@ -20,6 +20,7 @@ import {
   receivingReportRows,
 } from '@/src/libs/format/receiving-report'
 import { receivingReportDriverHelper } from '@/src/libs/format/receiving-driver-helper'
+import { transferRef } from '@/src/libs/format/transfer-ref'
 
 export interface PrintDocumentEnvelope {
   documentType: string
@@ -617,6 +618,8 @@ export function buildStockTransferHtml(data: unknown): string {
   // prepares the stock, no serials (none are assigned yet), and prepare/check
   // signatures instead of dispatch/receive.
   const sheet = awaitingDispatch ? STOCK_REQUEST_SHEET : STOCK_TRANSFER_SHEET
+  // The ST number is drawn at dispatch; a request prints its short ref.
+  const docNo = doc.documentNumber ?? transferRef({ id: String(transfer.id ?? '') })
   const lines = sheet.picking ? groupLinesByItem(rawLines) : rawLines
   // The transfer sheet shows the serial column for any serial-tracked line
   // (Scenario 71 item 19), not only once a serial is assigned.
@@ -683,7 +686,7 @@ export function buildStockTransferHtml(data: unknown): string {
     { label: 'Carrier', value: transfer.carrierName },
   ].filter((f) => f.value)
 
-  return `<!DOCTYPE html><html><head><title>${esc(doc.documentNumber)}</title><style>
+  return `<!DOCTYPE html><html><head><title>${esc(docNo)}</title><style>
     body { font-family: Arial, sans-serif; padding: 32px; color: #111; font-size: 13px; }
     h1 { font-size: 26px; margin: 0; }
     .top { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 24px; }
@@ -734,7 +737,7 @@ export function buildStockTransferHtml(data: unknown): string {
       </div>
       <div class="meta">
         <p class="meta-label">${sheet.noun} No.</p>
-        <p class="meta-value">${esc(doc.documentNumber)}</p>
+        <p class="meta-value">${esc(docNo)}</p>
         <p class="meta-label">${sheet.noun} Date</p>
         <p class="meta-value">${fmtDate(transfer.transferDate)}</p>
         ${

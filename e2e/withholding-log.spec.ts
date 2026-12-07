@@ -219,6 +219,7 @@ test.describe.serial('Withholding Log (Docket NIG #122)', () => {
             name: CUSTOMER_NAME,
             customerType: 'business',
             businessCategory: 'private',
+            taxId: '000-000-000-000',
             phone: `0917${String(STAMP).slice(-7)}`,
           },
         }),

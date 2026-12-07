@@ -237,7 +237,9 @@ export const SerialNumberSummarySchema = z.object({
   // already claims this unit.
   openTransfer: z
     .object({
-      transferNumber: z.string(),
+      id: z.string().optional(),
+      // Null on a request not yet dispatched (ST # drawn at dispatch).
+      transferNumber: z.string().nullable(),
       status: z.string().optional(),
       date: z.string().nullable().optional(),
       // The branch it is headed to.

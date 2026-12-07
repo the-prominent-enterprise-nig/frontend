@@ -37,6 +37,7 @@ import type {
 } from '@/src/schema/inventory/uds'
 import { STOCK_TABLE_HEAD } from '@/src/libs/design/plex'
 import { formatManilaDate } from '@/src/libs/format/manila-date'
+import { transferHref, transferRef } from '@/src/libs/format/transfer-ref'
 
 // Same control chrome as the Stock Returns filter row, so the two screens'
 // narrowings look and focus alike.
@@ -73,7 +74,7 @@ function buildNextStep(handlers: {
   /** The trip to main goes out on a new stock transfer. */
   sendToMain: (uds: Uds) => void
   /** A hop a stock transfer carries is moved there, not here. */
-  viewTransfer: (transferNumber: string) => void
+  viewTransfer: (transfer: NonNullable<Uds['linkedStockTransfer']>) => void
   /** A leg already on a DR is moved there — no second DR. */
   viewDr: (drId: string) => void
   /** The two DR legs are hidden from anyone who cannot raise a DR. */
@@ -118,9 +119,9 @@ function buildNextStep(handlers: {
   const onTransfer = (transfer: Uds['linkedStockTransfer']): StepAction | null =>
     transfer && transfer.status !== 'cancelled' && transfer.status !== 'rejected'
       ? {
-          label: `Open ${transfer.transferNumber}`,
+          label: `Open ${transferRef(transfer)}`,
           className: 'bg-sky-50 text-sky-700 hover:bg-sky-100',
-          run: () => handlers.viewTransfer(transfer.transferNumber),
+          run: () => handlers.viewTransfer(transfer),
         }
       : null
 
@@ -289,10 +290,7 @@ export default function UdsList({ session }: { session: SessionUser }) {
           )
           router.push('/inventory/stock-transaction?tab=transfers')
         },
-        viewTransfer: (number) =>
-          router.push(
-            `/inventory/stock-transaction?tab=transfers&transfer=${encodeURIComponent(number)}`
-          ),
+        viewTransfer: (transfer) => router.push(transferHref(transfer)),
         viewDr: (id) => router.push(`/inventory/delivery-receipts/${id}`),
         canCreateDr,
       }),
@@ -535,12 +533,12 @@ export default function UdsList({ session }: { session: SessionUser }) {
                           </p>
                           {uds.linkedStockTransfer && (
                             <Link
-                              href={`/inventory/stock-transaction?tab=transfers&transfer=${encodeURIComponent(uds.linkedStockTransfer.transferNumber)}`}
+                              href={transferHref(uds.linkedStockTransfer)}
                               onClick={(e) => e.stopPropagation()}
                               className="mt-0.5 flex items-center gap-1 text-xs text-blue-700 hover:underline"
                             >
                               <ArrowRight className="h-3 w-3 shrink-0" />
-                              {uds.linkedStockTransfer.transferNumber} (
+                              {transferRef(uds.linkedStockTransfer)} (
                               {TRANSFER_STATUS_LABELS[uds.linkedStockTransfer.status] ??
                                 uds.linkedStockTransfer.status}
                               )

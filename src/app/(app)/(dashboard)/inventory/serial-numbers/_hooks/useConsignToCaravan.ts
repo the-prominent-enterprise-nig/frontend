@@ -7,8 +7,13 @@ import type { ApiResponse } from '@/src/libs/api/client'
 import type { CreateTransferFormValues } from '@/src/schema/inventory/transfers'
 import { createCaravan } from '../../transfers/_actions/create-caravan'
 import { createTransfer } from '../../transfers/_actions/create-transfer'
+import { transferHref, transferRef } from '@/src/libs/format/transfer-ref'
 
-type ConsignResult = ApiResponse<{ transferNumber?: string }>
+type ConsignResult = ApiResponse<{
+  id?: string
+  transferNumber?: string | null
+  transferDate?: string | null
+}>
 
 const REFRESHED_QUERIES = [
   'inventory-serial-numbers',
@@ -57,21 +62,16 @@ export function useConsignToCaravan(onDone: () => void): {
         showToast({ title: 'Failed', description: result.message, status: 'error' })
         return
       }
-      const number = result.data?.transferNumber
+      // No ST number yet — it is drawn when the request is dispatched.
+      const created = result.data?.id ? { ...result.data, id: result.data.id } : null
       showToast({
         title: 'Consigned to caravan',
-        description: number
-          ? `${number} raised — track it through approval, dispatch and receiving.`
-          : 'A stock transfer to the new caravan was raised.',
+        description: created
+          ? `${transferRef(created)} raised — it gets its ST number on dispatch.`
+          : 'A stock request to the new caravan was raised.',
         status: 'success',
-        action: number
-          ? {
-              label: 'View transfer',
-              onClick: () =>
-                router.push(
-                  `/inventory/stock-transaction?tab=transfers&transfer=${encodeURIComponent(number)}`
-                ),
-            }
+        action: created
+          ? { label: 'View request', onClick: () => router.push(transferHref(created)) }
           : undefined,
       })
       REFRESHED_QUERIES.forEach((key) => queryClient.invalidateQueries({ queryKey: [key] }))
