@@ -620,6 +620,26 @@ export function TransactionDetail({
                 </div>
               )}
 
+              {/* Docket NIG #123 — part of the total, but not money received. */}
+              {Number(tx.vipCouponAmount ?? 0) > 0 && (
+                <div
+                  className={`flex justify-between gap-2 text-sm ${isFull ? '' : 'mt-3'}`}
+                  data-testid="transaction-vip-coupon"
+                >
+                  <span className="text-gray-900">
+                    VIP Coupon
+                    {tx.vipCouponSerial?.serial && (
+                      <span className="mt-0.5 block font-mono text-xs text-gray-500">
+                        {tx.vipCouponSerial.serial}
+                      </span>
+                    )}
+                  </span>
+                  <span className="shrink-0 font-medium text-green-700">
+                    −{formatCurrency(Number(tx.vipCouponAmount))}
+                  </span>
+                </div>
+              )}
+
               {tx.payments && tx.payments.length > 0 && (
                 <div className={isFull ? '' : 'mt-4'}>
                   <p
@@ -1033,6 +1053,14 @@ function RefundModal({
               )}
               ). Submitting creates a return/refund request — funds are released only after a
               manager approves it.
+              {Number(transaction.vipCouponAmount ?? 0) > 0 && (
+                <p className="mt-1 font-semibold text-amber-700" data-testid="refund-vip-coupon">
+                  {new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' }).format(
+                    Number(transaction.vipCouponAmount)
+                  )}{' '}
+                  of it was a VIP coupon: the coupon goes back to the customer, not cash.
+                </p>
+              )}
             </div>
             {paidByDeposit > 0 && (
               <p

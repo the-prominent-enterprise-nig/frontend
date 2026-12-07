@@ -152,6 +152,7 @@ export interface CollectionReceiptDocument {
     amountReceived: number
     withholdingAmount?: number
     rebateAmount?: number
+    vipCouponAmount?: number
     penaltyAmount?: number
     amountInWords?: string | null
     description?: string | null
@@ -243,6 +244,9 @@ export function CollectionReceiptDocumentSheet({ doc }: { doc: CollectionReceipt
             <Row label="Withholding (2307)" value={money(r.withholdingAmount)} />
           )}
           {!!r.rebateAmount && <Row label="Rebate applied" value={money(r.rebateAmount)} />}
+          {!!r.vipCouponAmount && (
+            <Row label="VIP Coupon applied" value={money(r.vipCouponAmount)} />
+          )}
           {!!r.penaltyAmount && <Row label="Late Payment" value={money(r.penaltyAmount)} />}
         </Section>
 

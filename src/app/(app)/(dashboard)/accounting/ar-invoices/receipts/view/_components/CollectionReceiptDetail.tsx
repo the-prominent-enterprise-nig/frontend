@@ -86,6 +86,7 @@ function CollectionReceiptDetailBody() {
             paymentType: first.paymentType,
             method: first.method,
             amountReceived: docs.reduce((sum, d) => sum + d.document.amountReceived, 0),
+            vipCouponAmount: docs.reduce((sum, d) => sum + (d.document.vipCouponAmount ?? 0), 0),
             description: `Payment across ${docs.length} installment dues`,
             customer: first.customer,
             // Deliberately no previous/remaining balance: this receipt

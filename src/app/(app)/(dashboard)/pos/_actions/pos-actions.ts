@@ -1467,6 +1467,7 @@ export async function cancelParkedSale(id: string): Promise<ApiResponse<ParkedSa
 export interface Branch {
   id: string
   name: string
+  code?: string | null
   isMainBranch?: boolean
   isTemporary?: boolean
   /** Scenario 60 — the branch hosting a caravan; null for an ordinary branch. */

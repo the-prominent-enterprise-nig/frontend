@@ -751,6 +751,9 @@ export interface CustomerLedger {
     totalBilled: number
     totalPaid: number
     totalRebates: number
+    /** Docket NIG #123 — settled by VIP coupons, not paid by the customer.
+     * Optional for a backend without it. */
+    totalVipCoupons?: number
     /** Billed amounts settled by a TPF partner rather than by the customer.
      * Kept out of totalPaid so that stays "money this customer paid", but
      * still deducted from outstanding — the customer owes nothing on a TPF
