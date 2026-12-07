@@ -619,7 +619,12 @@ export function buildStockTransferHtml(data: unknown): string {
   // signatures instead of dispatch/receive.
   const sheet = awaitingDispatch ? STOCK_REQUEST_SHEET : STOCK_TRANSFER_SHEET
   // The ST number is drawn at dispatch; a request prints its short ref.
-  const docNo = doc.documentNumber ?? transferRef({ id: String(transfer.id ?? '') })
+  const docNo =
+    doc.documentNumber ??
+    transferRef({
+      id: String(transfer.id ?? ''),
+      transferDate: transfer.transferDate ? String(transfer.transferDate) : null,
+    })
   const lines = sheet.picking ? groupLinesByItem(rawLines) : rawLines
   // The transfer sheet shows the serial column for any serial-tracked line
   // (Scenario 71 item 19), not only once a serial is assigned.

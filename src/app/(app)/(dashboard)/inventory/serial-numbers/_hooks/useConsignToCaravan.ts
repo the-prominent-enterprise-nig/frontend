@@ -9,7 +9,11 @@ import { createCaravan } from '../../transfers/_actions/create-caravan'
 import { createTransfer } from '../../transfers/_actions/create-transfer'
 import { transferHref, transferRef } from '@/src/libs/format/transfer-ref'
 
-type ConsignResult = ApiResponse<{ id?: string; transferNumber?: string | null }>
+type ConsignResult = ApiResponse<{
+  id?: string
+  transferNumber?: string | null
+  transferDate?: string | null
+}>
 
 const REFRESHED_QUERIES = [
   'inventory-serial-numbers',
@@ -63,7 +67,7 @@ export function useConsignToCaravan(onDone: () => void): {
       showToast({
         title: 'Consigned to caravan',
         description: created
-          ? `Stock request ${transferRef(created)} raised — it gets its ST number on dispatch.`
+          ? `${transferRef(created)} raised — it gets its ST number on dispatch.`
           : 'A stock request to the new caravan was raised.',
         status: 'success',
         action: created

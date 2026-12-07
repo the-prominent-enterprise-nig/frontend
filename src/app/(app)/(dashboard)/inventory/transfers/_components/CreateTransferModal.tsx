@@ -816,7 +816,9 @@ export default function CreateTransferModal({
             </p>
             <h2 className="text-[19px] font-semibold tracking-[-0.01em] text-[#17171c]">
               {isEditing
-                ? `Edit Request ${editing ? transferRef(editing) : ''}`.trim()
+                ? editing?.transferNumber
+                  ? `Edit Request ${editing.transferNumber}`
+                  : `Edit ${editing ? transferRef(editing) : 'Request'}`
                 : isDispatchMode
                   ? 'New Stock Dispatch'
                   : 'New Stock Request'}
