@@ -2805,13 +2805,17 @@ export default function CheckoutPage() {
   const uniqueInhouseRules = inhouseRulesList.filter(
     (r, i) => inhouseRulesList.findIndex((x) => x.name === r.name) === i
   )
+  // "Type the terms yourself" is offered as a way out, except where its buttons
+  // are hidden (an X-Deal or an employee appliance loan).
+  const typedPlanAvailable = !xDealActive && !employeeApplianceLoanActive
   const noTermMessage =
     financingTerms.length > 0 && planTermOptions.length === 0 && uniqueInhouseRules.length > 0
       ? uniqueInhouseRules.length >= 2
         ? noCommonTermMessage(uniqueInhouseRules, activeTermMonths, {
             tpfAvailable: commonPaymentTypes(cartRulesList).includes('tpf'),
+            typedPlanAvailable,
           })
-        : noActiveTermMessage(uniqueInhouseRules[0])
+        : noActiveTermMessage(uniqueInhouseRules[0], { typedPlanAvailable })
       : null
   // A price-use change can leave the cart on something its price use does not
   // allow: the cash / installment mode, the in-house / TPF provider, a term (a

@@ -161,26 +161,58 @@ export function noCommonPaymentTypeMessage(rulesList: PriceUseRules[]): string {
 export function noCommonTermMessage(
   rulesList: PriceUseRules[],
   activeMonths: number[],
-  options: { tpfAvailable: boolean }
+  options: { tpfAvailable: boolean; typedPlanAvailable: boolean }
 ): string {
   const parts = describeUses(rulesList, (r) => {
     const allowed = allowedTermsFor(r, activeMonths)
     return allowed.length > 0 ? formatMonths(allowed) : 'no active term'
   })
+  const ways = [
+    typeTermsOption(rulesList, options.typedPlanAvailable),
+    options.tpfAvailable ? 'sell them on TPF' : null,
+    'ring them as separate sales',
+  ].filter((w): w is string => w != null)
   return (
     `The price uses on this sale have no installment term in common: ${parts}. ` +
-    (options.tpfAvailable
-      ? 'Sell them on TPF, or ring them as separate sales.'
-      : 'Ring them as separate sales.')
+    `${capitalize(joinWithCommaOr(ways))}.`
   )
 }
 
 /** A price use whose allowed months have no active Financing Term. */
-export function noActiveTermMessage(rules: PriceUseRules): string {
+export function noActiveTermMessage(
+  rules: PriceUseRules,
+  options: { typedPlanAvailable: boolean }
+): string {
   const allowed =
     rules.allowedTermMonths.length > 0
       ? `allows ${formatMonths(rules.allowedTermMonths)} only, but no active Financing Term has ` +
         `${rules.allowedTermMonths.length === 1 ? 'that length' : 'one of those lengths'}`
       : `allows terms up to ${rules.maxTermMonths} months, but no active Financing Term is that short`
-  return `${rules.name} ${allowed}. Ask an admin to turn one on in POS Settings → Financing Terms.`
+  const typed = typeTermsOption([rules], options.typedPlanAvailable)
+  const askAdmin = 'ask an admin to turn one on in POS Settings → Financing Terms'
+  return `${rules.name} ${allowed}. ${capitalize(typed ? `${typed}, or ${askAdmin}` : askAdmin)}.`
+}
+
+/**
+ * Docket #92 follow-up — "type the terms yourself" as a way out when a use's own
+ * terms leave nothing to pick: a typed plan is allowed on every price use
+ * (2026-12-07), held to the tightest month cap on the cart. null where typing is
+ * off — an X-Deal or an employee appliance loan. Same wording as the backend.
+ */
+function typeTermsOption(rulesList: PriceUseRules[], typedPlanAvailable: boolean): string | null {
+  if (!typedPlanAvailable) return null
+  const caps = rulesList.map((r) => r.maxTermMonths).filter((m): m is number => m != null)
+  return caps.length > 0
+    ? `type the terms yourself (up to ${Math.min(...caps)} months)`
+    : 'type the terms yourself'
+}
+
+/** "a", "a, or b", "a, b, or c" — the choices a cashier is offered. */
+function joinWithCommaOr(words: string[]): string {
+  if (words.length <= 1) return words.join('')
+  return `${words.slice(0, -1).join(', ')}, or ${words[words.length - 1]}`
+}
+
+function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1)
 }

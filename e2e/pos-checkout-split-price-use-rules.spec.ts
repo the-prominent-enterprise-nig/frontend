@@ -564,10 +564,12 @@ test.describe('POS Checkout — Split price use rules (Docket #92)', () => {
     await pickCartPriceUse(page, fx.use.ZI.name, 1)
     await installmentButton(page).click()
     await expect(page.getByTestId('no-term-note')).toContainText(
-      `The price uses on this sale have no installment term in common: ${fx.use.TERM.name} (6, 9 or 12 months), ${fx.use.ZI.name} (3 months). Sell them on TPF, or ring them as separate sales.`
+      `The price uses on this sale have no installment term in common: ${fx.use.TERM.name} (6, 9 or 12 months), ${fx.use.ZI.name} (3 months). Type the terms yourself, sell them on TPF, or ring them as separate sales.`
     )
     await expect(page.getByTestId('things-left')).toHaveAttribute('title', /financing term/)
-    // The way out the note names works: TPF is common to both.
+    // The ways out the note names are there: typing the terms (any use, 2026-12-07)…
+    await expect(page.getByTestId('type-terms')).toBeVisible()
+    // …and TPF, which is common to both.
     await tpfButton(page).click()
     await expect(page.getByTestId('no-term-note')).toHaveCount(0)
   })
@@ -588,7 +590,7 @@ test.describe('POS Checkout — Split price use rules (Docket #92)', () => {
       await startSale(page, 'ZI')
       await installmentButton(page).click()
       await expect(page.getByTestId('no-term-note')).toContainText(
-        `${fx.use.ZI.name} allows 3 months only, but no active Financing Term has that length. Ask an admin to turn one on in POS Settings → Financing Terms.`
+        `${fx.use.ZI.name} allows 3 months only, but no active Financing Term has that length. Type the terms yourself, or ask an admin to turn one on in POS Settings → Financing Terms.`
       )
     } finally {
       for (const t of three)
