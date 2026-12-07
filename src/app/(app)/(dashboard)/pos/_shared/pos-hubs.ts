@@ -481,8 +481,9 @@ export const REPORTS_HUB: PosHub = {
     },
     {
       // Scenario 47 — gated like the page (pos:reports:read), deliberately not
-      // pos:transactions:read: these reports expose unit cost and margin, so a
-      // Cashier must not even see the tab.
+      // pos:transactions:read, so the tab follows the role's own reports access.
+      // Since NIG's UAT of 2026-11-09 branch staff hold it too: they read their
+      // own branch's figures with unit cost and margin dropped by the server.
       id: 'sales-reports',
       label: 'Sales Reports',
       href: '/pos/reports',

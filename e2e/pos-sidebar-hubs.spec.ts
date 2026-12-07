@@ -308,7 +308,9 @@ test.describe('POS sidebar — Cashier', () => {
     )
   })
 
-  test('has Sales Counter and Product Catalog, and never Sales Reports', async ({ page }) => {
+  test('has Sales Counter and Product Catalog, and Sales Reports for their own branch, but never Sales Quotas', async ({
+    page,
+  }) => {
     await loginAs(page, CASHIER_EMAIL, PASSWORD)
     await gotoReady(page, '/pos/checkout')
     for (const label of [
@@ -320,11 +322,15 @@ test.describe('POS sidebar — Cashier', () => {
       await expect(row(page, label)).toHaveCount(1)
     }
 
-    // Sales Reports is Branch-Manager tier (pos:reports:read). Whatever else the
-    // cashier's Reports group holds (Daily Collection, when the role has it), the
-    // Sales Reports tab is never among it.
+    // Since NIG's UAT of 2026-11-09 ("branch must have access, but unit cost is
+    // hidden in branch POV") branch staff read the Sales Reports (pos:reports:read),
+    // held to their own branch with unit cost dropped by the server. The monthly
+    // Sales Quotas stay the Business Owner's alone.
     await gotoReady(page, '/pos/daily-collection')
-    await expectTabs(page, [], ['Sales Reports'])
+    await expectTabs(page, ['Sales Reports'], ['Sales Quotas'])
+    await gotoReady(page, '/pos/reports')
+    await expect(page).toHaveURL(/\/pos\/reports/, NAVIGATED)
+    await expect(page.getByText('Access Forbidden')).toHaveCount(0)
   })
 
   test('Credit & Collections and Cash & Receipts open without a 403', async ({ page }) => {
