@@ -45,24 +45,20 @@ const RULES: Record<UseKey, Record<string, unknown>> = {
   ZI: {
     allowedPaymentTypes: ['inhouse', 'tpf'],
     allowedTermMonths: [3],
-    allowTypedPlan: false,
   },
   TERM: {
     allowedPaymentTypes: ['inhouse', 'tpf'],
     allowedTermMonths: [6, 9, 12],
-    allowTypedPlan: false,
   },
-  CASH: { allowedPaymentTypes: ['cash', 'tpf'], allowTypedPlan: false },
+  CASH: { allowedPaymentTypes: ['cash', 'tpf'] },
   REGULAR: {
     allowedPaymentTypes: ['cash', 'inhouse', 'tpf'],
     maxTermMonths: 12,
-    allowTypedPlan: true,
     zeroPercentNeedsReason: true,
   },
   OUT_OF_TOWN: {
     allowedPaymentTypes: ['cash', 'inhouse', 'tpf'],
     maxTermMonths: 12,
-    allowTypedPlan: true,
     zeroPercentNeedsReason: true,
   },
   // A use that asks a 0% reason, for SP-F13's price row with monthlies only.
@@ -492,28 +488,34 @@ test.describe('POS Checkout — Split price use rules (Docket #92)', () => {
     }
   })
 
-  test('SP-F03: typed-plan buttons are hidden with a note where the use does not allow them, and shown where it does', async ({
+  test('SP-F03: the typed-plan buttons show on every use sold in-house, with no note (never removed, 2026-12-07)', async ({
     page,
   }) => {
     await startSale(page, 'ZI')
     await installmentButton(page).click()
     await expect(page.getByTestId('installment-plan')).toBeVisible({ timeout: 10_000 })
-    for (const key of ['ZI', 'TERM'] as const) {
-      await pickCartPriceUse(page, fx.use[key].name)
-      await expect(page.getByTestId('type-terms')).toHaveCount(0)
-      await expect(page.getByTestId('sixty-day-plan')).toHaveCount(0)
-      await expect(page.getByTestId('typed-plan-note')).toContainText(
-        `Typed terms are not available on ${fx.use[key].name}.`
-      )
-    }
-    for (const key of ['REGULAR', 'OUT_OF_TOWN'] as const) {
+    for (const key of ['ZI', 'TERM', 'REGULAR', 'OUT_OF_TOWN'] as const) {
       await pickCartPriceUse(page, fx.use[key].name)
       await expect(page.getByTestId('type-terms')).toBeVisible()
       await expect(page.getByTestId('sixty-day-plan')).toBeVisible()
+      await expect(page.getByTestId('typed-plan-note')).toHaveCount(0)
     }
   })
 
-  test('SP-F04: changing the price use switches the mode or clears the term, and says why', async ({
+  test('SP-F03b: an X-Deal still hides the typed-plan buttons, as it did before #92', async ({
+    page,
+  }) => {
+    const customer = await createCustomer(page.request, 'F03B')
+    await startSale(page, 'REGULAR')
+    await selectCustomer(page, customer.name)
+    await installmentButton(page).click()
+    await expect(page.getByTestId('type-terms')).toBeVisible({ timeout: 10_000 })
+    await page.getByTestId('x-deal-checkbox').check()
+    await expect(page.getByTestId('type-terms')).toHaveCount(0)
+    await expect(page.getByTestId('sixty-day-plan')).toHaveCount(0)
+  })
+
+  test('SP-F04: changing the price use switches the mode or clears the term, and says why; a typed plan stays', async ({
     page,
   }) => {
     await startSale(page, 'REGULAR')
@@ -545,15 +547,13 @@ test.describe('POS Checkout — Split price use rules (Docket #92)', () => {
     )
     await expect(combo).toHaveAttribute('aria-label', 'Select a term…')
 
-    // a typed plan is removed where the use does not allow one
+    // a typed plan stays whatever the use (2026-12-07): nothing is removed
     await pickCartPriceUse(page, fx.use.REGULAR.name)
     await page.getByTestId('type-terms').click()
     await expect(page.getByText('Use rate card values')).toBeVisible({ timeout: 10_000 })
     await pickCartPriceUse(page, fx.use.TERM.name)
-    await expect(notice(page)).toContainText(
-      `Typed terms were removed: ${fx.use.TERM.name} does not allow typed terms.`
-    )
-    await expect(page.getByText('Use rate card values')).toHaveCount(0)
+    await expect(page.getByText('Use rate card values')).toBeVisible()
+    await expect(page.getByText(/Typed terms were removed/)).toHaveCount(0)
   })
 
   test('SP-F05: two uses with no term in common show the note, offer TPF, and keep Pay disabled', async ({
@@ -817,7 +817,7 @@ test.describe('POS Checkout — Split price use rules (Docket #92)', () => {
     await expect(notice(page)).toHaveCount(0)
   })
 
-  test('SP-F17: the "typed terms were removed" notice stays even when the earlier term comes back', async ({
+  test('SP-F17: a typed plan stays when the price use changes, with no notice (never removed, 2026-12-07)', async ({
     page,
   }) => {
     await startSale(page, 'REGULAR')
@@ -827,15 +827,13 @@ test.describe('POS Checkout — Split price use rules (Docket #92)', () => {
     await page.getByTestId('type-terms').click()
     await expect(page.getByTestId('typed-plan')).toBeVisible()
 
-    // TERM allows no typed plan, and does allow the 6 months that comes back.
-    await pickCartPriceUse(page, fx.use.TERM.name)
-    await expect(page.getByTestId('typed-plan')).toHaveCount(0)
-    const combo = page.getByTestId('installment-plan').getByRole('combobox').first()
-    await expect(combo).toHaveAttribute('aria-label', '6 months')
-    await page.waitForTimeout(1_000) // give a wrongly timed clear the chance to run
-    await expect(notice(page)).toContainText(
-      `Typed terms were removed: ${fx.use.TERM.name} does not allow typed terms.`
-    )
+    // TERM limits its rate-card terms, not a typed plan: the plan stays as typed.
+    for (const key of ['TERM', 'ZI'] as const) {
+      await pickCartPriceUse(page, fx.use[key].name)
+      await page.waitForTimeout(1_000) // give a wrongly timed clear the chance to run
+      await expect(page.getByTestId('typed-plan')).toBeVisible()
+      await expect(page.getByText(/Typed terms were removed/)).toHaveCount(0)
+    }
   })
 
   test('SP-F18: offline, the refusal names the 0% installment that needs a reason', async ({

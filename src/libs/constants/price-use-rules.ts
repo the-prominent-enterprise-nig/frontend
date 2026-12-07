@@ -1,8 +1,11 @@
 /**
  * Docket #92 — what a price use limits, as the checkout reads it: the payment
- * types, the terms and the typed plan a price use allows (the five SPLIT uses
- * allow only their own). The pure half, so the till offers only what the
- * server will accept.
+ * types and the terms a price use allows (the five SPLIT uses allow only their
+ * own). The pure half, so the till offers only what the server will accept.
+ *
+ * A typed plan ("Type the terms yourself", "50% down · balance in 60 days") is
+ * allowed on every price use — the client, 2026-12-07: never removed, whatever
+ * the type. It is held to a use's month cap only (typedPlanCapMessage).
  *
  * **Must stay in step with the backend**, whose `src/pos/price-use-rules.util.ts`
  * holds the same checks and is the one that counts. This copy exists to keep the
@@ -23,9 +26,8 @@ export interface PriceUseRules {
   allowedPaymentTypes: string[]
   /** Months an in-house installment may take. Empty = any active term. */
   allowedTermMonths: number[]
-  /** Cap on the term in months; null = no cap. */
+  /** Cap on the term in months (a typed plan's too); null = no cap. */
   maxTermMonths: number | null
-  allowTypedPlan: boolean
   zeroPercentNeedsReason: boolean
 }
 
@@ -34,7 +36,6 @@ export function hasRules(rules: PriceUseRules): boolean {
     rules.allowedPaymentTypes.length > 0 ||
     rules.allowedTermMonths.length > 0 ||
     rules.maxTermMonths != null ||
-    !rules.allowTypedPlan ||
     rules.zeroPercentNeedsReason
   )
 }
