@@ -33,6 +33,7 @@ import {
   type AccessFeature,
   type AccessMap,
 } from './module-map'
+import { searchPermissions } from './permission-search'
 
 type ModuleAccessListProps = {
   availablePermissions: Permission[]
@@ -241,13 +242,9 @@ export default function ModuleAccessList({
           )
           const isExpanded = expandedModule === moduleConfig.key
           const allResourceRows = isExpanded ? getResourceRows(modulePermissions, selected) : []
-          const query = resourceQuery.trim().toLowerCase()
+          const query = resourceQuery.trim()
           const resourceRows = query
-            ? allResourceRows.filter(
-                (row) =>
-                  row.resource.toLowerCase().includes(query) ||
-                  formatResourceLabel(row.resource).toLowerCase().includes(query)
-              )
+            ? allResourceRows.filter((row) => searchPermissions(row.permissions, query).length > 0)
             : allResourceRows
           const percentEnabled = permissionCount > 0 ? (selectedCount / permissionCount) * 100 : 0
 
