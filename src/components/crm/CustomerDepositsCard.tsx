@@ -406,7 +406,10 @@ export default function CustomerDepositsCard({
                         `amount` but this stays. */}
                     <span className="font-semibold">{fmtMoney(d.appliedAmount ?? d.amount)}</span>{' '}
                     {d.downPayment ? 'down payment on' : 'paid'}{' '}
-                    <span className="font-mono text-[12px] font-medium">{d.invoiceNumber}</span>
+                    <span data-testid="deposit-pos-draw-invoice">
+                      {d.invoiceLabel ?? 'Sales Invoice No.'}{' '}
+                      <span className="font-mono text-[12px] font-medium">{d.invoiceNumber}</span>
+                    </span>
                     {d.branchName && <span className="ml-2 text-gray-500">{d.branchName}</span>}
                   </p>
                   <p className="mt-0.5 text-[12px] text-gray-500">

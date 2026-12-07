@@ -1227,7 +1227,11 @@ export interface CustomerDepositPosDrawRow {
   givenBack?: { id: string; amount: number; date: string; reason: string | null }[]
   date: string
   posTransactionId: string
+  /** The sale's Sales Invoice No. (or Delivery Receipt No.; the POS number
+   * only when neither was typed). */
   invoiceNumber: string
+  /** Which number invoiceNumber is. */
+  invoiceLabel?: 'Sales Invoice No.' | 'Delivery Receipt No.' | 'POS No.'
   branchName: string | null
   /** Paid an in-house plan's down payment rather than a cash sale. */
   downPayment: boolean
