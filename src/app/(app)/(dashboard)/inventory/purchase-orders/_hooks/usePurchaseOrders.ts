@@ -51,11 +51,11 @@ export function usePurchaseOrders({ onConverted }: { onConverted?: () => void } 
   const [page, setPage] = useState(1)
   const [limit, setLimitState] = useState(25)
   const [search, setSearch] = useState('')
-  // Both are server-side filters (PoFilterDto: supplierId, branchId) — they
+  // Both are server-side filters (PoFilterDto: supplierId, warehouseId) — they
   // narrow the whole result set, not just the page on screen, so the
   // pagination footer's totals stay truthful.
   const [supplierId, setSupplierIdState] = useState<string | undefined>(undefined)
-  const [branchId, setBranchIdState] = useState<string | undefined>(undefined)
+  const [warehouseId, setWarehouseIdState] = useState<string | undefined>(undefined)
   // Newest first — the order this list has always used; the control just
   // makes the other direction reachable.
   const [sortDir, setSortDirState] = useState<'asc' | 'desc'>('desc')
@@ -67,10 +67,10 @@ export function usePurchaseOrders({ onConverted }: { onConverted?: () => void } 
       status: statusFilter,
       search: search || undefined,
       supplierId,
-      branchId,
+      warehouseId,
       sortDir,
     }),
-    [page, limit, statusFilter, search, supplierId, branchId, sortDir]
+    [page, limit, statusFilter, search, supplierId, warehouseId, sortDir]
   )
 
   const listQuery = useQuery({
@@ -286,16 +286,16 @@ export function usePurchaseOrders({ onConverted }: { onConverted?: () => void } 
       setSupplierIdState(v)
       setPage(1)
     },
-    branchId,
-    setBranchId: (v: string | undefined) => {
-      setBranchIdState(v)
+    warehouseId,
+    setWarehouseId: (v: string | undefined) => {
+      setWarehouseIdState(v)
       setPage(1)
     },
     resetFilters: () => {
       setSearch('')
       setStatusFilter(undefined)
       setSupplierIdState(undefined)
-      setBranchIdState(undefined)
+      setWarehouseIdState(undefined)
       setPage(1)
     },
 
