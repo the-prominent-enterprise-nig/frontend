@@ -784,6 +784,8 @@ const DR_SALE_ERRORS: Record<string, string> = {
 }
 
 const NO_CUSTOMER_DEPOSIT: CustomerDepositBalance = { canChooseBranch: false, branches: [] }
+/** The Head Office branch picker's "All branches" option. */
+const ALL_DEPOSIT_BRANCHES = 'all'
 
 export default function CheckoutPage() {
   const router = useRouter()
@@ -7496,26 +7498,37 @@ export default function CheckoutPage() {
                               : 'Unapplied'}
                           </p>
                           {customerDeposit.canChooseBranch && (
-                            <select
-                              aria-label="Use the deposit received at"
-                              data-testid="customer-deposit-branch"
-                              value={depositBranchId}
-                              onChange={(e) => {
-                                setDepositBranchId(e.target.value)
-                                setDepositOn(false)
-                              }}
-                              className="my-1 w-full rounded-md border border-green-300 bg-white px-2 py-1 text-[12px] text-gray-800"
-                            >
-                              <option value="">All branches</option>
-                              {depositBranches.map(
-                                (b) =>
-                                  b.branchId && (
-                                    <option key={b.branchId} value={b.branchId}>
-                                      {b.branchName ?? 'Unnamed branch'} · {fmt(b.available)}
-                                    </option>
-                                  )
-                              )}
-                            </select>
+                            <div data-testid="customer-deposit-branch" className="my-1">
+                              <SearchableSelect
+                                ariaLabel="Use the deposit received at"
+                                portal
+                                // '' (All branches) is a real choice here, so it
+                                // gets its own option instead of the placeholder.
+                                value={depositBranchId || ALL_DEPOSIT_BRANCHES}
+                                onChange={(v) => {
+                                  setDepositBranchId(v === ALL_DEPOSIT_BRANCHES ? '' : v)
+                                  setDepositOn(false)
+                                }}
+                                options={[
+                                  { value: ALL_DEPOSIT_BRANCHES, label: 'All branches' },
+                                  ...depositBranches.flatMap((b) =>
+                                    b.branchId
+                                      ? [
+                                          {
+                                            value: b.branchId,
+                                            label: b.branchName ?? 'Unnamed branch',
+                                            description: fmt(b.available),
+                                          },
+                                        ]
+                                      : []
+                                  ),
+                                ]}
+                                chrome={{
+                                  idle: 'border-green-300',
+                                  focused: 'border-green-500 ring-1 ring-green-500',
+                                }}
+                              />
+                            </div>
                           )}
                           {depositBlockedReason ? (
                             <p

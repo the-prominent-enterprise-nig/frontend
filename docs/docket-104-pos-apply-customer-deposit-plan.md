@@ -207,6 +207,8 @@ GL:
   same-day void request path is where an installment sale is actually voided, so it restores there and
   also cancels the DP `CollectionReceipt`/`ARPayment` with `method = DEPOSIT`.
 - Partial refund: back to the deposit first (D8). API only: the Refund button refunds whole sales.
+  Each part given back is a `customer_deposit_pos_give_backs` row, so the CRM Deposits card shows what
+  was first applied, each "Given back" line and what is still used.
 
 ### Checkout (FE)
 
@@ -393,6 +395,10 @@ FE has no unit test runner; `pnpm type-check`, `pnpm lint`, `pnpm format:check` 
   `GET /pos/customers/:id/deposit-balance` (`pos:customers:read`, no CRM permission needed); a void
   or full refund and the deposit coming back are one write, so it fails whole instead of logging;
   Close Session shows "Paid from customer deposits". A partial refund goes back to the deposit first.
+- 2026-12-07 — Chloe's follow-ups after approval: the Head Office branch picker is a
+  `SearchableSelect`; a partial refund logs a give-back row (new table
+  `customer_deposit_pos_give_backs`) so the Deposits card keeps the amount first applied and lists
+  each "Given back" line instead of only showing the lowered amount.
 - Tests (each run alone): BE unit `transactions.service.spec` 226/226, `pos-posting.service.spec`
   72/72, `sessions.service.spec` 47/47, `return-refund-requests.service.spec` 50/50; BE e2e
   `docket-104-pos-customer-deposit` 10/10, `docket-104-customer-deposit-pos-draws` 5/5,

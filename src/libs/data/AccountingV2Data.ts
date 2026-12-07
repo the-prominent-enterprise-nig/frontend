@@ -1218,7 +1218,13 @@ export interface CustomerDepositSummary {
 export interface CustomerDepositPosDrawRow {
   id: string
   status: 'APPLIED' | 'REVERSED'
+  /** What is still used (APPLIED), or what the void / last refund gave back
+   * (REVERSED). */
   amount: number
+  /** What the sale first took from the deposit: amount + every give-back. */
+  appliedAmount?: number
+  /** Partial refunds that gave part of it back, oldest first. */
+  givenBack?: { id: string; amount: number; date: string; reason: string | null }[]
   date: string
   posTransactionId: string
   invoiceNumber: string
