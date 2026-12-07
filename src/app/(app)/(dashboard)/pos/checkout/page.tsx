@@ -140,7 +140,13 @@ import {
 import UnitDetails, { type OverrideUnit } from './_components/OverrideUnitDetails'
 import CheckoutCard, { CheckoutSteps, type CheckoutStep } from './_components/CheckoutCard'
 import TypedPlanPanel from './_components/TypedPlanPanel'
-import { toCents, dateInputFromToday, coveringMonthly, typedPlanProblem } from './_utils/typed-plan'
+import {
+  automaticRebate,
+  toCents,
+  dateInputFromToday,
+  coveringMonthly,
+  typedPlanProblem,
+} from './_utils/typed-plan'
 import { applicationFmiNote, fmiDateProblem, longDate } from './_utils/application-fmi'
 import { shareByAmount, splitDownPayment, type DpRow } from './_utils/down-payment-groups'
 import CopyAmountButton from './_components/CopyAmountButton'
@@ -357,6 +363,9 @@ interface CartLine {
   manualPlan?: boolean
   manualTermInput?: string
   manualMonthlyInput?: string
+  /** The typed plan's rebate per month (Docket NIG #118), the same on every
+   * line of the plan. Undefined = the automatic one. */
+  manualRebateInput?: string
   /** yyyy-mm-dd — the first installment's due date (FMI). */
   firstDueDateInput?: string
 }
@@ -370,6 +379,7 @@ function withoutTypedPlan(l: CartLine): CartLine {
     manualPlan: false,
     manualTermInput: undefined,
     manualMonthlyInput: undefined,
+    manualRebateInput: undefined,
     firstDueDateInput: undefined,
   }
 }
@@ -2820,6 +2830,10 @@ export default function CheckoutPage() {
           })
         : noActiveTermMessage(uniqueInhouseRules[0])
       : null
+  const typedRebateShares = (() => {
+    const typed = planTyped ? inhouseInstallmentCartLines[0]?.manualRebateInput : undefined
+    return typed ? shareByAmount(planRows, Number(typed)) : null
+  })()
   const typedPlanBlockedNames = [
     ...new Set(inhouseRulesList.filter((r) => !r.allowTypedPlan).map((r) => r.name)),
   ]
@@ -4614,6 +4628,7 @@ export default function CheckoutPage() {
           manualPlan: true,
           manualTermInput: String(months),
           manualMonthlyInput: monthly.toFixed(2),
+          manualRebateInput: undefined,
           firstDueDateInput: dateInputFromToday({ months: 1 }),
           downPaymentInput: downPayment.toFixed(2),
           downPaymentAutoForPriceListItemId: undefined,
@@ -4627,7 +4642,11 @@ export default function CheckoutPage() {
     patch: Partial<
       Pick<
         CartLine,
-        'manualTermInput' | 'manualMonthlyInput' | 'firstDueDateInput' | 'downPaymentInput'
+        | 'manualTermInput'
+        | 'manualMonthlyInput'
+        | 'manualRebateInput'
+        | 'firstDueDateInput'
+        | 'downPaymentInput'
       >
     >
   ) {
@@ -4680,7 +4699,11 @@ export default function CheckoutPage() {
     patch: Partial<
       Pick<
         CartLine,
-        'manualTermInput' | 'manualMonthlyInput' | 'firstDueDateInput' | 'downPaymentInput'
+        | 'manualTermInput'
+        | 'manualMonthlyInput'
+        | 'manualRebateInput'
+        | 'firstDueDateInput'
+        | 'downPaymentInput'
       >
     >
   ) {
@@ -4727,6 +4750,7 @@ export default function CheckoutPage() {
             (!!l.manualPlan !== !!holder.manualPlan ||
               (holder.manualPlan
                 ? l.manualTermInput !== holder.manualTermInput ||
+                  l.manualRebateInput !== holder.manualRebateInput ||
                   l.firstDueDateInput !== holder.firstDueDateInput
                 : (l.financingTermId ?? '') !== (holder.financingTermId ?? ''))))
       )
@@ -4754,6 +4778,7 @@ export default function CheckoutPage() {
               financingTermId: undefined,
               manualPlan: true,
               manualTermInput: holder.manualTermInput,
+              manualRebateInput: holder.manualRebateInput,
               firstDueDateInput: holder.firstDueDateInput,
               manualMonthlyInput: coveringMonthly(sale, dp, months).toFixed(2),
             }
@@ -4866,6 +4891,7 @@ export default function CheckoutPage() {
           manualPlan: true,
           manualTermInput: '1',
           manualMonthlyInput: coveringMonthly(sale, downPayment, 1).toFixed(2),
+          manualRebateInput: undefined,
           firstDueDateInput: dateInputFromToday({ days: 60 }),
           downPaymentInput: downPayment.toFixed(2),
           downPaymentAutoForPriceListItemId: undefined,
@@ -5655,6 +5681,7 @@ export default function CheckoutPage() {
           firstDueDate: holder.firstDueDateInput,
           downPayment: planDownPayment,
           saleAmount: planSaleAmount,
+          rebate: holder.manualRebateInput,
         })
       if (problem) {
         setError(problem)
@@ -5950,6 +5977,7 @@ export default function CheckoutPage() {
                   manualPlan: true,
                   manualTermMonths: Number(l.manualTermInput),
                   manualMonthlyInstallment: Number(l.manualMonthlyInput),
+                  manualRebate: typedRebateShares?.get(l.lineId),
                   firstDueDate: l.firstDueDateInput,
                 }
               : {}),
@@ -9109,6 +9137,7 @@ export default function CheckoutPage() {
                           line={{
                             manualTermInput: inhouseInstallmentCartLines[0]?.manualTermInput,
                             firstDueDateInput: inhouseInstallmentCartLines[0]?.firstDueDateInput,
+                            manualRebateInput: inhouseInstallmentCartLines[0]?.manualRebateInput,
                             manualMonthlyInput:
                               planTypedDraft.manualMonthlyInput ?? planTypedMonthly.toFixed(2),
                             downPaymentInput:
@@ -9116,6 +9145,11 @@ export default function CheckoutPage() {
                           }}
                           lineIds={planLineIds}
                           capProblem={typedCapMessage}
+                          autoRebate={automaticRebate(
+                            planTypedMonthly,
+                            Number(inhouseInstallmentCartLines[0]?.manualTermInput),
+                            planSaleAmount - planDownPayment
+                          )}
                           saleAmount={planSaleAmount}
                           downPayment={planDownPayment}
                           preview={planPreview}
