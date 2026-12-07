@@ -10,9 +10,10 @@ import { gotoReady, loginAs } from './utils'
 //                        account, in the client's order (Customers kept in POS on purpose)
 //   Pricing & Promotion  Promotions → second row: Promo Codes | Gift Cards | Loyalty
 //   Cash & Receipts      Management → second row: Sessions | Cash Drawer,
-//                        New Receipts | Collected Funds History
+//                        New Receipts | Cash Receipts Journal | Collected Funds History
 //   Approvals & Reviews  Price Override Log | Unit Release Approvals | Refund Approvals |
-//                        Void Requests | Cancellations
+//                        Void Requests | Cancellations | Deposit Applications | 2307 Edit
+//                        Requests (the last two for Head Office AR and the Approver only)
 //   Reports              Daily Collection | Sales Reports | Sales Quotas
 //   Operations & Admin   Service Jobs | POS PIN | Price Lists (Head Office and Business
 //                        Owner only) | Settings
@@ -200,13 +201,18 @@ test.describe('POS sidebar — Business Owner', () => {
     await expect(row(page, 'Credit & Collections')).not.toHaveClass(lit)
   })
 
-  test('Cash & Receipts: Management fronts Sessions and Cash Drawer, with New Receipts and Collected Funds History', async ({
+  test('Cash & Receipts: Management fronts Sessions and Cash Drawer, with New Receipts, the Cash Receipts Journal and Collected Funds History', async ({
     page,
   }) => {
     await gotoReady(page, '/pos/catalog')
     await clickRow(page, 'Cash & Receipts', '/pos/sessions')
 
-    expect(await tabOrder(page)).toEqual(['Management', 'New Receipts', 'Collected Funds History'])
+    expect(await tabOrder(page)).toEqual([
+      'Management',
+      'New Receipts',
+      'Cash Receipts Journal',
+      'Collected Funds History',
+    ])
     await expect(subStrip(page).getByRole('link')).toHaveText(['Sessions', 'Cash Drawer'])
     await expect(page.getByTestId('pos-branch-switcher')).toBeVisible()
 

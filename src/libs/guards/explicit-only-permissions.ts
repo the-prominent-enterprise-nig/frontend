@@ -47,6 +47,10 @@ export const WITHHOLDING_LOG_VERIFY = 'pos:withholding-log:verify'
 
 /** Deciding a request to take a 2307 back to Pending (Head Office AR). */
 export const WITHHOLDING_LOG_APPROVE = 'pos:withholding-log:approve'
+/** Correct a recorded collection on the Cash Receipts Journal (Docket #109):
+ * receipt number, stub owner, payor, a New Receipt's amount, with a reason
+ * (Head Office). */
+export const CASH_RECEIPTS_JOURNAL_EDIT = 'pos:cash-receipts-journal:edit'
 
 const EXPLICIT_ONLY: ReadonlySet<string> = new Set([
   RECORDED_ENTRIES_EDIT,
@@ -57,6 +61,7 @@ const EXPLICIT_ONLY: ReadonlySet<string> = new Set([
   WITHHOLDING_LOG_RECEIVE,
   WITHHOLDING_LOG_VERIFY,
   WITHHOLDING_LOG_APPROVE,
+  CASH_RECEIPTS_JOURNAL_EDIT,
   ...CRM_OWNER_ONLY_EDITS,
 ])
 

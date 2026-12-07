@@ -375,6 +375,18 @@ export const CASH_RECEIPTS_HUB: PosHub = {
       ],
     },
     {
+      // Docket NIG #109 — every collection of the day across branches in one
+      // list: POS sales, Cash Invoices, credit collections and other receipts.
+      // A branch user reads their own branch's; Head Office reads every branch
+      // and corrects a line. Its edit pages (under /pos/cash-receipts-journal/)
+      // show no strip.
+      id: 'cash-receipts-journal',
+      label: 'Cash Receipts Journal',
+      href: '/pos/cash-receipts-journal',
+      icon: BookOpen,
+      permissions: [POS_PERMISSIONS.CASH_RECEIPTS_JOURNAL_READ],
+    },
+    {
       // Collected Funds History (client, 2026-10-26), formerly Undeposited
       // Funds; the route, id and permissions keep their old names. Accounting
       // keeps the Cash-in-Transit name for the GL account it reconciles against.
