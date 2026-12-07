@@ -786,3 +786,42 @@ export async function pickFromSearchCombobox(
   await option.click()
   await expect(page.locator('button', { hasText: label }).first()).toBeVisible()
 }
+
+/**
+ * Docket #111 — opens a POS session on the named branch's terminal when none is
+ * open there, so a checkout spec can start on a database that has none. Returns
+ * the session it opened (close it with closeSessionOpenedBySpec when done), or
+ * null when one was already open — that one is left alone.
+ */
+export async function openSessionIfNone(page: Page, branchName: string): Promise<string | null> {
+  const branches = ((await (await page.request.get('/api/branches?limit=200')).json()).data ??
+    []) as { id: string; name: string }[]
+  const branch = branches.find((b) => b.name === branchName)
+  expect(branch, `${branchName} branch`).toBeTruthy()
+  const terminals = (await (
+    await page.request.get('/api/pos/terminals', { params: { branchId: branch!.id } })
+  ).json()) as { id: string; status: string }[]
+  const terminal = terminals.find((t) => t.status === 'active') ?? terminals[0]
+  const open = (await (
+    await page.request.get('/api/pos/sessions', {
+      params: { terminalId: terminal.id, status: 'open' },
+    })
+  ).json()) as { id: string }[]
+  if (open.length > 0) return null
+  const res = await page.request.post('/api/pos/sessions/open', {
+    data: { terminalId: terminal.id, openingCash: 1000 },
+  })
+  expect(res.ok(), await res.text()).toBeTruthy()
+  return ((await res.json()) as { id: string }).id
+}
+
+/** Closes a session openSessionIfNone opened, so a run leaves none behind. */
+export async function closeSessionOpenedBySpec(
+  page: Page,
+  sessionId: string | null
+): Promise<void> {
+  if (!sessionId) return
+  await page.request.post(`/api/pos/sessions/${sessionId}/close`, {
+    data: { declaredClosingCash: 1000 },
+  })
+}

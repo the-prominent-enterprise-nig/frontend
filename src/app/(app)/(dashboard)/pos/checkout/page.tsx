@@ -10469,17 +10469,15 @@ export default function CheckoutPage() {
                   </div>
 
                   {/* Docket #111 — with units on screen, the label becomes the
-                      header of the age columns; with none, it only names the
-                      section above "Also available elsewhere". */}
-                  {!serialLoading && !serialError && visibleSerials.length > 0 ? (
-                    <SerialPickerHeader />
-                  ) : (
-                    hasElsewhere && (
+                      header of the age columns (inside the list below, so a
+                      scrollbar narrows it with the rows); with none, it only
+                      names the section above "Also available elsewhere". */}
+                  {hasElsewhere &&
+                    (serialLoading || !!serialError || visibleSerials.length === 0) && (
                       <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-400">
                         In this branch
                       </p>
-                    )
-                  )}
+                    )}
                   <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
                     {serialLoading ? (
                       <div className="flex items-center justify-center py-8">
@@ -10500,14 +10498,17 @@ export default function CheckoutPage() {
                           : 'No available serial numbers in stock for this item at this branch.'}
                       </div>
                     ) : (
-                      visibleSerials.map((sn) => (
-                        <SerialPickerRow
-                          key={sn.id}
-                          serial={sn}
-                          selected={selectedId === sn.id}
-                          onPick={() => pick(sn)}
-                        />
-                      ))
+                      <>
+                        <SerialPickerHeader />
+                        {visibleSerials.map((sn) => (
+                          <SerialPickerRow
+                            key={sn.id}
+                            serial={sn}
+                            selected={selectedId === sn.id}
+                            onPick={() => pick(sn)}
+                          />
+                        ))}
+                      </>
                     )}
                   </div>
 

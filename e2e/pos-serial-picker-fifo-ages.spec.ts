@@ -1,5 +1,10 @@
 import { test, expect, type Page } from '@playwright/test'
-import { gotoReady, pickCheckoutSession } from './utils'
+import {
+  closeSessionOpenedBySpec,
+  gotoReady,
+  openSessionIfNone,
+  pickCheckoutSession,
+} from './utils'
 
 // Docket #111 — "As a custodian I want to identify FIFO stocks when checking
 // out." The checkout serial picker shows each unit's Inbound age (first
@@ -40,29 +45,10 @@ async function oldestFirstUnits(page: Page, branchId: string): Promise<ListedUni
   return (await res.json()).data as ListedUnit[]
 }
 
-/** Opens a session on the branch's terminal when none is open, so checkout
- * can start; an open one (someone else's included) is left as it is. */
-async function ensureOpenSession(page: Page, branchId: string): Promise<void> {
-  const terminals = (await (
-    await page.request.get('/api/pos/terminals', { params: { branchId } })
-  ).json()) as { id: string; status: string }[]
-  const terminal = terminals.find((t) => t.status === 'active') ?? terminals[0]
-  const open = (await (
-    await page.request.get('/api/pos/sessions', {
-      params: { terminalId: terminal.id, status: 'open' },
-    })
-  ).json()) as { id: string }[]
-  if (open.length > 0) return
-  const res = await page.request.post('/api/pos/sessions/open', {
-    data: { terminalId: terminal.id, openingCash: 1000 },
-  })
-  expect(res.ok(), await res.text()).toBeTruthy()
-}
-
 /** Checkout on the branch's terminal, with the TVPLUS picker open. */
 async function startAt(page: Page, branchName: string, terminalCode: string): Promise<string> {
   const branchId = await branchIdOf(page, branchName)
-  await ensureOpenSession(page, branchId)
+  opened = await openSessionIfNone(page, branchName)
   await gotoReady(page, '/pos/checkout')
   await pickCheckoutSession(page, terminalCode)
   return branchId
@@ -83,7 +69,16 @@ async function openPicker(page: Page): Promise<void> {
   })
 }
 
+/** The session this test opened, if any — closed after it, so a run leaves
+ * the terminal as it found it. */
+let opened: string | null = null
+
 test.describe('POS Checkout — serial picker shows unit ages, oldest first (Docket #111)', () => {
+  test.afterEach(async ({ page }) => {
+    await closeSessionOpenedBySpec(page, opened)
+    opened = null
+  })
+
   test('FIFO-01: the header names both ages and every row shows them', async ({ page }) => {
     await startAt(page, 'San Sebastian', 'TN-B14-01')
     await openPicker(page)

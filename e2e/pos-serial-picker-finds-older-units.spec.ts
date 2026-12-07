@@ -1,5 +1,10 @@
 import { test, expect } from '@playwright/test'
-import { gotoReady, pickCheckoutSession } from './utils'
+import {
+  closeSessionOpenedBySpec,
+  gotoReady,
+  openSessionIfNone,
+  pickCheckoutSession,
+} from './utils'
 
 // Docket #94 — "the serial is in the Stock Ledger but the cashier can't find it
 // at checkout". The picker used to load ONE page (20, newest first) of the
@@ -19,6 +24,9 @@ test.describe('POS Checkout — serial picker beyond the first page', () => {
   test('typing the serial of a unit beyond the first 20 finds it, and it can be picked', async ({
     page,
   }) => {
+    // A database with no open session on the terminal gets one for this test
+    // and has it closed again at the end (Docket #111).
+    const opened = await openSessionIfNone(page, 'San Sebastian')
     await gotoReady(page, '/pos/checkout')
     await pickCheckoutSession(page, 'TN-B14-01')
 
@@ -88,5 +96,6 @@ test.describe('POS Checkout — serial picker beyond the first page', () => {
     await beyondRow.click()
     await expect(page.getByRole('heading', { name: 'Select Serial Number' })).toHaveCount(0)
     await expect(page.getByText(beyond, { exact: false }).first()).toBeVisible({ timeout: 10_000 })
+    await closeSessionOpenedBySpec(page, opened)
   })
 })

@@ -5,7 +5,8 @@ import { CheckCircle2 } from 'lucide-react'
 import { formatAge } from '@/src/libs/format/date'
 import type { SerialNumberRecord } from '../../_actions/pos-actions'
 
-/** Docket #111 — the age columns share one width so the header lines up. */
+/** Docket #111 — the age columns share one width so the header lines up, wide
+ * enough for "INBOUND AGE" on one line; a long serial wraps beside them. */
 const AGE_CELL = 'w-28 shrink-0 whitespace-nowrap text-sm'
 
 /** One age: "< 1 Mo" / "N Mo(s)", "No date" when the date is only the import's
@@ -40,14 +41,17 @@ function AgeCell({
   )
 }
 
-/** The column header over the branch's units: IN THIS BRANCH · INBOUND AGE · STORE AGE. */
+/** The column header over the branch's units: IN THIS BRANCH · INBOUND AGE ·
+ * STORE AGE. Rendered as the first item of the scrolling list and kept at its
+ * top, so it is always exactly as wide as the rows under it. The transparent
+ * border matches the rows' 1px border. */
 export function SerialPickerHeader(): ReactElement {
   return (
     <div
       data-testid="serial-picker-header"
-      className="mb-2 flex items-center px-3 text-xs font-semibold uppercase tracking-wide text-gray-400"
+      className="sticky top-0 z-10 flex items-center border border-transparent bg-white px-3 pb-1 text-xs font-semibold uppercase tracking-wide text-gray-400"
     >
-      <span className="min-w-0 flex-1">In this branch</span>
+      <span className="min-w-0 flex-1 pr-2">In this branch</span>
       <span className={AGE_CELL}>Inbound age</span>
       <span className={AGE_CELL}>Store age</span>
       {/* Room for the selected tick, so the columns stay over their values. */}
@@ -81,7 +85,12 @@ export function SerialPickerRow({
       }`}
       onClick={onPick}
     >
-      <span className="min-w-0 flex-1 truncate font-mono text-sm font-semibold text-gray-900">
+      {/* Wraps rather than cuts off: a long serial has to be read in full to
+          match it to the box, and two units can differ only at the end. */}
+      <span
+        title={serial.serialNumber}
+        className="min-w-0 flex-1 break-all pr-2 font-mono text-sm font-semibold text-gray-900"
+      >
         {serial.serialNumber}
       </span>
       <AgeCell
