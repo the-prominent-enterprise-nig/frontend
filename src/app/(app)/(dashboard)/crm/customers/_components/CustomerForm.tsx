@@ -16,11 +16,12 @@ import {
   type UpdateCustomerInput,
   type CoMakerFormValues,
 } from '@/src/schema/crm/customer'
-import type {
-  CustomerType,
-  CustomerSourceChannel,
-  CustomerAccountType,
-  DuplicateCheckResult,
+import {
+  CUSTOMER_TYPE_LABELS,
+  type CustomerType,
+  type CustomerSourceChannel,
+  type CustomerAccountType,
+  type DuplicateCheckResult,
 } from '@/src/schema/crm/types'
 import CustomerExtraFields from '@/src/components/crm/CustomerExtraFields'
 import { BranchesApi, type BranchLite } from '@/src/libs/data/OrgStructureData'
@@ -35,7 +36,7 @@ type FormState = {
   lastName: string
   customerType: CustomerType
   companyName: string
-  businessCategory: string
+  incomeSources: string[]
   employeeNumber: string
   birthday: string
   // Scenario 64 item 27 — the credit application mockup's CUSTOMER PROFILE
@@ -71,6 +72,10 @@ type FormState = {
   consentGiven: boolean
 }
 
+/** Docket #117 — a new customer is one or the other. Self-employed and
+ * employee customers already on file keep their type when edited. */
+const NEW_CUSTOMER_TYPES: CustomerType[] = ['individual', 'business']
+
 const ACCOUNT_TYPE_OPTIONS = [
   { value: 'cash', label: 'Cash' },
   { value: 'charge', label: 'Charge' },
@@ -90,7 +95,7 @@ const empty: FormState = {
   lastName: '',
   customerType: 'individual',
   companyName: '',
-  businessCategory: '',
+  incomeSources: [],
   employeeNumber: '',
   birthday: '',
   altPhone: '',
@@ -222,8 +227,11 @@ export default function CustomerForm({
           middleName: c.middleName ?? '',
           lastName: c.lastName ?? splitLastParts.join(' '),
           customerType: c.customerType,
-          companyName: c.companyName ?? '',
-          businessCategory: c.businessCategory ?? '',
+          // An institution loaded from the client's files has only a name,
+          // some ending in the comma of "Last name, First name".
+          companyName:
+            c.companyName || (c.customerType === 'business' ? c.name.replace(/[,\s]+$/, '') : ''),
+          incomeSources: c.incomeSources ?? [],
           employeeNumber: c.employeeNumber ?? '',
           birthday: c.birthday ? c.birthday.slice(0, 10) : '',
           altPhone: c.altPhone ?? '',
@@ -278,6 +286,15 @@ export default function CustomerForm({
 
   const hasChanges = JSON.stringify(form) !== JSON.stringify(initialForm)
 
+  const isInstitution = form.customerType === 'business'
+  const wasInstitution = isEdit && initialForm.customerType === 'business'
+  // An institution already on file without a TIN can still be edited.
+  const tinRequired = isInstitution && !(wasInstitution && !initialForm.taxId)
+  const typeOptions = [
+    ...NEW_CUSTOMER_TYPES,
+    ...(NEW_CUSTOMER_TYPES.includes(initialForm.customerType) ? [] : [initialForm.customerType]),
+  ].map((t) => ({ value: t, label: CUSTOMER_TYPE_LABELS[t] }))
+
   async function handleIdFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     if (!file) return
@@ -328,37 +345,62 @@ export default function CustomerForm({
     // A half-picked birthday composes to nothing, so saving now would store
     // no birthday while the form showed one — the credit application then
     // asked for it again (PR #199 review).
-    if (form.birthdayIncomplete) {
+    if (!isInstitution && form.birthdayIncomplete) {
       setServerError(
         'The birthday is incomplete — pick the month, day and year, or clear the birthday to leave it blank.'
       )
       return
     }
 
+    if (isInstitution) {
+      const errs: Record<string, string> = {}
+      if (!form.companyName.trim()) errs.companyName = 'Company name is required'
+      if (tinRequired && !form.taxId.trim()) errs.taxId = 'TIN is required'
+      else if (
+        (tinRequired || form.taxId.trim()) &&
+        form.taxId !== initialForm.taxId &&
+        form.taxId.replace(/\D/g, '').length < 9
+      )
+        errs.taxId = 'A TIN has at least 9 digits'
+      if (Object.keys(errs).length > 0) {
+        setErrors(errs)
+        return
+      }
+    }
+
+    // An institution is named by its company name. One already on file is
+    // renamed only when that name was changed here: its record may still be
+    // under a contact person, and fixing a phone number must not rename it.
+    const keepsName = wasInstitution && form.companyName === initialForm.companyName
+    // Fields the form hides for this type are left out, which leaves what is
+    // on file as it is.
+    const person = isInstitution
+      ? { name: keepsName ? undefined : form.companyName.trim() }
+      : {
+          name: `${form.firstName} ${form.lastName}`.trim(),
+          firstName: form.firstName,
+          middleName: form.middleName || undefined,
+          lastName: form.lastName,
+          birthday: form.birthday ? new Date(form.birthday) : undefined,
+          civilStatus: form.civilStatus
+            ? (form.civilStatus as 'Single' | 'Married' | 'Widowed' | 'Separated')
+            : undefined,
+          gender: form.gender ? (form.gender as 'M' | 'F') : undefined,
+        }
+    const showsCompanyAndTin = isInstitution || isEdit
+
     const shared = {
-      name: `${form.firstName} ${form.lastName}`.trim(),
-      firstName: form.firstName,
-      middleName: form.middleName || undefined,
-      lastName: form.lastName,
+      ...person,
       customerType: form.customerType,
-      // Sent for every customer type since 2026-09-30, not business-only:
-      // the credit application mockup asks for an individual's employer, and
-      // this is the column that holds it (see the Customer type's comment).
-      companyName: form.companyName || undefined,
-      businessCategory:
-        form.customerType === 'business' && form.businessCategory
-          ? (form.businessCategory as 'private' | 'government')
-          : undefined,
+      // The company name of an institution, the employer of anyone else (see
+      // the Customer type's comment).
+      companyName: showsCompanyAndTin ? form.companyName.trim() : undefined,
+      incomeSources: form.customerType === 'individual' ? form.incomeSources : undefined,
       employeeNumber:
         form.customerType === 'employee' ? form.employeeNumber || undefined : undefined,
-      birthday: form.birthday ? new Date(form.birthday) : undefined,
       altPhone: form.altPhone || undefined,
-      civilStatus: form.civilStatus
-        ? (form.civilStatus as 'Single' | 'Married' | 'Widowed' | 'Separated')
-        : undefined,
-      gender: form.gender ? (form.gender as 'M' | 'F') : undefined,
       facebookName: form.facebookName || undefined,
-      taxId: form.taxId || undefined,
+      taxId: showsCompanyAndTin ? form.taxId.trim() || undefined : undefined,
       isTaxExempt: form.isTaxExempt,
       taxExemptionRef: form.taxExemptionRef || undefined,
       email: form.email || undefined,
@@ -429,6 +471,7 @@ export default function CustomerForm({
     } else {
       const payload: CreateCustomerInput = {
         ...shared,
+        name: shared.name ?? '',
         // Fixed, not user-selectable — this form is a direct manual add
         // under CRM; a new customer always starts active, matching the
         // backend's own default.
@@ -513,26 +556,62 @@ export default function CustomerForm({
           />
         )}
 
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
-          <Field
-            label="First name *"
-            value={form.firstName}
-            maxLength={120}
-            onChange={(v) => setField('firstName', v)}
-          />
-          <Field
-            label="Last name *"
-            value={form.lastName}
-            maxLength={120}
-            onChange={(v) => setField('lastName', v)}
-          />
-          <Field
-            label="Middle name"
-            value={form.middleName}
-            maxLength={120}
-            onChange={(v) => setField('middleName', v)}
-          />
+        <div data-testid="customer-type">
+          <label className="block text-[13px] font-medium text-gray-700">Type</label>
+          <div className="mt-1">
+            <Select
+              value={form.customerType}
+              onChange={(v) => {
+                setErrors({})
+                setForm((f) => ({
+                  ...f,
+                  customerType: v as CustomerType,
+                  // One column: a person's employer, an institution's own name.
+                  // Switching must not turn one into the other.
+                  companyName:
+                    (v === 'business') === (initialForm.customerType === 'business')
+                      ? initialForm.companyName
+                      : '',
+                  // The birthday boxes close with the switch, so a half-picked
+                  // one is gone.
+                  birthdayIncomplete: false,
+                }))
+              }}
+              options={typeOptions}
+            />
+          </div>
         </div>
+
+        {isInstitution ? (
+          <Field
+            label="Company name *"
+            error={errors.companyName}
+            value={form.companyName}
+            maxLength={255}
+            onChange={(v) => setField('companyName', v)}
+          />
+        ) : (
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+            <Field
+              label="First name *"
+              value={form.firstName}
+              maxLength={120}
+              onChange={(v) => setField('firstName', v)}
+            />
+            <Field
+              label="Last name *"
+              value={form.lastName}
+              maxLength={120}
+              onChange={(v) => setField('lastName', v)}
+            />
+            <Field
+              label="Middle name"
+              value={form.middleName}
+              maxLength={120}
+              onChange={(v) => setField('middleName', v)}
+            />
+          </div>
+        )}
         {errors.name && <p className="-mt-3 text-[12px] text-red-600">{errors.name}</p>}
 
         <div className="grid gap-4 sm:grid-cols-3">
@@ -594,6 +673,9 @@ export default function CustomerForm({
           values={form}
           onChange={(patch) => setForm((f) => ({ ...f, ...patch }))}
           showGroupId={false}
+          showEmployerAndTaxId={isEdit}
+          tinRequired={tinRequired}
+          taxIdError={errors.taxId}
         />
 
         {/* Both drive the CRM customer list's filters. accountType is stored

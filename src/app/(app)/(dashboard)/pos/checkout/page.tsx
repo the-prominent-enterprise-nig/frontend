@@ -2194,16 +2194,17 @@ export default function CheckoutPage() {
   // Zero is a different situation from "none exist": the cashier has
   // applications but none usable here, so raising one is the way forward
   // rather than picking from a list where every row is marked as not matching.
-  const matchingCreditApplicationCount = (() => {
+  const matchingCreditApplications = (() => {
     const cartItemIds = new Set(inhouseInstallmentCartLines.map((l) => l.itemId))
-    if (cartItemIds.size === 0) return 0
+    if (cartItemIds.size === 0) return []
     return approvedCreditApplications.filter((a) => {
       const appItemIds = new Set(a.items.map((i) => i.itemId))
       return (
         appItemIds.size === cartItemIds.size && [...appItemIds].every((id) => cartItemIds.has(id))
       )
-    }).length
+    })
   })()
+  const matchingCreditApplicationCount = matchingCreditApplications.length
 
   const creditApplicationOptions = (() => {
     const cartItemIds = new Set(inhouseInstallmentCartLines.map((l) => l.itemId))
@@ -2227,14 +2228,20 @@ export default function CheckoutPage() {
       ({ value, label }) => ({ value, label })
     )
   })()
-  // Institutional (business) customers under the government sub-category
-  // skip the credit application requirement entirely — a private business
-  // or an individual customer still needs one for every installment sale.
-  const isGovernmentInstitutionalCustomer =
-    selectedCustomer?.customerType === 'business' &&
-    selectedCustomer?.businessCategory === 'government'
+  // An institution (a private company or a government office alike, Docket
+  // #117) skips the credit application requirement entirely — an individual
+  // customer still needs one for every installment sale.
+  const isInstitutionalCustomer = selectedCustomer?.customerType === 'business'
+  // It may still use one it has, when that covers this cart. One for other items
+  // is picked by itself when it is the only one on file; sending it would have
+  // the sale refused over an application it does not need.
+  const institutionUsesApplication = isInstitutionalCustomer && matchingCreditApplicationCount > 0
+  const saleCreditApplicationId =
+    isInstitutionalCustomer && !matchingCreditApplications.some((a) => a.id === creditApplicationId)
+      ? ''
+      : creditApplicationId
   // Scenario 60 — an employee-tagged customer can waive the down-payment
-  // floor and the credit-application requirement the same way a government
+  // floor and the credit-application requirement the same way an
   // institutional customer already does, but only once the cashier
   // explicitly checks the box below (employeeApplianceLoanChecked) rather
   // than automatically on every sale to that customer.
@@ -2245,14 +2252,14 @@ export default function CheckoutPage() {
   // floor: an Employee Appliance Loan's down payment is optional (Chloe,
   // development) and so is an X-Deal's cash portion (Scenario 68).
   // Scenario 71 — a credit application can be waived on an ordinary in-house
-  // installment sale; an X-Deal, an Employee Appliance Loan and a government
+  // installment sale; an X-Deal, an Employee Appliance Loan and an
   // institution already need none, so there is nothing to waive for them.
   const canWaiveCreditApplication =
     !!selectedCustomer &&
     inhouseInstallmentCartLines.length > 0 &&
     !employeeApplianceLoanActive &&
     !xDealActive &&
-    !isGovernmentInstitutionalCustomer
+    !isInstitutionalCustomer
   const creditApplicationWaivedActive = creditApplicationWaived && canWaiveCreditApplication
   // Scenario 71 — overriding needs the same conditions as waiving (there has to be an
   // in-house installment line to attach an application to, and a customer who needs one).
@@ -5605,7 +5612,7 @@ export default function CheckoutPage() {
     if (
       inhouseInstallmentCartLines.length > 0 &&
       !creditApplicationId &&
-      !isGovernmentInstitutionalCustomer &&
+      !isInstitutionalCustomer &&
       !skipsCreditApplication
     ) {
       setError(
@@ -5824,10 +5831,10 @@ export default function CheckoutPage() {
           // a barter can never consume an application.
           creditApplicationId:
             inhouseInstallmentCartLines.length > 0 &&
-            creditApplicationId &&
+            saleCreditApplicationId &&
             !xDealActive &&
             !creditApplicationWaivedActive
-              ? creditApplicationId
+              ? saleCreditApplicationId
               : undefined,
           // The FMI date entered on the sale — its own field, not part of an
           // override; only sent while a line that is not a typed plan can use it.
@@ -6048,7 +6055,7 @@ export default function CheckoutPage() {
               inhouseInstallmentCartLines.length > 0 &&
               !xDealActive &&
               !creditApplicationWaivedActive
-                ? creditApplicationId
+                ? saleCreditApplicationId || undefined
                 : undefined,
             isXDeal: xDealActive,
             xDealReference: xDealActive ? xDealReference.trim() : null,
@@ -7349,11 +7356,11 @@ export default function CheckoutPage() {
                   {/* Approved credit applications on file — visible as soon as the
                     customer is picked, not only once the cart has an installment
                     line. Nothing for a customer who never needs one (employee,
-                    government) unless they happen to have one. */}
+                    institution) unless they happen to have one. */}
                   {!isOffline &&
                     (customerApplications === null ||
                       customerApplications.length > 0 ||
-                      (!isEmployeeCustomer && !isGovernmentInstitutionalCustomer)) && (
+                      (!isEmployeeCustomer && !isInstitutionalCustomer)) && (
                       <div className="mt-2" data-testid="customer-credit-applications">
                         <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-prominent-purple-700">
                           Approved credit applications
@@ -7567,7 +7574,7 @@ export default function CheckoutPage() {
 
               {/* Scenario 60 — only shown for a customer already tagged as an
                 employee; the cashier still explicitly confirms it rather
-                than this being fully automatic like the government
+                than this being fully automatic like the
                 institutional skip below. */}
               {selectedCustomer && isEmployeeCustomer && (
                 <div className="mt-2 rounded-lg border border-prominent-purple-200 bg-white p-2.5">
@@ -8739,9 +8746,9 @@ export default function CheckoutPage() {
                           · Down payment {fmt(installmentDownPaymentsTotal)}
                         </span>
                       </p>
-                      {selectedCustomer && isGovernmentInstitutionalCustomer && (
+                      {isInstitutionalCustomer && !institutionUsesApplication && (
                         <p className="mt-2.5 text-[13px] text-prominent-purple-500">
-                          Government institutional customer — no credit application required.
+                          Institution — no credit application required.
                         </p>
                       )}
                       {selectedCustomer && skipsCreditApplication && (
@@ -8752,7 +8759,7 @@ export default function CheckoutPage() {
                         </p>
                       )}
                       {selectedCustomer &&
-                        !isGovernmentInstitutionalCustomer &&
+                        (!isInstitutionalCustomer || institutionUsesApplication) &&
                         !skipsCreditApplication &&
                         !creditApplicationOverriddenActive && (
                           <div className="mt-2.5">
@@ -8950,7 +8957,7 @@ export default function CheckoutPage() {
                         page for them. */}
                       {/* Scenario 71 — waive the credit application. Offered once there
                 is an in-house installment line to waive it for; an X-Deal,
-                an Employee Appliance Loan and a government institution already
+                an Employee Appliance Loan and an institution already
                 need none. No approval here: it needs a reason and a note in
                 the order summary and management reviews it at the end of the
                 day. */}
@@ -10025,7 +10032,7 @@ export default function CheckoutPage() {
               const installmentMissingCreditApplication =
                 inhouseInstallmentCartLines.length > 0 &&
                 !creditApplicationId &&
-                !isGovernmentInstitutionalCustomer &&
+                !isInstitutionalCustomer &&
                 !skipsCreditApplication
               const tpfMissingReference =
                 tpfInstallmentCartLines.length > 0 && (!tpfProviderId || !tpfReferenceNumber.trim())

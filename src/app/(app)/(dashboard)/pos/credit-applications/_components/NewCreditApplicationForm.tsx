@@ -390,11 +390,13 @@ export default function NewCreditApplicationForm({
           // `name` is the single display column every other screen reads, so
           // it has to be rebuilt whenever a name part changes — leaving it
           // stale would have the customer listed under their old name while
-          // the application showed the new one.
+          // the application showed the new one. Not for an institution: it is
+          // named by its company, and these boxes hold a contact person.
           if (
-            'firstName' in profilePatch ||
-            'middleName' in profilePatch ||
-            'lastName' in profilePatch
+            (data.applicantCustomerType || applicant.customerType) !== 'business' &&
+            ('firstName' in profilePatch ||
+              'middleName' in profilePatch ||
+              'lastName' in profilePatch)
           ) {
             profilePatch.name =
               [data.applicantFirstName, data.applicantLastName]

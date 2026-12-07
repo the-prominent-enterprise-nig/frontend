@@ -34,7 +34,8 @@ export type CustomerType = z.infer<typeof CustomerTypeEnum>
 export const CUSTOMER_TYPE_LABELS: Record<CustomerType, string> = {
   individual: 'Individual',
   self_employed: 'Self-employed',
-  business: 'Business',
+  // Docket #117 — private companies and government offices alike.
+  business: 'Institution',
   employee: 'Employee',
 }
 
@@ -180,6 +181,8 @@ export interface Customer {
    *  labels it Company name for a business and Employer otherwise. */
   companyName?: string | null
   businessCategory?: 'private' | 'government' | null
+  /** Docket #117 — individuals only; see INCOME_SOURCE_OPTIONS. */
+  incomeSources?: string[]
   employeeNumber?: string | null
   birthday?: string | null
   // Scenario 64 item 27 — the credit application mockup's CUSTOMER PROFILE

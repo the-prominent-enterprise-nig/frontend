@@ -21,6 +21,7 @@ import {
   type CustomerPurchasesPage,
 } from '@/src/app/(app)/(dashboard)/pos/_actions/pos-actions'
 import TablePagination from '@/src/components/common/TablePagination'
+import AttachmentsPanel from '@/src/components/common/AttachmentsPanel'
 import { TransactionDetail } from '@/src/app/(app)/(dashboard)/pos/_components/TransactionDetail'
 import { RowActionsMenu } from '@/src/components/ui/RowActionsMenu'
 import ScheduleReminderModal from '@/src/components/crm/ScheduleReminderModal'
@@ -31,6 +32,7 @@ import { REMINDERS_ENABLED } from '@/src/libs/features'
 import { getSessionIfAvailable } from '@/src/libs/auth/actions'
 import { type SessionUser } from '@/src/libs/guards/permission'
 import { CUSTOMER_TYPE_LABELS } from '@/src/schema/crm/types'
+import { INCOME_SOURCE_OPTIONS } from '@/src/schema/crm/customer'
 import type { Customer, Lead, Reminder } from '@/src/schema/crm/types'
 import type { InstallmentSchedule, PosTransaction, PosInvoiceType } from '@/src/schema/pos'
 import {
@@ -51,14 +53,6 @@ import {
 // Customer Ledger.
 
 /** Server-side page size for the customer's transaction history. */
-/** What kind of customer this is, for the profile header: the type, and for
- *  a business its category — e.g. "Individual", "Business · Government". */
-function customerTypeLine(c: Customer): string {
-  const label = CUSTOMER_TYPE_LABELS[c.customerType] ?? c.customerType
-  if (c.customerType !== 'business' || !c.businessCategory) return label
-  return `${label} · ${c.businessCategory === 'government' ? 'Government' : 'Private'}`
-}
-
 /** Same colours as the customer list's avatar for each type. */
 const TYPE_CHIP_CLASSES: Record<Customer['customerType'], string> = {
   business: 'bg-prominent-orange-50 text-prominent-orange-800 ring-prominent-orange-200',
@@ -137,6 +131,7 @@ export default function Customer360({
   canScheduleReminder,
   canApplyForCredit,
   canApplyDeposit = false,
+  attachments,
   currentUserId,
   tenantId,
   scope = 'crm',
@@ -149,6 +144,10 @@ export default function Customer360({
   /** Docket #91 — Head Office AR: may ask to apply the customer's deposit to an
    * aging account. Everyone else sees the deposit and no button. */
   canApplyDeposit?: boolean
+  /** Docket #117 — who sees the customer's files, and who may add one. Decided
+   * by the page with the rest of these, so the section is there on first paint
+   * instead of appearing once the browser has asked. */
+  attachments: { view: boolean; add: boolean }
   currentUserId: string
   tenantId: string
   /** Which module this view is mounted under. POS reuses this exact
@@ -352,7 +351,7 @@ export default function Customer360({
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <HeaderChip
               label="Type"
-              value={customerTypeLine(data)}
+              value={CUSTOMER_TYPE_LABELS[data.customerType] ?? data.customerType}
               className={TYPE_CHIP_CLASSES[data.customerType] ?? TYPE_CHIP_CLASSES.individual}
             />
             {data.customerType === 'employee' && data.employeeNumber === data.customerCode ? (
@@ -387,7 +386,10 @@ export default function Customer360({
           </div>
           {(() => {
             const details = [
-              data.companyName,
+              data.companyName !== data.name ? data.companyName : null,
+              ...INCOME_SOURCE_OPTIONS.filter((o) => data.incomeSources?.includes(o.value)).map(
+                (o) => o.label
+              ),
               data.birthday
                 ? `Birthday: ${new Date(data.birthday).toLocaleDateString(undefined, { timeZone: MANILA_TZ })}`
                 : null,
@@ -505,6 +507,29 @@ export default function Customer360({
           </dl>
         </section>
       </div>
+
+      {/* Docket #117 — branch staff add files here without being able to edit
+          the customer; removing one is the owner's, like any other edit. */}
+      {attachments.view && (
+        <div className="mt-4" data-testid="customer-attachments">
+          <AttachmentsPanel
+            entityType="Customer"
+            entityId={data.id}
+            readOnly={!attachments.add}
+            canRemove={canEdit}
+            otherFiles={
+              data.idDocumentFile
+                ? [
+                    {
+                      fileId: data.idDocumentFile.id,
+                      name: `Scanned ID — ${data.idDocumentFile.originalName}`,
+                    },
+                  ]
+                : []
+            }
+          />
+        </div>
+      )}
 
       <div className="mt-4">
         <section className="rounded-xl border border-gray-200 bg-white p-5">

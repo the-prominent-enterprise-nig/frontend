@@ -31,6 +31,8 @@ export function flagLabel(flag: OverrideFlag, thresholdPct: number): string {
       return 'Credit app waived'
     case 'credit_overridden':
       return 'Credit app overridden'
+    case 'institution_no_credit':
+      return 'Institution, no credit app'
     case 'credit_warning':
       return 'Credit warning'
     case 'zero_percent':
@@ -46,6 +48,7 @@ export const FLAG_STYLES: Record<OverrideFlag, string> = {
   dp_waived: 'bg-red-100 text-red-700',
   credit_waived: 'bg-red-100 text-red-700',
   credit_overridden: 'bg-red-100 text-red-700',
+  institution_no_credit: 'bg-amber-100 text-amber-800',
   credit_warning: 'bg-red-100 text-red-700',
   // Worth a second look, like manual terms: the business gave up its interest, with a reason.
   zero_percent: 'bg-amber-100 text-amber-800',
