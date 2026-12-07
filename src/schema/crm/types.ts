@@ -131,7 +131,8 @@ export interface CustomerBankAccount {
 
 export interface DuplicateCheckResult {
   duplicate: boolean
-  matchedField?: 'email' | 'phone'
+  /** Docket #117 — an institution is also matched on its TIN and company name. */
+  matchedField?: 'email' | 'phone' | 'taxId' | 'companyName'
   customer?: { id: string; name: string }
 }
 

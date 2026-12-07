@@ -183,6 +183,10 @@ test.describe('Credit application — ₱0 down for a business customer (Docket 
     page,
   }) => {
     const applicant = await createApplicant(page, 'individual')
+    // Docket #117 — becoming an institution needs a TIN on file.
+    await page.request.patch(`/api/pos/customers/${applicant.id}`, {
+      data: { taxId: '000-000-000-000' },
+    })
     await openForFan(page, applicant.id)
 
     await downPayment(page).fill('0')

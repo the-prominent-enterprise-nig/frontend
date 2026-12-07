@@ -134,23 +134,87 @@ test.describe('Docket #117 — customer form', () => {
     })
   })
 
-  test('an institution on file without a TIN can be edited, and keeps its name', async ({
+  test('a new institution with a TIN or company name already on file is flagged', async ({
     page,
   }) => {
-    // As loaded from the client's files: a name ending in a comma, no company
-    // name, no TIN.
+    const tin = `8${Date.now().toString().slice(-8)}`
+    const company = `${NAME_PREFIX} Dup Corp ${tin}`
+    const made = await page.request.post('/api/crm/customers', {
+      data: { name: company, companyName: company, customerType: 'business', taxId: tin },
+    })
+    expect(made.ok()).toBeTruthy()
+    const body = await made.json()
+    createdIds.push((body.data ?? body).id)
+
+    await gotoReady(page, '/crm/customers/new')
+    await pickType(page, 'Institution')
+    await fillStable(page.getByLabel('TIN (Tax ID) *'), tin)
+    await expect(page.getByText(/already has\s+this TIN/)).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByText(/different company/)).toBeVisible()
+    await fillStable(page.getByLabel('TIN (Tax ID) *'), '')
+    await fillStable(page.getByLabel('Company name *'), company.toUpperCase())
+    await expect(page.getByText(/already has\s+this company name/)).toBeVisible({
+      timeout: 10_000,
+    })
+  })
+
+  test('Accounting › Customers asks an institution for its company name and TIN', async ({
+    page,
+  }) => {
+    const company = `${NAME_PREFIX} Acct Corp ${Date.now()}`
+    await gotoReady(page, '/accounting/customers')
+    await page
+      .getByRole('button', { name: /Add Customer/ })
+      .first()
+      .click()
+    await page
+      .getByRole('combobox')
+      .filter({ hasText: 'Individual' })
+      .first()
+      .selectOption('business')
+    await expect(page.getByLabel('First Name *')).toHaveCount(0)
+    await page.getByLabel('Company Name').fill(company)
+    await page.getByLabel('TIN').fill('N/A')
+    await page.locator('input[type="email"]').fill(`d117.${Date.now()}@example.com`)
+    await page
+      .getByRole('button', { name: /^(Save|Create|Add)/ })
+      .last()
+      .click()
+    await expect(page.getByText('A TIN has at least 9 digits')).toBeVisible()
+    await page.getByLabel('TIN').fill('009-123-456-002')
+    const saved = page.waitForResponse(
+      (r) => r.request().method() === 'POST' && r.url().includes('/accounting/customers')
+    )
+    await page
+      .getByRole('button', { name: /^(Save|Create|Add)/ })
+      .last()
+      .click()
+    await saved
+    const list = await page.request.get('/api/crm/customers', { params: { search: company } })
+    const rows = ((await list.json()).data ?? []) as {
+      id: string
+      name: string
+      customerType: string
+    }[]
+    const row = rows.find((r) => r.name === company)
+    expect(row?.customerType).toBe('business')
+    if (row) createdIds.push(row.id)
+  })
+
+  test('an institution loaded with only a name gets it as the company name, and keeps it on save', async ({
+    page,
+  }) => {
+    // As loaded from the client's files: a name ending in a comma and no
+    // company name. (One with no TIN either only comes from an import now; the
+    // backend's needsInstitutionTin test covers editing it.)
     const name = `${NAME_PREFIX} Glass ${Date.now()},`
     const made = await page.request.post('/api/crm/customers', {
-      data: { name, sourceChannel: 'sales' },
+      data: { name, sourceChannel: 'sales', customerType: 'business', taxId: '009-123-456-003' },
     })
     expect(made.ok()).toBeTruthy()
     const body = await made.json()
     const id = (body.data ?? body).id as string
     createdIds.push(id)
-    const toBusiness = await page.request.patch(`/api/crm/customers/${id}`, {
-      data: { customerType: 'business' },
-    })
-    expect(toBusiness.ok()).toBeTruthy()
 
     await gotoReady(page, `/crm/customers/${id}/edit`)
     await expect(page.getByLabel('Company name *')).toHaveValue(name.replace(/,$/, ''))

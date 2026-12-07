@@ -72,6 +72,13 @@ type FormState = {
   consentGiven: boolean
 }
 
+const DUPLICATE_FIELD_LABELS: Record<NonNullable<DuplicateCheckResult['matchedField']>, string> = {
+  email: 'email',
+  phone: 'phone',
+  taxId: 'TIN',
+  companyName: 'company name',
+}
+
 /** Docket #117 — a new customer is one or the other. Self-employed and
  * employee customers already on file keep their type when edited. */
 const NEW_CUSTOMER_TYPES: CustomerType[] = ['individual', 'business']
@@ -318,7 +325,11 @@ export default function CustomerForm({
     if (isEdit) return
     const email = form.email.trim()
     const phone = form.phone.trim()
-    if (!email && !phone) {
+    // Docket #117 — an institution is also looked up by its TIN and name.
+    const institution = form.customerType === 'business'
+    const taxId = institution ? form.taxId.trim() : ''
+    const companyName = institution ? form.companyName.trim() : ''
+    if (!email && !phone && !taxId && !companyName) {
       setDuplicateWarning(null)
       return
     }
@@ -327,6 +338,8 @@ export default function CustomerForm({
       const res = await api.checkDuplicate({
         email: email || undefined,
         phone: phone || undefined,
+        taxId: taxId || undefined,
+        companyName: companyName || undefined,
       })
       if (res.success && res.data) {
         setDuplicateWarning(res.data.duplicate ? res.data : null)
@@ -336,7 +349,7 @@ export default function CustomerForm({
     return () => {
       if (duplicateTimer.current) clearTimeout(duplicateTimer.current)
     }
-  }, [form.email, form.phone, isEdit])
+  }, [form.email, form.phone, form.taxId, form.companyName, form.customerType, isEdit])
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -655,8 +668,8 @@ export default function CustomerForm({
             <div className="flex-1">
               A customer named{' '}
               <span className="font-medium">{duplicateWarning.customer?.name}</span> already has
-              this {duplicateWarning.matchedField}. You can still create this profile if it&apos;s a
-              different person.
+              this {DUPLICATE_FIELD_LABELS[duplicateWarning.matchedField ?? 'email']}. You can still
+              create this profile if it&apos;s a different {isInstitution ? 'company' : 'person'}.
             </div>
             <button
               type="button"
