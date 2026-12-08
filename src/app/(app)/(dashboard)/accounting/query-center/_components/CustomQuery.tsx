@@ -37,7 +37,8 @@ import {
 
 // The Custom query: several datasets on one page, each section with its own
 // columns, filters, Group by and sort. "Run all" runs every section; Save
-// keeps them together as one report; Excel puts each section on its own sheet.
+// keeps them together as one report; Excel puts every section in one table on
+// one sheet, or each section on its own sheet.
 
 const MAX_SECTIONS = 8
 
@@ -76,7 +77,7 @@ export default function CustomQuery({
   const defs = useRef(new Map<number, SectionQuery | null>())
   const [runToken, setRunToken] = useState(report ? 1 : 0)
   const [saving, setSaving] = useState(false)
-  const [exporting, setExporting] = useState(false)
+  const [exporting, setExporting] = useState<'sheets' | 'combined' | null>(null)
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
 
   const readyBlocks = (which: keyof SectionQuery): QueryBlock[] =>
@@ -132,13 +133,13 @@ export default function CustomQuery({
     setMessage({ ok: true, text: `Updated “${res.data.name}”.` })
   }
 
-  const exportAll = async (): Promise<void> => {
+  const exportAll = async (layout: 'sheets' | 'combined'): Promise<void> => {
     const problem = unfinishedMessage()
     if (problem) return setMessage({ ok: false, text: problem })
     const blocks = readyBlocks('exported')
-    setExporting(true)
-    await QueryCenterApi.exportMulti(report?.name ?? 'Custom query', blocks)
-    setExporting(false)
+    setExporting(layout)
+    await QueryCenterApi.exportMulti(report?.name ?? 'Custom query', blocks, layout)
+    setExporting(null)
   }
 
   const remove = (uid: number): void => {
@@ -156,17 +157,27 @@ export default function CustomQuery({
           </h2>
           <p className="mt-1 text-sm text-gray-500">
             Put several datasets on one page — each section has its own columns, filters, Group by
-            and sort. Save keeps every section together; Excel gives each its own sheet.
+            and sort. Save keeps every section together. Excel puts them all in one table, or each
+            on its own sheet.
           </p>
         </div>
-        <button
-          onClick={exportAll}
-          disabled={exporting}
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 px-3 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
-        >
-          <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
-          {exporting ? 'Preparing…' : 'Excel (all sections)'}
-        </button>
+        {(
+          [
+            ['combined', 'Excel (one sheet)', 'Every section in one table on a single sheet'],
+            ['sheets', 'Excel (sheet per section)', 'Each section on its own sheet'],
+          ] as const
+        ).map(([layout, label, title]) => (
+          <button
+            key={layout}
+            onClick={() => exportAll(layout)}
+            disabled={exporting !== null}
+            title={title}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 px-3 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+          >
+            <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
+            {exporting === layout ? 'Preparing…' : label}
+          </button>
+        ))}
         <button
           onClick={() => setRunToken((t) => t + 1)}
           className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-purple-700 px-4 text-sm font-medium text-white hover:bg-purple-800"
