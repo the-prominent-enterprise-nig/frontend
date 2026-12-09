@@ -210,7 +210,8 @@ export default function CustomersList({
                           {c.name}
                         </span>
                         <div className="truncate text-[12px] text-gray-500">
-                          {c.companyName ??
+                          {/* An institution's company name is its name, shown above. */}
+                          {(c.companyName !== c.name && c.companyName) ||
                             (c.customerType === 'employee' && c.employeeNumber ? (
                               c.employeeNumber
                             ) : (

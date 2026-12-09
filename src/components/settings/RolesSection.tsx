@@ -154,6 +154,11 @@ export default function RolesSection({
     })
   }, [initialRoles, search, statusFilter])
 
+  // The table scrolls sideways, which also clips whatever sticks out above or
+  // below it. With only a few rows (after a search) the row menu has no room
+  // either way, so it opens downwards into space made for it.
+  const isShortList = filtered.length <= 3
+
   // "Deactivate" in the UI, DELETE /roles/:id underneath — the backend only
   // ever soft-deletes (sets isActive: false, see roles.service.ts's
   // remove()), so calling it "Delete" up here was labeling a reversible
@@ -256,7 +261,7 @@ export default function RolesSection({
 
       {/* Table */}
       <div className="rounded-2xl border border-zinc-200 bg-white shadow-[0_1px_2px_0_rgba(0,0,0,0.03),0_2px_8px_-2px_rgba(0,0,0,0.06)]">
-        <div className="overflow-x-auto">
+        <div className={`overflow-x-auto ${openMenu && isShortList ? 'pb-24' : ''}`}>
           <table className="min-w-full text-sm">
             <thead className="border-b border-zinc-200 bg-zinc-50/80">
               <tr>
@@ -283,7 +288,7 @@ export default function RolesSection({
             <tbody>
               {filtered.length > 0 ? (
                 filtered.map((role, index) => {
-                  const isNearBottom = index >= filtered.length - 3
+                  const isNearBottom = !isShortList && index >= filtered.length - 3
                   const moduleAccess = moduleChips(role, availablePermissions, accessMap)
                   const isProtected = PROTECTED_ROLE_NAMES.has(role.name)
                   // Business Owner's permissions and active status can't be

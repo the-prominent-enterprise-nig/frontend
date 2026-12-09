@@ -275,6 +275,26 @@ test.describe('POS Checkout — X-Deal (Scenario 67)', () => {
     await expect(page.getByText(/Nothing to collect for the items at checkout/)).toBeVisible()
   })
 
+  test('Docket #117: an institution needs no credit application, an individual still does', async ({
+    page,
+  }) => {
+    const none = page.getByText('Institution — no credit application required.')
+    const required = page.getByText('Approved Credit Application', { exact: true })
+    for (const institution of [true, false]) {
+      const customer = await createCustomer(
+        page.request,
+        `D117 ${institution}`,
+        institution ? { customerType: 'business', taxId: '000-000-000-000' } : {}
+      )
+      await openCheckout(page)
+      await addItem(page)
+      await selectCustomer(page, customer.name)
+      await page.getByRole('button', { name: 'Installment', exact: true }).click()
+      await expect(institution ? none : required).toBeVisible({ timeout: 15_000 })
+      await expect(institution ? required : none).toHaveCount(0)
+    }
+  })
+
   test('XD-F03: Confirm is blocked without a reference, including a whitespace-only one', async ({
     page,
   }) => {

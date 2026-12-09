@@ -332,6 +332,9 @@ export function receivingReportGrossUnitCosts(report: {
 type GroupableLine = {
   quantityReceived?: unknown
   serialNumbers?: string[] | null
+  /** A hand-entered unit's typed model, filed under its brand's generic
+   * Customer unit item — what prints, not "Customer unit — Brand". */
+  manualModel?: string | null
   item?: {
     name?: string | null
     modelNumber?: string | null
@@ -420,7 +423,7 @@ function rowFor(
 ): ReceivingReportRow {
   const brand = line.item?.brand?.name ?? ''
   const subgroup = line.item?.primaryCategory?.name ?? ''
-  const model = line.item?.modelNumber || line.item?.name || ''
+  const model = line.manualModel || line.item?.modelNumber || line.item?.name || ''
   // A tagged line keeps a row of its own, so its tag can't land on a group.
   const key = JSON.stringify([brand, subgroup, model, unitCost, ownRow])
   const existing = rows.get(key)

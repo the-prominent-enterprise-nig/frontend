@@ -12,6 +12,7 @@ import { MONO } from '@/src/app/(app)/(dashboard)/inventory/purchase-orders/_com
 import { formatShortDate } from '@/src/libs/format/date'
 import { STALE } from '@/src/libs/query/stale-times'
 import type { TransferStatus, TransferSummary } from '@/src/schema/inventory/transfers'
+import { transferHref, transferRef } from '@/src/libs/format/transfer-ref'
 
 // Recent enough to cover every open transfer of one item in practice; the
 // list is newest-first and open ones are, by nature, the recent ones.
@@ -70,10 +71,10 @@ function OpenTransferRow({
   const lines = (transfer.lines ?? []).filter((l) => (l.itemId ?? l.item?.id) === itemId)
   const qty = lines.reduce((s, l) => s + Number(l.quantity), 0)
   const serials = lines.map((l) => l.serialNumber?.serialNumber).filter(Boolean)
-  const number = transfer.transferNumber ?? '—'
+  const number = transferRef(transfer)
   return (
     <Link
-      href={`/inventory/stock-transaction?tab=transfers&transfer=${encodeURIComponent(number)}`}
+      href={transferHref(transfer)}
       className="flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-lg border border-[#e4e4e9] bg-[#fbfbfc] px-3 py-2 text-[12px] hover:border-[#d3d3db]"
     >
       <span className={`${MONO} font-semibold text-[#17171c]`}>{number}</span>

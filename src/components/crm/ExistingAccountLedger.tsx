@@ -16,6 +16,7 @@ import { printCustomerLedgerDocument } from '@/src/libs/print/printInventoryDocu
 import { XDealBadge } from '@/src/components/pos/XDealBadge'
 import { showToast } from '@/src/components/ui/toast'
 import { installmentAccountsApi } from '@/src/libs/api/crm'
+import { vipCouponCredits } from '@/src/libs/data/VipCouponData'
 import {
   LEDGER_ACTION,
   LEDGER_CARD,
@@ -257,7 +258,7 @@ export default function ExistingAccountLedger({
           scheme={scheme}
           showCommission={canViewCommission && !!account.installmentScheduleId}
         />
-        <Totals existing={existing} />
+        <Totals existing={existing} vipCoupons={vipCouponCredits(ledger.rows)} />
       </div>
 
       <LedgerRows rows={ledger.rows} existing={existing} matured={matured} />
@@ -556,7 +557,14 @@ function AccountInfo({
   )
 }
 
-function Totals({ existing }: { existing: ExistingLedgerSummary }) {
+function Totals({
+  existing,
+  vipCoupons,
+}: {
+  existing: ExistingLedgerSummary
+  /** Docket NIG #123 — what VIP coupons settled; the row shows only if any. */
+  vipCoupons: number
+}) {
   const c = existing.contract
   const penalty = existing.penalty
   // The part still owing — what Total amt due leaves out (or has inside it).
@@ -597,6 +605,7 @@ function Totals({ existing }: { existing: ExistingLedgerSummary }) {
         <Row label="Total penalty" value={fmtMoney(penalty)} />
         <Row label="Penalty balance" value={fmtMoney(penaltyOwing)} />
         <Row label="Total rebates" value={fmtMoney(existing.totalRebates)} />
+        {vipCoupons > 0 && <Row label="VIP coupons" value={fmtMoney(vipCoupons)} />}
         <Row label="Total billings" value={fmtMoney(existing.totalBilling)} />
         <Row label="Required DP" value={fmtMoney(c.downPayment)} />
         <Row label="DP balance" value={fmtMoney(c.dpBalance)} />

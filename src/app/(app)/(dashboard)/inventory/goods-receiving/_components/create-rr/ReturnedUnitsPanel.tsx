@@ -408,9 +408,12 @@ function Block({
           invoice={block.manualInvoice ?? ''}
           onInvoice={(value) => manualEntry.invoice(block.key, value)}
           onCancel={() => manualEntry.cancel(block.key)}
-          allowUnlisted={!isRepo && !isReturn}
+          addsToCatalog={isRepo || isReturn}
         >
-          {(isReturn || (isRepo && canViewCost)) && (
+          {/* The Repo Cost shows even without cost-view: no account stands
+              behind a hand-entered unit, so the custodian types it off the
+              repo papers (the server keeps it for this line only). */}
+          {(isReturn || isRepo) && (
             <ManualUnitExtras
               mode={isReturn ? 'customer_return' : 'repossession'}
               amount={manualUnitLine?.unitCost}

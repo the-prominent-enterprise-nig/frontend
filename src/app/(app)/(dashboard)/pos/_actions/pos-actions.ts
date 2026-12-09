@@ -394,6 +394,59 @@ export async function addPayment(
   }
 }
 
+/** Docket NIG #104 — a customer's unapplied deposits for the Checkout's
+ * "Customer deposit available" box, by the branch that received them, oldest
+ * first. A branch user gets only their own branch's; Head Office gets every
+ * branch's and may choose between them. */
+export interface CustomerDepositBalance {
+  canChooseBranch: boolean
+  branches: {
+    branchId: string | null
+    branchName: string | null
+    available: number
+    /** The date of its oldest deposit with some left: the one drawn first. */
+    oldestDate: string
+  }[]
+}
+
+export async function getCustomerDepositBalance(
+  customerId: string
+): Promise<ApiResponse<CustomerDepositBalance>> {
+  try {
+    const result = await api.get<CustomerDepositBalance>(
+      `/pos/customers/${customerId}/deposit-balance`
+    )
+    if (!result.success || !result.data) {
+      return { success: false, error: result.error || 'Failed to load the customer deposit' }
+    }
+    return { success: true, data: result.data }
+  } catch {
+    return { success: false, error: 'Failed to load the customer deposit' }
+  }
+}
+
+/** Docket NIG #104 — pay part or all of a sale from the customer's deposit:
+ * its cash lines, or (with installmentScheduleId) one in-house plan's down
+ * payment. The backend caps it at what is due and what the customer has. */
+export async function applyCustomerDeposit(
+  transactionId: string,
+  input: { amount: number; installmentScheduleId?: string; depositBranchId?: string }
+): Promise<ApiResponse<unknown>> {
+  try {
+    const result = await api.post<unknown>(
+      `/pos/transactions/${transactionId}/customer-deposit`,
+      input
+    )
+    if (!result.success) {
+      return { success: false, error: result.error || 'Failed to apply the customer deposit' }
+    }
+    revalidateTag(TAGS.transaction(transactionId), 'max')
+    return { success: true, data: result.data }
+  } catch {
+    return { success: false, error: 'Failed to apply the customer deposit' }
+  }
+}
+
 // Scenario 03, Part 3 — "Reserve" checkout mode never creates a
 // PosTransaction; it creates a SkuReservation (+ optional CustomerAdvance
 // deposit) instead. Surfaced at /pos/reservations (Part 7).
@@ -1414,6 +1467,7 @@ export async function cancelParkedSale(id: string): Promise<ApiResponse<ParkedSa
 export interface Branch {
   id: string
   name: string
+  code?: string | null
   isMainBranch?: boolean
   isTemporary?: boolean
   /** Scenario 60 — the branch hosting a caravan; null for an ordinary branch. */
@@ -2611,7 +2665,7 @@ export interface SerialNumberRecord {
   /** Set when this unit already has an open transfer (requested, awaiting
    * approval, or in transit). The serial stays in_stock until dispatch, so
    * this is the only way the POS picker knows not to offer Request again. */
-  openTransfer?: { transferNumber: string } | null
+  openTransfer?: { transferNumber: string | null } | null
   /** Docket #111 — when the company first received the unit (Inbound Age). */
   firstReceivedAt?: string | null
   /** Docket #111 — when the unit arrived where it is now (Store Age). */

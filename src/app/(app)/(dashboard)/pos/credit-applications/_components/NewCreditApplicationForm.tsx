@@ -390,11 +390,13 @@ export default function NewCreditApplicationForm({
           // `name` is the single display column every other screen reads, so
           // it has to be rebuilt whenever a name part changes — leaving it
           // stale would have the customer listed under their old name while
-          // the application showed the new one.
+          // the application showed the new one. Not for an institution: it is
+          // named by its company, and these boxes hold a contact person.
           if (
-            'firstName' in profilePatch ||
-            'middleName' in profilePatch ||
-            'lastName' in profilePatch
+            (data.applicantCustomerType || applicant.customerType) !== 'business' &&
+            ('firstName' in profilePatch ||
+              'middleName' in profilePatch ||
+              'lastName' in profilePatch)
           ) {
             profilePatch.name =
               [data.applicantFirstName, data.applicantLastName]
@@ -568,11 +570,18 @@ export default function NewCreditApplicationForm({
         // '' would otherwise coerce to 0 via the DTO's @Type(() => Number),
         // not "no down payment given".
         downPayment: data.downPayment || undefined,
+        // Docket NIG #105 — only while the box is offered: a monthly typed
+        // before the Price Use or the override changed must not ride along.
+        manualMonthlyInstallment: data.typedMonthlyOffered
+          ? data.manualMonthlyInstallment
+          : undefined,
         // Form-only: it exists so the schema can check the down payment
         // against the resolved total. The DTO whitelist would drop it
         // anyway, but sending a field the API never declares is noise.
         resolvedItemTotal: undefined,
         downPaymentFixed: undefined,
+        typedMonthlyOffered: undefined,
+        termMonths: undefined,
       })
       if (!result.success) {
         setServerError(result.message)

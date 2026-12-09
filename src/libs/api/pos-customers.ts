@@ -35,8 +35,12 @@ export const posCustomersApi = {
     }),
   get: (id: string) => api.get<Customer>(`/pos/customers/${id}`),
   create: (body: CreateCustomerInput) => api.post<Customer>('/pos/customers', body),
-  checkDuplicate: (params: { email?: string; phone?: string }) =>
-    api.get<DuplicateCheckResult>('/pos/customers/check-duplicate', params),
+  checkDuplicate: (params: {
+    email?: string
+    phone?: string
+    taxId?: string
+    companyName?: string
+  }) => api.get<DuplicateCheckResult>('/pos/customers/check-duplicate', params),
   update: (id: string, body: UpdateCustomerInput) =>
     api.patch<Customer>(`/pos/customers/${id}`, body),
   // Single-row co-maker writes, mirroring customersApi's: unlike `update`'s

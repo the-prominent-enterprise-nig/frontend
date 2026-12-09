@@ -212,6 +212,8 @@ export const PRICING_PROMOTION_HUB: PosHub = {
       href: '/pos/promo-codes',
       icon: Tag,
       permissions: [],
+      // The VIP coupon campaign pages (Docket NIG #123).
+      prefixes: ['/pos/promo-codes/'],
       subTabs: [
         {
           id: 'promo-codes',
@@ -375,6 +377,18 @@ export const CASH_RECEIPTS_HUB: PosHub = {
       ],
     },
     {
+      // Docket NIG #109 — every collection of the day across branches in one
+      // list: POS sales, Cash Invoices, credit collections and other receipts.
+      // A branch user reads their own branch's; Head Office reads every branch
+      // and corrects a line. Its edit pages (under /pos/cash-receipts-journal/)
+      // show no strip.
+      id: 'cash-receipts-journal',
+      label: 'Cash Receipts Journal',
+      href: '/pos/cash-receipts-journal',
+      icon: BookOpen,
+      permissions: [POS_PERMISSIONS.CASH_RECEIPTS_JOURNAL_READ],
+    },
+    {
       // Collected Funds History (client, 2026-10-26), formerly Undeposited
       // Funds; the route, id and permissions keep their old names. Accounting
       // keeps the Cash-in-Transit name for the GL account it reconciles against.
@@ -481,8 +495,9 @@ export const REPORTS_HUB: PosHub = {
     },
     {
       // Scenario 47 — gated like the page (pos:reports:read), deliberately not
-      // pos:transactions:read: these reports expose unit cost and margin, so a
-      // Cashier must not even see the tab.
+      // pos:transactions:read, so the tab follows the role's own reports access.
+      // Since NIG's UAT of 2026-11-09 branch staff hold it too: they read their
+      // own branch's figures with unit cost and margin dropped by the server.
       id: 'sales-reports',
       label: 'Sales Reports',
       href: '/pos/reports',

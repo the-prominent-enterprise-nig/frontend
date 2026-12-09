@@ -9,6 +9,7 @@ type Params = {
   status?: string
   supplierId?: string
   branchId?: string
+  warehouseId?: string
   search?: string
   dateFrom?: string
   dateTo?: string
@@ -22,6 +23,7 @@ export async function getPurchaseOrders(params: Params = {}) {
     status: params.status,
     supplierId: params.supplierId,
     branchId: params.branchId,
+    warehouseId: params.warehouseId,
     search: params.search,
     dateFrom: params.dateFrom,
     dateTo: params.dateTo,

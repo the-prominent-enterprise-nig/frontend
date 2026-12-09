@@ -34,7 +34,8 @@ export type CustomerType = z.infer<typeof CustomerTypeEnum>
 export const CUSTOMER_TYPE_LABELS: Record<CustomerType, string> = {
   individual: 'Individual',
   self_employed: 'Self-employed',
-  business: 'Business',
+  // Docket #117 — private companies and government offices alike.
+  business: 'Institution',
   employee: 'Employee',
 }
 
@@ -130,7 +131,8 @@ export interface CustomerBankAccount {
 
 export interface DuplicateCheckResult {
   duplicate: boolean
-  matchedField?: 'email' | 'phone'
+  /** Docket #117 — an institution is also matched on its TIN and company name. */
+  matchedField?: 'email' | 'phone' | 'taxId' | 'companyName'
   customer?: { id: string; name: string }
 }
 
@@ -180,6 +182,8 @@ export interface Customer {
    *  labels it Company name for a business and Employer otherwise. */
   companyName?: string | null
   businessCategory?: 'private' | 'government' | null
+  /** Docket #117 — individuals only; see INCOME_SOURCE_OPTIONS. */
+  incomeSources?: string[]
   employeeNumber?: string | null
   birthday?: string | null
   // Scenario 64 item 27 — the credit application mockup's CUSTOMER PROFILE
@@ -747,6 +751,9 @@ export interface CustomerLedger {
     totalBilled: number
     totalPaid: number
     totalRebates: number
+    /** Docket NIG #123 — settled by VIP coupons, not paid by the customer.
+     * Optional for a backend without it. */
+    totalVipCoupons?: number
     /** Billed amounts settled by a TPF partner rather than by the customer.
      * Kept out of totalPaid so that stays "money this customer paid", but
      * still deducted from outstanding — the customer owes nothing on a TPF

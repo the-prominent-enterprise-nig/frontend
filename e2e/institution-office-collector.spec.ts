@@ -184,6 +184,7 @@ async function createBuyer(
       name: `${PREFIX} ${buyer.label} ${stamp}`,
       customerType: buyer.customerType,
       ...(buyer.businessCategory ? { businessCategory: buyer.businessCategory } : {}),
+      ...(buyer.customerType === 'business' ? { taxId: '000-000-000-000' } : {}),
       barangayCode: BARANGAY,
       phone: `0917${stamp.toString().slice(-7)}`,
       coMakers: [

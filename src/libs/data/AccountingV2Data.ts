@@ -440,6 +440,8 @@ export interface ArTenderInput {
 
 export interface RecordArPaymentInput {
   amount: number
+  /** Docket NIG #123 — a VIP coupon taken off one monthly due. */
+  vipCouponSerial?: string
   paymentDate: string
   /** Collections override: judge rebate/penalty as of this earlier day; the receipt keeps paymentDate. */
   assessedAsOf?: string
@@ -622,6 +624,8 @@ export interface BulkPayInstallmentLineInput {
 
 export interface BulkRecordArPaymentInput {
   lines: BulkPayInstallmentLineInput[]
+  /** Docket NIG #123 — comes off the due in lines[0]. */
+  vipCouponSerial?: string
   paymentDate: string
   /** Collections override: judge rebate/penalty as of this earlier day; the receipt keeps paymentDate. */
   assessedAsOf?: string
@@ -1206,8 +1210,39 @@ export interface CustomerDepositSummary {
   available: number
   deposits: CustomerDepositRow[]
   applications: DepositApplicationRow[]
+  /** Docket NIG #104 — of `applied`, the part used as payment at POS Checkout. */
+  appliedAtPos?: number
+  /** Docket NIG #104 — each use at POS Checkout, newest first. */
+  posDraws?: CustomerDepositPosDrawRow[]
   /** Account id → what waiting requests hold on it. */
   pendingByAccount: Record<string, number>
+}
+/** Docket NIG #104 — the deposit used as payment at POS Checkout. A void or a
+ * full refund of the sale gives it back (REVERSED). */
+export interface CustomerDepositPosDrawRow {
+  id: string
+  status: 'APPLIED' | 'REVERSED'
+  /** What is still used (APPLIED), or what the void / last refund gave back
+   * (REVERSED). */
+  amount: number
+  /** What the sale first took from the deposit: amount + every give-back. */
+  appliedAmount?: number
+  /** Partial refunds that gave part of it back, oldest first. */
+  givenBack?: { id: string; amount: number; date: string; reason: string | null }[]
+  date: string
+  posTransactionId: string
+  /** The sale's Sales Invoice No. (or Delivery Receipt No.; the POS number
+   * only when neither was typed). */
+  invoiceNumber: string
+  /** Which number invoiceNumber is. */
+  invoiceLabel?: 'Sales Invoice No.' | 'Delivery Receipt No.' | 'POS No.'
+  branchName: string | null
+  /** Paid an in-house plan's down payment rather than a cash sale. */
+  downPayment: boolean
+  /** The deposit receipts' references it drew on. */
+  references: string[]
+  reversedAt: string | null
+  reverseReason: string | null
 }
 export const CustomerDeposits = {
   /** The CRM profile's Deposits card. */

@@ -22,6 +22,8 @@ import {
   prTotal,
 } from '../../purchase-requests/_components/PurchaseRequestList'
 import { procurementHref } from '../_lib/procurementHref'
+import { LocationCell } from './LocationCell'
+import { locationLabel } from '@/src/libs/format/locationLabel'
 import {
   MONO,
   STATUS_META,
@@ -46,8 +48,12 @@ const REQUEST_VIEWS: { label: string; value: RequestsView }[] = [
   { label: 'Cancelled', value: 'cancelled' },
 ]
 
-function openRequestsQuery(status: PurchaseRequestSummary['status'], enabled: boolean) {
-  const params = { status, limit: OPEN_LIMIT }
+function openRequestsQuery(
+  status: PurchaseRequestSummary['status'],
+  enabled: boolean,
+  warehouseId?: string
+) {
+  const params = { status, limit: OPEN_LIMIT, warehouseId }
   return {
     queryKey: ['purchase-requests', params],
     queryFn: () => getPurchaseRequests(params),
@@ -86,19 +92,22 @@ export function useOpenPurchaseRequests(
   onConverted?: () => void,
   /** The list's own switch to this Requests filter — a submit that
    * auto-converted lands on its Converted view. */
-  onShowRequests?: () => void
+  onShowRequests?: () => void,
+  /** The list's location filter — it narrows requests as well as orders. */
+  warehouseId?: string
 ): OpenPurchaseRequestsState {
   const [view, setView] = useState<RequestsView>('open')
   const actions = usePurchaseRequestActions(session, onConverted, () => {
     setView('converted')
     onShowRequests?.()
   })
-  const drafts = useQuery(openRequestsQuery('draft', !!session))
-  const submitted = useQuery(openRequestsQuery('submitted', !!session))
+  const drafts = useQuery(openRequestsQuery('draft', !!session, warehouseId))
+  const submitted = useQuery(openRequestsQuery('submitted', !!session, warehouseId))
   const past = useQuery(
     openRequestsQuery(
       view === 'cancelled' ? 'cancelled' : 'converted',
-      !!session && view !== 'open'
+      !!session && view !== 'open',
+      warehouseId
     )
   )
   const pages = [drafts.data?.data, submitted.data?.data]
@@ -159,6 +168,7 @@ function OpenRequestRow({
       <td className="px-4 py-[10px] text-[12.5px] text-[#3d3d4a]">
         {pr.supplier?.name ?? <span className="text-ink-subtle">—</span>}
       </td>
+      <td className="px-4 py-[10px] text-[12.5px] text-[#3d3d4a]">{locationLabel(pr.warehouse)}</td>
       <td className="px-4 py-[10px]">
         <StatusBadge status={pr.status} />
       </td>
@@ -278,6 +288,7 @@ function RequestsTableBody({
           <tr className={`${STOCK_TABLE_HEAD} border-b border-[#eeeef1] bg-[#fbfbfc]`}>
             <th className="px-4 py-[9px] text-left">Code</th>
             <th className="px-4 py-[9px] text-left">Supplier</th>
+            <th className="px-4 py-[9px] text-left">Location</th>
             <th className="px-4 py-[9px] text-left">Status</th>
             <th className="px-4 py-[9px] text-left">Branch</th>
             {showTotal && <th className="px-4 py-[9px] text-right">Total</th>}
@@ -356,6 +367,7 @@ export function RequestGridRows({
             <div role="cell" className="flex min-w-0 items-center gap-[9px] pl-1.5">
               <RequestSupplier pr={pr} />
             </div>
+            <LocationCell warehouse={pr.warehouse} />
             <div role="cell">
               <RequestStatus pr={pr} />
             </div>

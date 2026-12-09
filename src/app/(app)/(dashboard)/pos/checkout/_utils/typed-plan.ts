@@ -3,6 +3,7 @@
 // .prepareManualPlanLine and its coverage check), so the cashier hears it at
 // the till and not at Confirm.
 
+import { isZeroPercentPlan } from '@/src/libs/constants/financing'
 import { manilaDateOf, manilaToday } from '@/src/libs/format/manila-date'
 
 export const toCents = (n: number) => Math.round(n * 100)
@@ -37,6 +38,14 @@ export function coveringMonthly(saleAmount: number, downPayment: number, months:
   return Math.max(0, Math.ceil((toCents(saleAmount) - toCents(downPayment)) / months)) / 100
 }
 
+/** The rebate (per month) a typed plan gets when the cashier types none — the
+ * rule the server applies: none on a 0% plan, else 7.5% of the installment. */
+export function automaticRebate(monthly: number, months: number, financed: number): number {
+  if (!(monthly > 0) || !(months >= 1)) return 0
+  if (isZeroPercentPlan(monthly * months - financed, months)) return 0
+  return Math.round(monthly * 0.075 * 100) / 100
+}
+
 /** What is wrong with a typed plan, in words a cashier can act on, or null.
  * `skipCoverage` leaves out the two checks that weigh the plan against the sale
  * (part left to finance, the terms covering it) — for one item's share of a
@@ -49,6 +58,8 @@ export function typedPlanProblem(plan: {
   downPayment: number
   saleAmount: number
   skipCoverage?: boolean
+  /** The typed rebate, per month; blank or left out is the automatic one. */
+  rebate?: string
 }): string | null {
   const months = Number(plan.months)
   if (!Number.isInteger(months) || months < 1 || months > 60) {
@@ -57,6 +68,13 @@ export function typedPlanProblem(plan: {
   const monthly = Number(plan.monthly)
   if (!plan.monthly || !Number.isFinite(monthly) || monthly <= 0) {
     return 'Enter the monthly installment.'
+  }
+  if (plan.rebate) {
+    const rebate = Number(plan.rebate)
+    if (!Number.isFinite(rebate) || rebate < 0) return 'The rebate cannot be negative.'
+    if (toCents(rebate) > toCents(monthly)) {
+      return 'The rebate cannot be more than the monthly installment.'
+    }
   }
   if (!plan.firstDueDate || Number.isNaN(Date.parse(plan.firstDueDate))) {
     return 'Pick the first due date.'

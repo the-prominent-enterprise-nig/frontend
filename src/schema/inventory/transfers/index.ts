@@ -197,6 +197,11 @@ export const ReceiveTransferLineSchema = z
     // this line itself stays at 0.
     arrivedSerialNumberId: z.string().optional(),
     arrivedItemId: z.string().optional(),
+    // What isn't received: false = still coming (stays open), true = never
+    // on the truck — goes back to the source with this receipt.
+    notDelivered: z.boolean().optional(),
+    // Form-only — a repair unit must arrive; it can't be marked not delivered.
+    repairUnit: z.boolean().optional(),
   })
   .refine((d) => d.quantityReceived <= d.dispatchedQty, {
     message: 'Cannot receive more than what was dispatched',
@@ -323,6 +328,11 @@ const TransferLineSchema = z.object({
   // already wraps these in Number().
   quantity: z.coerce.number(),
   receivedQuantity: z.coerce.number().nullable().optional(),
+  /** Units marked not delivered at receipt — back at the source. */
+  returnedQuantity: z.coerce.number().nullable().optional(),
+  /** The unit was in repair when picked — it has to arrive (its ticket
+   * follows the transfer). */
+  repairUnit: z.boolean().optional(),
   serialNumberId: z.string().nullable().optional(),
   serialNumber: z
     .object({
@@ -361,7 +371,8 @@ const TransferLineSchema = z.object({
 export const TransferSummarySchema = z.object({
   id: z.string(),
   status: TransferStatusSchema,
-  transferNumber: z.string().optional(),
+  // Null until dispatch — the ST number is drawn when the request ships.
+  transferNumber: z.string().nullable().optional(),
   fromWarehouse: TransferWarehouseSchema.optional(),
   toWarehouse: TransferWarehouseSchema.optional(),
   transferDate: z.string().optional(),

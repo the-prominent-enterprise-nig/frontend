@@ -111,16 +111,23 @@ function SerialStatusPill({
 
 // A unit an open transfer already claims (requested through partially
 // received) — says which one, so it's clear why the row can't be consigned.
-function OpenTransferChip({ number }: { number: string }): React.JSX.Element {
+function OpenTransferChip({
+  transfer,
+}: {
+  transfer: { id?: string; transferNumber: string | null }
+}): React.JSX.Element {
+  // A request not yet dispatched has no ST number; link it by id.
+  const key = transfer.transferNumber ?? transfer.id ?? ''
+  const label = transfer.transferNumber ?? 'a stock request'
   return (
     <Tooltip label="Open this transfer">
       <Link
-        href={`/inventory/stock-transaction?tab=transfers&transfer=${encodeURIComponent(number)}`}
+        href={`/inventory/stock-transaction?tab=transfers&transfer=${encodeURIComponent(key)}`}
         onClick={(e) => e.stopPropagation()}
         className={`${MONO} inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[#f1ebfb] px-2 py-0.5 text-[11.5px] font-medium text-[#5b21b6] hover:bg-[#e6dcf8]`}
       >
         <ArrowRightLeft className="h-3 w-3" />
-        On {number}
+        On {label}
       </Link>
     </Tooltip>
   )
@@ -892,7 +899,7 @@ export default function SerialNumberList({
                                   />
                                 )}
                                 {serial.openTransfer && (
-                                  <OpenTransferChip number={serial.openTransfer.transferNumber} />
+                                  <OpenTransferChip transfer={serial.openTransfer} />
                                 )}
                               </div>
                             </td>

@@ -56,6 +56,8 @@ import {
   itemLookup,
   createTransaction,
   addPayment,
+  applyCustomerDeposit,
+  getCustomerDepositBalance,
   validatePromoCode,
   parkSale,
   searchCustomersAndEmployees,
@@ -91,6 +93,7 @@ import {
   type SerialNumberRecord,
   type PosPriceUseType,
 } from '../_actions/pos-actions'
+import type { CustomerDepositBalance } from '../_actions/pos-actions'
 import { useNotificationsSocket } from '@/src/libs/hooks/useNotificationsSocket'
 import { SearchCombobox, type SearchComboboxOption } from '@/src/components/ui/SearchCombobox'
 import {
@@ -141,8 +144,20 @@ import {
 import UnitDetails, { type OverrideUnit } from './_components/OverrideUnitDetails'
 import CheckoutCard, { CheckoutSteps, type CheckoutStep } from './_components/CheckoutCard'
 import TypedPlanPanel from './_components/TypedPlanPanel'
-import { toCents, dateInputFromToday, coveringMonthly, typedPlanProblem } from './_utils/typed-plan'
+import {
+  automaticRebate,
+  toCents,
+  dateInputFromToday,
+  coveringMonthly,
+  typedPlanProblem,
+} from './_utils/typed-plan'
 import { applicationFmiNote, fmiDateProblem, longDate } from './_utils/application-fmi'
+import {
+  applyApplicationPrice,
+  hasOwnPrice,
+  releaseApplication,
+  type ApplicationMark,
+} from './_utils/application-price'
 import { shareByAmount, splitDownPayment, type DpRow } from './_utils/down-payment-groups'
 import CopyAmountButton from './_components/CopyAmountButton'
 import SearchableSelect from '@/src/components/ui/SearchableSelect'
@@ -163,6 +178,9 @@ import {
   type WithholdingRow,
 } from './_utils/withholding'
 import DeliverySection from './_components/DeliverySection'
+import VipCouponBox from '@/src/components/pos/VipCouponBox'
+import type { VipCouponCheck } from '@/src/libs/data/VipCouponData'
+import { checkoutCouponTarget } from '@/src/libs/pos/vip-coupon-target'
 import TenderPanel from './_components/TenderPanel'
 import PaymentAmountFields, { ReferenceField } from './_components/PaymentAmountFields'
 import { PillCombobox, PillSelect } from './_components/PillInputs'
@@ -351,6 +369,11 @@ interface CartLine {
    * tell "stale auto-fill, safe to recompute" apart from "an entry that
    * must never be silently overwritten". */
   downPaymentAutoForPriceListItemId?: string | null
+  /** The cashier changed the plan's term / down payment on this sale. Kept on
+   * the line so a parked sale remembers it, and a credit application filling the
+   * plan again does not put its own figure back. */
+  tillTerm?: boolean
+  tillDownPayment?: boolean
   /** Scenario 71 — the cashier typed this in-house installment line's plan
    * instead of taking a Financing Term or rate-card one. Then the fields below
    * carry it (as typed, so a half-filled box stays as it is) and the down
@@ -358,8 +381,14 @@ interface CartLine {
   manualPlan?: boolean
   manualTermInput?: string
   manualMonthlyInput?: string
+  /** The typed plan's rebate per month (Docket NIG #118), the same on every
+   * line of the plan. Undefined = the automatic one. */
+  manualRebateInput?: string
   /** yyyy-mm-dd — the first installment's due date (FMI). */
   firstDueDateInput?: string
+  /** Docket NIG #105 — the credit application this line's price and plan came
+   * from; taking it off the sale gives them back. */
+  fromApplication?: ApplicationMark
 }
 
 // ─── Typed installment plans (Scenario 71) ────────────────────────────────────
@@ -371,6 +400,7 @@ function withoutTypedPlan(l: CartLine): CartLine {
     manualPlan: false,
     manualTermInput: undefined,
     manualMonthlyInput: undefined,
+    manualRebateInput: undefined,
     firstDueDateInput: undefined,
   }
 }
@@ -389,6 +419,7 @@ const PAYMENT_LABELS: Record<PosPaymentMethod, string> = {
   tpf: 'TPF Settlement',
   qr: 'QR',
   custom: 'Custom',
+  customer_deposit: 'Customer Deposit',
 }
 
 /** Payment methods withheld from the till (client, 2026-10-01 — "just hide
@@ -780,6 +811,10 @@ const DR_SALE_ERRORS: Record<string, string> = {
     'A delivery receipt’s sale is cash or charge only for now — switch the lines off installment, or unlink the delivery receipt.',
 }
 
+const NO_CUSTOMER_DEPOSIT: CustomerDepositBalance = { canChooseBranch: false, branches: [] }
+/** The Head Office branch picker's "All branches" option. */
+const ALL_DEPOSIT_BRANCHES = 'all'
+
 export default function CheckoutPage() {
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -1101,6 +1136,8 @@ export default function CheckoutPage() {
   // Form 2307). The card is offered only on a plain cash sale to one; the
   // customer then pays the total LESS what they withhold.
   const [hasWht, setHasWht] = useState(false)
+  // Docket NIG #123 — the VIP coupon the cashier applied to this sale.
+  const [vipCoupon, setVipCoupon] = useState<VipCouponCheck | null>(null)
   const [whtRows, setWhtRows] = useState<WithholdingRow[]>([])
   const whtKeyRef = useRef(0)
 
@@ -1209,6 +1246,18 @@ export default function CheckoutPage() {
   // its own top-level toggle since it isn't a payment mode a line can pick.
   const [saleMode, setSaleMode] = useState<'sale' | 'reserve'>('sale')
 
+  // Docket NIG #104 — the picked customer's unapplied deposit (null = the
+  // lookup failed, which is not the same as none), and whether the cashier
+  // has applied it to this sale.
+  const [customerDeposit, setCustomerDeposit] = useState<CustomerDepositBalance | null>(
+    NO_CUSTOMER_DEPOSIT
+  )
+  // Head Office only: the branch whose deposit to use ('' = every branch).
+  const [depositBranchId, setDepositBranchId] = useState('')
+  const [customerDepositLoading, setCustomerDepositLoading] = useState(false)
+  const customerDepositRequestRef = useRef(0)
+  const [depositOn, setDepositOn] = useState(false)
+
   // Installment financing — financingTerms is shared (fetched once), but
   // the term/down-payment/preview a cashier picks are per cart LINE now,
   // not one global selection, so a cart can finance different items under
@@ -1271,13 +1320,18 @@ export default function CheckoutPage() {
       // installment lines to match this set EXACTLY, so the picker has to be
       // able to tell which applications can actually be used with the cart
       // in front of the cashier.
-      items: { itemId: string; itemName: string }[]
+      items: { itemId: string; itemName: string; customPrice?: number | null }[]
+      /** Docket NIG #105 — the term's months and the typed monthly. */
+      termMonths?: number | null
+      manualMonthlyInstallment?: number | null
       // The terms the customer agreed to and the owner approved. Carried so
       // selecting an application can fill the cart's own term/down payment
       // in, rather than the cashier re-keying figures that were already
       // agreed — and possibly keying different ones.
       financingTermId?: string | null
       downPayment?: number | null
+      /** The application's "PPD rebate", per month (Docket NIG #118). */
+      ppdRebate?: number | null
       /** The FMI date on the application — the first installment's due date
        *  for a rate-card plan sold on it (the server decides; see
        *  applicationFmiNote). */
@@ -1519,6 +1573,9 @@ export default function CheckoutPage() {
     /** The part of what was tendered that was the delivery fee (handed over in
      * cash with the sale). It is on the fee's own CR, so it is not the sale's. */
     feeInPayments?: number
+    /** Docket NIG #104 — paid from the customer's deposit; no money changed
+     * hands at this register for it. */
+    depositApplied?: number
     journalEntryId?: string | null
     arInvoiceId?: string | null
     salesInvoiceNumber?: string | null
@@ -2197,16 +2254,17 @@ export default function CheckoutPage() {
   // Zero is a different situation from "none exist": the cashier has
   // applications but none usable here, so raising one is the way forward
   // rather than picking from a list where every row is marked as not matching.
-  const matchingCreditApplicationCount = (() => {
+  const matchingCreditApplications = (() => {
     const cartItemIds = new Set(inhouseInstallmentCartLines.map((l) => l.itemId))
-    if (cartItemIds.size === 0) return 0
+    if (cartItemIds.size === 0) return []
     return approvedCreditApplications.filter((a) => {
       const appItemIds = new Set(a.items.map((i) => i.itemId))
       return (
         appItemIds.size === cartItemIds.size && [...appItemIds].every((id) => cartItemIds.has(id))
       )
-    }).length
+    })
   })()
+  const matchingCreditApplicationCount = matchingCreditApplications.length
 
   const creditApplicationOptions = (() => {
     const cartItemIds = new Set(inhouseInstallmentCartLines.map((l) => l.itemId))
@@ -2230,14 +2288,20 @@ export default function CheckoutPage() {
       ({ value, label }) => ({ value, label })
     )
   })()
-  // Institutional (business) customers under the government sub-category
-  // skip the credit application requirement entirely — a private business
-  // or an individual customer still needs one for every installment sale.
-  const isGovernmentInstitutionalCustomer =
-    selectedCustomer?.customerType === 'business' &&
-    selectedCustomer?.businessCategory === 'government'
+  // An institution (a private company or a government office alike, Docket
+  // #117) skips the credit application requirement entirely — an individual
+  // customer still needs one for every installment sale.
+  const isInstitutionalCustomer = selectedCustomer?.customerType === 'business'
+  // It may still use one it has, when that covers this cart. One for other items
+  // is picked by itself when it is the only one on file; sending it would have
+  // the sale refused over an application it does not need.
+  const institutionUsesApplication = isInstitutionalCustomer && matchingCreditApplicationCount > 0
+  const saleCreditApplicationId =
+    isInstitutionalCustomer && !matchingCreditApplications.some((a) => a.id === creditApplicationId)
+      ? ''
+      : creditApplicationId
   // Scenario 60 — an employee-tagged customer can waive the down-payment
-  // floor and the credit-application requirement the same way a government
+  // floor and the credit-application requirement the same way an
   // institutional customer already does, but only once the cashier
   // explicitly checks the box below (employeeApplianceLoanChecked) rather
   // than automatically on every sale to that customer.
@@ -2248,14 +2312,14 @@ export default function CheckoutPage() {
   // floor: an Employee Appliance Loan's down payment is optional (Chloe,
   // development) and so is an X-Deal's cash portion (Scenario 68).
   // Scenario 71 — a credit application can be waived on an ordinary in-house
-  // installment sale; an X-Deal, an Employee Appliance Loan and a government
+  // installment sale; an X-Deal, an Employee Appliance Loan and an
   // institution already need none, so there is nothing to waive for them.
   const canWaiveCreditApplication =
     !!selectedCustomer &&
     inhouseInstallmentCartLines.length > 0 &&
     !employeeApplianceLoanActive &&
     !xDealActive &&
-    !isGovernmentInstitutionalCustomer
+    !isInstitutionalCustomer
   const creditApplicationWaivedActive = creditApplicationWaived && canWaiveCreditApplication
   // Scenario 71 — overriding needs the same conditions as waiving (there has to be an
   // in-house installment line to attach an application to, and a customer who needs one).
@@ -2387,7 +2451,8 @@ export default function CheckoutPage() {
     const split = splitDownPayment(planRows, total, { allowZero: true })
     if (!split.ok) return
     // Leaving the box as it was (a click in and out) is not an edit.
-    if (Math.abs(total - planDownPayment) > 0.004) posEditedRef.current.dp = true
+    const changed = Math.abs(total - planDownPayment) > 0.004
+    if (changed) posEditedRef.current.dp = true
     setCart((prev) =>
       prev.map((l) =>
         split.byLine.has(l.lineId)
@@ -2396,6 +2461,7 @@ export default function CheckoutPage() {
               downPaymentInput: split.byLine.get(l.lineId)!.toFixed(2),
               // An explicit entry — no later Price Use change may recompute it.
               downPaymentAutoForPriceListItemId: undefined,
+              ...(changed && { tillDownPayment: true }),
             }
           : l
       )
@@ -2599,9 +2665,75 @@ export default function CheckoutPage() {
   }, [whtEligible, hasWht, whtRows.length])
   const updateWhtRow = (key: number, patch: Partial<WithholdingRow>) =>
     setWhtRows((rows) => rows.map((r) => (r.key === key ? { ...r, ...patch } : r)))
+  // Docket NIG #123 — a VIP coupon is not handed over: it comes off the cash
+  // lines, else the in-house down payment. The sale total stays as it is.
+  const vipEligible =
+    saleMode === 'sale' &&
+    !isOffline &&
+    !xDealActive &&
+    !employeeApplianceLoanActive &&
+    tpfInstallmentCartLines.length === 0 &&
+    !fromTab?.posTransactionId &&
+    cart.length > 0 &&
+    !!selectedCustomer
+  // A coupon is one customer's: another customer never inherits it.
+  const appliedCoupon =
+    vipEligible && vipCoupon?.customerId === selectedCustomer?.id ? vipCoupon : null
+  const couponTarget = appliedCoupon
+    ? checkoutCouponTarget(appliedCoupon, {
+        total: totalAmount,
+        cashDue: Math.round((cashLinesTotal - withheldTotal) * 100) / 100,
+        downPayment: installmentDownPaymentsTotal,
+      })
+    : null
+  const couponProblem = couponTarget && 'problem' in couponTarget ? couponTarget.problem : null
+  const couponUse = couponTarget && 'usage' in couponTarget ? couponTarget : null
+  const couponOnCash = couponUse?.usage === 'cash_sale' ? couponUse.amount : 0
+  const couponOnDownPayment = couponUse?.usage === 'down_payment' ? couponUse.amount : 0
+  const couponTotal = couponOnCash + couponOnDownPayment
   const regularTenderTarget =
-    Math.round((cashLinesTotal - withheldTotal + tpfCollectedAtRegister) * 100) / 100
-  const tenderTarget = Math.round((regularTenderTarget + installmentDownPaymentsTotal) * 100) / 100
+    Math.round((cashLinesTotal - withheldTotal - couponOnCash + tpfCollectedAtRegister) * 100) / 100
+  const tenderTarget =
+    Math.round((regularTenderTarget + installmentDownPaymentsTotal - couponOnDownPayment) * 100) /
+    100
+
+  // Docket NIG #104 — the customer's deposit, applied, pays what is due now
+  // (a cash sale's total, an in-house plan's down payment) up to that and no
+  // more; the cash/card rows only cover what is left (payTarget). Not on a TPF
+  // or X-Deal cart, in reserve mode or offline. "Total due now" stays the
+  // sale's own figure.
+  const depositEligible =
+    saleMode === 'sale' &&
+    !isOffline &&
+    !xDealActive &&
+    tpfInstallmentCartLines.length === 0 &&
+    !!selectedCustomer &&
+    tenderTarget > 0
+  // Why the deposit box shows but no Apply button will: said in the box, so
+  // the cashier doesn't go looking for it. An empty cart says nothing yet.
+  const depositBlockedReason = xDealActive
+    ? "Can't be used on an X-Deal sale."
+    : tpfInstallmentCartLines.length > 0
+      ? "Can't be used on a TPF sale."
+      : cart.length > 0 && tenderTarget <= 0
+        ? "Nothing is due at checkout on this sale, so it can't be used here."
+        : null
+  const depositBranches = customerDeposit?.branches ?? []
+  const usableDeposits = depositBranchId
+    ? depositBranches.filter((b) => b.branchId === depositBranchId)
+    : depositBranches
+  const depositAvailable =
+    Math.round(usableDeposits.reduce((sum, b) => sum + b.available, 0) * 100) / 100
+  const depositOldestDate = usableDeposits[0]?.oldestDate ?? null
+  const depositCap = depositEligible
+    ? Math.round(Math.min(depositAvailable, tenderTarget) * 100) / 100
+    : 0
+  const depositUsed = depositOn ? depositCap : 0
+  const payTarget = Math.round((tenderTarget - depositUsed) * 100) / 100
+  const depositCoversAll = depositUsed > 0 && payTarget <= 0.009
+  // The mockup's wording: a down payment when the cart has no cash lines.
+  const depositPaysDownPayment =
+    inhouseInstallmentCartLines.length > 0 && cashCartLines.length === 0
 
   // CR Number (collection receipt) is optional, a down payment's included
   // (Oct 29 UAT POS-14). A payment's own reference stays required where it
@@ -2636,13 +2768,13 @@ export default function CheckoutPage() {
   const feeInPaymentBox =
     saleMode === 'sale' &&
     !isOffline &&
-    tenderTarget > 0 &&
+    payTarget > 0 &&
     deliveryFeeAmount > 0 &&
     delivery.tender === 'cash_on_hand' &&
     payments.some((p) => canGiveChange(p, firstRowIsCheck))
       ? deliveryFeeAmount
       : 0
-  const paymentBoxTarget = Math.round((tenderTarget + feeInPaymentBox) * 100) / 100
+  const paymentBoxTarget = Math.round((payTarget + feeInPaymentBox) * 100) / 100
 
   const totalPaid = Math.round(payments.reduce((s, p) => s + (p.amount || 0), 0) * 100) / 100
   const balance = Math.max(0, Math.round((paymentBoxTarget - totalPaid) * 100) / 100)
@@ -2654,7 +2786,7 @@ export default function CheckoutPage() {
   // pure-TPF cart: their down payment is recorded inside the create request,
   // under the one method Item Payment Mode describes.
   const mixedPaymentAllowed =
-    saleMode === 'sale' && !isOffline && !xDealActive && !isPureTpfCart && tenderTarget > 0
+    saleMode === 'sale' && !isOffline && !xDealActive && !isPureTpfCart && payTarget > 0
   const mixedPaymentActive = saleMode === 'sale' && payments.length > 1
   const tenderChoices = availableTenders(enabledPaymentMethods)
   const firstRowTender: DeliveryFeeTender = (() => {
@@ -2684,7 +2816,7 @@ export default function CheckoutPage() {
   const paymentIssues = mixedPaymentActive
     ? mixedPaymentIssues({
         payments,
-        tenderTarget,
+        tenderTarget: payTarget,
         balance,
         transactionCr: saleHasDownPayment,
         reference: (p, i) => ({
@@ -2816,6 +2948,22 @@ export default function CheckoutPage() {
           })
         : noActiveTermMessage(uniqueInhouseRules[0])
       : null
+  // Docket NIG #118 — the picked application fills the plan. Any of it may be
+  // changed, and "Type the terms yourself" stays.
+  const pickedApplication =
+    !skipsCreditApplication && !creditApplicationOverriddenActive
+      ? (approvedCreditApplications.find((a) => a.id === creditApplicationId) ?? null)
+      : null
+  /** Its rebate, while the plan is on the term it was written for. */
+  const applicationRebate =
+    pickedApplication?.ppdRebate != null &&
+    (!pickedApplication.financingTermId || pickedApplication.financingTermId === planTermId)
+      ? pickedApplication.ppdRebate
+      : null
+  const typedRebateShares = (() => {
+    const typed = planTyped ? inhouseInstallmentCartLines[0]?.manualRebateInput : undefined
+    return typed ? shareByAmount(planRows, Number(typed)) : null
+  })()
   const typedPlanBlockedNames = [
     ...new Set(inhouseRulesList.filter((r) => !r.allowTypedPlan).map((r) => r.name)),
   ]
@@ -3003,17 +3151,11 @@ export default function CheckoutPage() {
   // explicitly choose Cash or Credit/Debit first (installmentPaymentMethod)
   // rather than silently defaulting to whatever's first configured.
   useEffect(() => {
-    if (saleMode !== 'sale' || tenderTarget <= 0 || payments.length > 0) return
+    if (saleMode !== 'sale' || payTarget <= 0 || payments.length > 0) return
     if (installmentCartLines.length > 0 && !installmentPaymentMethod) return
     addPaymentRow()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    saleMode,
-    tenderTarget,
-    payments.length,
-    installmentCartLines.length,
-    installmentPaymentMethod,
-  ])
+  }, [saleMode, payTarget, payments.length, installmentCartLines.length, installmentPaymentMethod])
 
   // Symmetric cleanup: if every cart line moves off cash/TPF (e.g. the last
   // one gets switched to installment), the row the effect above added must
@@ -3021,9 +3163,9 @@ export default function CheckoutPage() {
   // block below and shows a stale, meaningless "Total Tendered" for a bucket
   // that no longer has anything in it.
   useEffect(() => {
-    if (saleMode !== 'sale' || tenderTarget > 0 || payments.length === 0) return
+    if (saleMode !== 'sale' || payTarget > 0 || payments.length === 0) return
     setPayments([])
-  }, [saleMode, tenderTarget, payments.length])
+  }, [saleMode, payTarget, payments.length])
 
   // Scenario 37 — keep every payment row that's still on its default (the
   // cashier hasn't picked a different method from the row's own dropdown)
@@ -3249,9 +3391,14 @@ export default function CheckoutPage() {
               items: approvedOnly.map((i) => ({
                 itemId: i.itemId,
                 itemName: i.item?.name ?? '—',
+                customPrice: i.customPrice != null ? Number(i.customPrice) : null,
               })),
+              termMonths: a.financingTerm?.termMonths ?? null,
+              manualMonthlyInstallment:
+                a.manualMonthlyInstallment != null ? Number(a.manualMonthlyInstallment) : null,
               financingTermId: a.financingTermId ?? null,
               downPayment: a.downPayment != null ? Number(a.downPayment) : null,
+              ppdRebate: a.ppdRebate != null ? Number(a.ppdRebate) : null,
               firstDueDate: a.firstDueDate ?? null,
             }
           })
@@ -3309,6 +3456,26 @@ export default function CheckoutPage() {
   useEffect(() => {
     setDismissedApplicationIds(new Set())
   }, [selectedCustomerId])
+  // Docket NIG #104 — the customer's deposit, looked up on pick (same stale-
+  // response guard as the credit applications above). A new customer starts
+  // with the deposit not applied.
+  useEffect(() => {
+    const requestId = ++customerDepositRequestRef.current
+    setDepositOn(false)
+    setDepositBranchId('')
+    if (!selectedCustomerId || isOffline) {
+      setCustomerDeposit(NO_CUSTOMER_DEPOSIT)
+      setCustomerDepositLoading(false)
+      return
+    }
+    setCustomerDeposit(NO_CUSTOMER_DEPOSIT)
+    setCustomerDepositLoading(true)
+    getCustomerDepositBalance(selectedCustomerId).then((res) => {
+      if (requestId !== customerDepositRequestRef.current) return
+      setCustomerDepositLoading(false)
+      setCustomerDeposit(res.success && res.data ? res.data : null)
+    })
+  }, [selectedCustomerId, isOffline])
   useEffect(() => {
     const requestId = ++customerApplicationsRequestRef.current
     if (!selectedCustomerId) {
@@ -3520,6 +3687,40 @@ export default function CheckoutPage() {
     applyCreditApplicationTerms(creditApplicationId)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [creditApplicationId, inhouseInstallmentCartLines.length, approvedCreditApplications])
+
+  // Docket NIG #105 — the picked application's own price shows on the cart in
+  // place of the list price, with its down payment and typed monthly; taken off
+  // the sale (or the sale gone to cash or TPF), the list price comes back.
+  useEffect(() => {
+    const activeId = skipsCreditApplication ? '' : creditApplicationId
+    const application = approvedCreditApplications.find((a) => a.id === activeId)
+    const listPriceOf = (l: CartLine) =>
+      l.priceUseTypeId ? resolvedPrices[resolutionKey(l.itemId, l.priceUseTypeId)] : undefined
+    const fmi = application?.firstDueDate?.slice(0, 10) ?? ''
+    const fmiUsable =
+      fmi >= dateInputFromToday({}) && fmi <= dateInputFromToday({ days: 366 }) ? fmi : ''
+    setCart((prev) => {
+      const released = releaseApplication(prev, activeId, listPriceOf)
+      // Waits for the list prices, which the line keeps as what it was
+      // overridden from.
+      if (!application || isResolvingPrices) return released
+      return applyApplicationPrice(released, application, {
+        saleAmountOf,
+        listPriceOf,
+        typedAllowed: planAllowsTypedPlan,
+        firstDueDate: fmiUsable,
+      })
+    })
+    // Re-run on the cart so a line added or restored later is priced too; both
+    // helpers hand the same cart back when there is nothing to change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    cart,
+    creditApplicationId,
+    approvedCreditApplications,
+    skipsCreditApplication,
+    isResolvingPrices,
+  ])
 
   useEffect(() => {
     for (const line of installmentCartLines) {
@@ -3821,9 +4022,28 @@ export default function CheckoutPage() {
         exceptionNote: exceptionNote.trim() || undefined,
       })
     }
+    // Docket NIG #105 — with an override in the cart, the till's down payment
+    // and typed monthly go along; typed months pick the matching term.
+    const typedHolder = planTyped ? inhouseInstallmentCartLines[0] : undefined
+    const draftTermId = typedHolder
+      ? financingTerms.find((t) => t.termMonths === Number(typedHolder.manualTermInput))?.id
+      : planTermId || undefined
+    const draftPlan = inhouseInstallmentCartLines.some((l) => l.priceOverridden)
+      ? {
+          financingTermId: draftTermId,
+          ...(typedHolder || draftTermId ? { downPayment: planDownPayment.toFixed(2) } : {}),
+          ...(typedHolder
+            ? {
+                manualMonthlyInstallment: planTypedMonthly.toFixed(2),
+                firstDueDate: typedHolder.firstDueDateInput,
+              }
+            : {}),
+        }
+      : {}
     localStorage.setItem(
       'credit_application_draft',
       JSON.stringify({
+        ...draftPlan,
         applicantCustomerId: selectedCustomer?.id,
         items: inhouseInstallmentCartLines.map((l) => ({
           itemId: l.itemId,
@@ -3836,6 +4056,10 @@ export default function CheckoutPage() {
           // Nov UAT — the application takes a ₱0 down payment only when an
           // item on it was price-overridden, so the cart's override goes along.
           priceOverridden: l.priceOverridden === true ? true : undefined,
+          // Docket NIG #105 — and the price it was overridden to.
+          ...(l.priceOverridden
+            ? { overridePrice: true, customPrice: String(Math.round(l.unitPrice * 100) / 100) }
+            : {}),
           // Item 29 — so the form's unit picker shows that unit, and offers
           // one for a serial line whose unit was not picked yet.
           serialNumberLabel: l.serialNumberLabel,
@@ -4478,10 +4702,15 @@ export default function CheckoutPage() {
     /** The list to look the application up in. The auto-apply below calls
      * this from inside the fetch that produced the list, before React has
      * committed it to state, so it has to pass its own copy. */
-    from?: typeof approvedCreditApplications
+    from?: typeof approvedCreditApplications,
+    /** The cashier picked the application, asking for ITS figures. */
+    startOver = false
   ) {
     const application = (from ?? approvedCreditApplications).find((a) => a.id === applicationId)
     if (!application) return
+    // Docket NIG #105 — one with its own price brings it all (price, down
+    // payment, monthly) in the effect below.
+    if (hasOwnPrice(application)) return
     // Not a plan the cashier typed — those stay as typed (Scenario 71).
     const lines = inhouseInstallmentCartLines.filter((l) => !l.manualPlan)
     if (lines.length === 0) return
@@ -4520,13 +4749,14 @@ export default function CheckoutPage() {
 
     // The application only fills in what the cashier has not changed (see
     // posEditedRef) — their figure, higher or lower, is the one that stands.
-    const keepTerm = posEditedRef.current.term
-    const keepDownPayment = posEditedRef.current.dp
+    const keepTerm = !startOver && (posEditedRef.current.term || lines.some((l) => l.tillTerm))
+    const keepDownPayment =
+      !startOver && (posEditedRef.current.dp || lines.some((l) => l.tillDownPayment))
     if (keepTerm && keepDownPayment) return
     setCart((prev) =>
       prev.map((l) => {
         if (!lines.some((x) => x.lineId === l.lineId)) return l
-        let next = l
+        let next = startOver ? { ...l, tillTerm: undefined, tillDownPayment: undefined } : l
         if (!keepTerm && application.financingTermId) {
           next = { ...next, financingTermId: application.financingTermId }
         }
@@ -4590,6 +4820,15 @@ export default function CheckoutPage() {
    * the cashier edits a plan instead of starting from a blank. */
   function startTypedPlan(lineIds: string[]) {
     const ids = new Set(lineIds)
+    // The date entered on the sale, else the application's while it can still be
+    // used, else a month out; the application's rebate, else the automatic one.
+    const applicationDate =
+      pickedApplication?.firstDueDate &&
+      applicationFmiNote(pickedApplication.firstDueDate)?.warn === false
+        ? pickedApplication.firstDueDate.slice(0, 10)
+        : null
+    const enteredDate = fmiDateInput && !fmiDateProblem(fmiDateInput) ? fmiDateInput : null
+    const firstDueDate = enteredDate ?? applicationDate ?? dateInputFromToday({ months: 1 })
     setCart((prev) =>
       prev.map((l) => {
         if (!ids.has(l.lineId)) return l
@@ -4610,7 +4849,8 @@ export default function CheckoutPage() {
           manualPlan: true,
           manualTermInput: String(months),
           manualMonthlyInput: monthly.toFixed(2),
-          firstDueDateInput: dateInputFromToday({ months: 1 }),
+          manualRebateInput: applicationRebate?.toFixed(2),
+          firstDueDateInput: firstDueDate,
           downPaymentInput: downPayment.toFixed(2),
           downPaymentAutoForPriceListItemId: undefined,
         }
@@ -4623,7 +4863,11 @@ export default function CheckoutPage() {
     patch: Partial<
       Pick<
         CartLine,
-        'manualTermInput' | 'manualMonthlyInput' | 'firstDueDateInput' | 'downPaymentInput'
+        | 'manualTermInput'
+        | 'manualMonthlyInput'
+        | 'manualRebateInput'
+        | 'firstDueDateInput'
+        | 'downPaymentInput'
       >
     >
   ) {
@@ -4676,7 +4920,11 @@ export default function CheckoutPage() {
     patch: Partial<
       Pick<
         CartLine,
-        'manualTermInput' | 'manualMonthlyInput' | 'firstDueDateInput' | 'downPaymentInput'
+        | 'manualTermInput'
+        | 'manualMonthlyInput'
+        | 'manualRebateInput'
+        | 'firstDueDateInput'
+        | 'downPaymentInput'
       >
     >
   ) {
@@ -4723,6 +4971,7 @@ export default function CheckoutPage() {
             (!!l.manualPlan !== !!holder.manualPlan ||
               (holder.manualPlan
                 ? l.manualTermInput !== holder.manualTermInput ||
+                  l.manualRebateInput !== holder.manualRebateInput ||
                   l.firstDueDateInput !== holder.firstDueDateInput
                 : (l.financingTermId ?? '') !== (holder.financingTermId ?? ''))))
       )
@@ -4750,6 +4999,7 @@ export default function CheckoutPage() {
               financingTermId: undefined,
               manualPlan: true,
               manualTermInput: holder.manualTermInput,
+              manualRebateInput: holder.manualRebateInput,
               firstDueDateInput: holder.firstDueDateInput,
               manualMonthlyInput: coveringMonthly(sale, dp, months).toFixed(2),
             }
@@ -4862,6 +5112,7 @@ export default function CheckoutPage() {
           manualPlan: true,
           manualTermInput: '1',
           manualMonthlyInput: coveringMonthly(sale, downPayment, 1).toFixed(2),
+          manualRebateInput: undefined,
           firstDueDateInput: dateInputFromToday({ days: 60 }),
           downPaymentInput: downPayment.toFixed(2),
           downPaymentAutoForPriceListItemId: undefined,
@@ -4881,6 +5132,7 @@ export default function CheckoutPage() {
               ...withoutTypedPlan(l),
               downPaymentInput: undefined,
               downPaymentAutoForPriceListItemId: undefined,
+              tillDownPayment: undefined,
             }
           : l
       )
@@ -5608,7 +5860,7 @@ export default function CheckoutPage() {
     if (
       inhouseInstallmentCartLines.length > 0 &&
       !creditApplicationId &&
-      !isGovernmentInstitutionalCustomer &&
+      !isInstitutionalCustomer &&
       !skipsCreditApplication
     ) {
       setError(
@@ -5651,6 +5903,7 @@ export default function CheckoutPage() {
           firstDueDate: holder.firstDueDateInput,
           downPayment: planDownPayment,
           saleAmount: planSaleAmount,
+          rebate: holder.manualRebateInput,
         })
       if (problem) {
         setError(problem)
@@ -5674,7 +5927,12 @@ export default function CheckoutPage() {
     // Down payment — forced explicit choice before its amount can even be
     // tendered, same as before the down payment shared this pool.
     // An X-Deal with nothing paid now has nothing to choose a method for.
-    if (installmentCartLines.length > 0 && !installmentPaymentMethod && !dpCollectsNothing) {
+    if (
+      installmentCartLines.length > 0 &&
+      !installmentPaymentMethod &&
+      !dpCollectsNothing &&
+      payTarget > 0.009
+    ) {
       setError(
         xDealActive
           ? 'Choose how the cash portion will be paid — Cash or Credit/Debit Card.'
@@ -5683,7 +5941,14 @@ export default function CheckoutPage() {
       return
     }
 
-    if (tenderTarget > 0) {
+    // Docket NIG #123 — an applied coupon that no longer fits is removed by the
+    // cashier, never silently dropped from the sale.
+    if (couponProblem) {
+      setError(couponProblem)
+      return
+    }
+
+    if (payTarget > 0) {
       if (payments.length === 0) {
         setError('Add at least one payment method.')
         return
@@ -5827,10 +6092,10 @@ export default function CheckoutPage() {
           // a barter can never consume an application.
           creditApplicationId:
             inhouseInstallmentCartLines.length > 0 &&
-            creditApplicationId &&
+            saleCreditApplicationId &&
             !xDealActive &&
             !creditApplicationWaivedActive
-              ? creditApplicationId
+              ? saleCreditApplicationId
               : undefined,
           // The FMI date entered on the sale — its own field, not part of an
           // override; only sent while a line that is not a typed plan can use it.
@@ -5891,6 +6156,7 @@ export default function CheckoutPage() {
           // amount out from rate and base and refuses it on a sale that is not
           // a plain cash one to a business customer.
           withholdings: whtActive ? withholdingPayload(whtResult.entries) : undefined,
+          vipCouponSerial: couponUse ? appliedCoupon?.serial : undefined,
           isEmployeeApplianceLoan: employeeApplianceLoanActive || undefined,
           hrApplianceLoanApplicationNumber: employeeApplianceLoanActive
             ? hrApplianceLoanApplicationNumber.trim()
@@ -5946,6 +6212,7 @@ export default function CheckoutPage() {
                   manualPlan: true,
                   manualTermMonths: Number(l.manualTermInput),
                   manualMonthlyInstallment: Number(l.manualMonthlyInput),
+                  manualRebate: typedRebateShares?.get(l.lineId),
                   firstDueDate: l.firstDueDateInput,
                 }
               : {}),
@@ -6051,7 +6318,7 @@ export default function CheckoutPage() {
               inhouseInstallmentCartLines.length > 0 &&
               !xDealActive &&
               !creditApplicationWaivedActive
-                ? creditApplicationId
+                ? saleCreditApplicationId || undefined
                 : undefined,
             isXDeal: xDealActive,
             xDealReference: xDealActive ? xDealReference.trim() : null,
@@ -6082,6 +6349,46 @@ export default function CheckoutPage() {
 
       // Scenario 68 — an X-Deal's down payment was recorded with the sale.
       if (tenderTarget > 0 && !xDealActive) {
+        // Docket NIG #104 — the customer's deposit is applied first, before any
+        // cash is recorded: the sale's cash lines, then each in-house plan's
+        // down payment, in the same order the rows below fill them. The rows
+        // then only cover what the deposit left. If it fails, stop here — no
+        // cash has been taken against the sale yet.
+        const depositBySchedule = new Map<string, number>()
+        let depositToRegular = 0
+        // Docket NIG #123 — the server says which down payment the coupon came
+        // off; that one takes that much less, from the deposit and from cash.
+        const downPaymentDue = (schedule: { id: string; downPayment: number | string }) =>
+          Number(schedule.downPayment) -
+          (schedule.id === txData?.vipCouponScheduleId ? Number(txData?.vipCouponAmount ?? 0) : 0)
+        if (depositUsed > 0.009) {
+          depositToRegular = Math.round(Math.min(depositUsed, regularTenderTarget) * 100) / 100
+          let depositLeft = Math.round((depositUsed - depositToRegular) * 100) / 100
+          const portions: { amount: number; installmentScheduleId?: string }[] = []
+          if (depositToRegular > 0.009) portions.push({ amount: depositToRegular })
+          for (const schedule of txData?.installmentSchedules ?? []) {
+            if (depositLeft <= 0.009) break
+            const take = Math.round(Math.min(depositLeft, downPaymentDue(schedule)) * 100) / 100
+            if (take <= 0.009) continue
+            portions.push({ amount: take, installmentScheduleId: schedule.id })
+            depositBySchedule.set(schedule.id, take)
+            depositLeft = Math.round((depositLeft - take) * 100) / 100
+          }
+          for (const portion of portions) {
+            const depositRes = await applyCustomerDeposit(txId, {
+              ...portion,
+              depositBranchId: depositBranchId || undefined,
+            })
+            if (!depositRes.success) {
+              setError(
+                `Transaction created but the customer deposit could not be applied: ${depositRes.error}`
+              )
+              setSubmitting(false)
+              return
+            }
+          }
+        }
+
         // The merged payments pool covers cash/TPF first, then whatever's
         // left over goes to the down payment below — same rows can straddle
         // both if the cashier tendered it all in one go. (A delivery fee is
@@ -6165,7 +6472,9 @@ export default function CheckoutPage() {
         // A pure-TPF cart's down payment is already recorded by create()
         // (its own PosPayment row, CR number and JE line), so tendering it
         // again here would double the drawer cash and the posting.
-        let remaining = isPureTpfCart ? 0 : regularTenderTarget
+        let remaining = isPureTpfCart
+          ? 0
+          : Math.round((regularTenderTarget - depositToRegular) * 100) / 100
         for (let i = 0; i < rows.length && remaining > 0.009; i++) {
           const take = parseFloat(Math.min(rows[i].amount, remaining).toFixed(2))
           if (take <= 0) continue
@@ -6189,7 +6498,7 @@ export default function CheckoutPage() {
           while (rowIdx < rows.length && leftover(rowIdx) <= 0.009) rowIdx++
           let remainingInRow = rowIdx < rows.length ? leftover(rowIdx) : 0
           for (const schedule of txData.installmentSchedules) {
-            let need = Number(schedule.downPayment)
+            let need = downPaymentDue(schedule) - (depositBySchedule.get(schedule.id) ?? 0)
             while (need > 0.009 && rowIdx < rows.length) {
               const row = rows[rowIdx]
               const take = parseFloat(Math.min(need, remainingInRow).toFixed(2))
@@ -6269,6 +6578,7 @@ export default function CheckoutPage() {
         transactionNumber: txData?.transactionNumber ?? txId,
         change,
         feeInPayments: feeInPaymentBox,
+        depositApplied: tenderTarget > 0 && !xDealActive ? depositUsed : 0,
         journalEntryId: txData?.journalEntryId,
         arInvoiceId: txData?.arInvoiceId ?? null,
         salesInvoiceNumber: txData?.salesInvoiceNumber ?? null,
@@ -6361,6 +6671,7 @@ export default function CheckoutPage() {
     setTaxOverrideReason('')
     setHasWht(false)
     setWhtRows([])
+    setVipCoupon(null)
     setExceptionReasonId('')
     setExceptionNote('')
     setCreditApplicationWaived(false)
@@ -6568,6 +6879,11 @@ export default function CheckoutPage() {
         inclusivePricing={inclusivePricing}
         isTaxExempt={isTaxExempt}
         withholdings={whtResult.entries}
+        vipCoupon={
+          couponTotal > 0 && appliedCoupon
+            ? { serial: appliedCoupon.serial, amount: couponTotal }
+            : null
+        }
       />
     )
   }
@@ -7349,14 +7665,104 @@ export default function CheckoutPage() {
                     </div>
                   </div>
 
+                  {/* Docket NIG #104 — the customer's unapplied deposit, so the
+                    cashier knows it can pay this sale. */}
+                  {saleMode === 'sale' &&
+                    !isOffline &&
+                    (customerDepositLoading ? (
+                      <p
+                        className="mt-2 flex items-center gap-1.5 text-xs text-gray-600"
+                        data-testid="customer-deposit-loading"
+                      >
+                        <Loader2 size={12} className="animate-spin" />
+                        Checking customer deposit…
+                      </p>
+                    ) : customerDeposit === null ? (
+                      <p
+                        className="mt-2 text-xs text-gray-500"
+                        data-testid="customer-deposit-error"
+                      >
+                        Couldn&apos;t check the customer&apos;s deposit.
+                      </p>
+                    ) : depositAvailable > 0.009 ? (
+                      <div
+                        className="mt-2 flex items-start justify-between gap-3 rounded-lg border border-green-200 bg-green-50 px-3 py-2"
+                        data-testid="customer-deposit-available"
+                      >
+                        <div>
+                          <p className="text-[13px] font-semibold text-green-800">
+                            Customer deposit available
+                          </p>
+                          <p className="text-[12px] text-green-800">
+                            {depositOldestDate
+                              ? `Received ${new Date(depositOldestDate).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'Asia/Manila' })} · unapplied`
+                              : 'Unapplied'}
+                          </p>
+                          {customerDeposit.canChooseBranch && (
+                            <div data-testid="customer-deposit-branch" className="my-1">
+                              <SearchableSelect
+                                ariaLabel="Use the deposit received at"
+                                portal
+                                // '' (All branches) is a real choice here, so it
+                                // gets its own option instead of the placeholder.
+                                value={depositBranchId || ALL_DEPOSIT_BRANCHES}
+                                onChange={(v) => {
+                                  setDepositBranchId(v === ALL_DEPOSIT_BRANCHES ? '' : v)
+                                  setDepositOn(false)
+                                }}
+                                options={[
+                                  { value: ALL_DEPOSIT_BRANCHES, label: 'All branches' },
+                                  ...depositBranches.flatMap((b) =>
+                                    b.branchId
+                                      ? [
+                                          {
+                                            value: b.branchId,
+                                            label: b.branchName ?? 'Unnamed branch',
+                                            description: fmt(b.available),
+                                          },
+                                        ]
+                                      : []
+                                  ),
+                                ]}
+                                chrome={{
+                                  idle: 'border-green-300',
+                                  focused: 'border-green-500 ring-1 ring-green-500',
+                                }}
+                              />
+                            </div>
+                          )}
+                          {depositBlockedReason ? (
+                            <p
+                              className="text-[12px] font-medium text-amber-700"
+                              data-testid="customer-deposit-blocked"
+                            >
+                              {depositBlockedReason}
+                            </p>
+                          ) : (
+                            <p className="text-[12px] text-green-800">
+                              {depositPaysDownPayment
+                                ? 'Cashier can use up to the down payment only'
+                                : 'Cashier can use up to the amount due only'}
+                            </p>
+                          )}
+                        </div>
+                        <p
+                          className="text-lg font-bold text-green-800"
+                          data-testid="customer-deposit-amount"
+                        >
+                          {fmt(depositAvailable)}
+                        </p>
+                      </div>
+                    ) : null)}
+
                   {/* Approved credit applications on file — visible as soon as the
                     customer is picked, not only once the cart has an installment
                     line. Nothing for a customer who never needs one (employee,
-                    government) unless they happen to have one. */}
+                    institution) unless they happen to have one. */}
                   {!isOffline &&
                     (customerApplications === null ||
                       customerApplications.length > 0 ||
-                      (!isEmployeeCustomer && !isGovernmentInstitutionalCustomer)) && (
+                      (!isEmployeeCustomer && !isInstitutionalCustomer)) && (
                       <div className="mt-2" data-testid="customer-credit-applications">
                         <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-prominent-purple-700">
                           Approved credit applications
@@ -7570,7 +7976,7 @@ export default function CheckoutPage() {
 
               {/* Scenario 60 — only shown for a customer already tagged as an
                 employee; the cashier still explicitly confirms it rather
-                than this being fully automatic like the government
+                than this being fully automatic like the
                 institutional skip below. */}
               {selectedCustomer && isEmployeeCustomer && (
                 <div className="mt-2 rounded-lg border border-prominent-purple-200 bg-white p-2.5">
@@ -8742,9 +9148,9 @@ export default function CheckoutPage() {
                           · Down payment {fmt(installmentDownPaymentsTotal)}
                         </span>
                       </p>
-                      {selectedCustomer && isGovernmentInstitutionalCustomer && (
+                      {isInstitutionalCustomer && !institutionUsesApplication && (
                         <p className="mt-2.5 text-[13px] text-prominent-purple-500">
-                          Government institutional customer — no credit application required.
+                          Institution — no credit application required.
                         </p>
                       )}
                       {selectedCustomer && skipsCreditApplication && (
@@ -8755,7 +9161,7 @@ export default function CheckoutPage() {
                         </p>
                       )}
                       {selectedCustomer &&
-                        !isGovernmentInstitutionalCustomer &&
+                        (!isInstitutionalCustomer || institutionUsesApplication) &&
                         !skipsCreditApplication &&
                         !creditApplicationOverriddenActive && (
                           <div className="mt-2.5">
@@ -8791,7 +9197,7 @@ export default function CheckoutPage() {
                                   if (v) {
                                     // Asking for this application's terms starts over.
                                     posEditedRef.current = { term: false, dp: false }
-                                    applyCreditApplicationTerms(v)
+                                    applyCreditApplicationTerms(v, undefined, true)
                                   }
                                 }}
                                 options={creditApplicationOptions}
@@ -8953,7 +9359,7 @@ export default function CheckoutPage() {
                         page for them. */}
                       {/* Scenario 71 — waive the credit application. Offered once there
                 is an in-house installment line to waive it for; an X-Deal,
-                an Employee Appliance Loan and a government institution already
+                an Employee Appliance Loan and an institution already
                 need none. No approval here: it needs a reason and a note in
                 the order summary and management reviews it at the end of the
                 day. */}
@@ -9024,7 +9430,7 @@ export default function CheckoutPage() {
                                   setCreditApplicationId(v)
                                   if (v) {
                                     posEditedRef.current = { term: false, dp: false }
-                                    applyCreditApplicationTerms(v, overrideApplications)
+                                    applyCreditApplicationTerms(v, overrideApplications, true)
                                   }
                                 }}
                                 options={overrideApplicationOptions}
@@ -9105,6 +9511,7 @@ export default function CheckoutPage() {
                           line={{
                             manualTermInput: inhouseInstallmentCartLines[0]?.manualTermInput,
                             firstDueDateInput: inhouseInstallmentCartLines[0]?.firstDueDateInput,
+                            manualRebateInput: inhouseInstallmentCartLines[0]?.manualRebateInput,
                             manualMonthlyInput:
                               planTypedDraft.manualMonthlyInput ?? planTypedMonthly.toFixed(2),
                             downPaymentInput:
@@ -9112,6 +9519,11 @@ export default function CheckoutPage() {
                           }}
                           lineIds={planLineIds}
                           capProblem={typedCapMessage}
+                          autoRebate={automaticRebate(
+                            planTypedMonthly,
+                            Number(inhouseInstallmentCartLines[0]?.manualTermInput),
+                            planSaleAmount - planDownPayment
+                          )}
                           saleAmount={planSaleAmount}
                           downPayment={planDownPayment}
                           preview={planPreview}
@@ -9136,6 +9548,11 @@ export default function CheckoutPage() {
                               onChange={(v) => {
                                 posEditedRef.current.term = true
                                 setLineFinancingTermId(planLineIds, v)
+                                setCart((prev) =>
+                                  prev.map((l) =>
+                                    planLineIds.includes(l.lineId) ? { ...l, tillTerm: true } : l
+                                  )
+                                )
                                 setRuleNotice(null)
                               }}
                               options={planTermOptions.map((t) => ({
@@ -9147,6 +9564,14 @@ export default function CheckoutPage() {
                             />
                           )}
                           {renderPlanDownPayment()}
+                          {applicationRebate != null && (
+                            <p
+                              data-testid="application-rebate-note"
+                              className="text-xs text-prominent-purple-600"
+                            >
+                              Rebate {fmt(applicationRebate)}/mo, from the credit application.
+                            </p>
+                          )}
                           {planOnCard && planUsesCardMonthly && !downPaymentFree && (
                             <p className="flex items-start gap-1 text-xs text-prominent-purple-500">
                               <span className="text-prominent-purple-400">●</span>
@@ -9281,6 +9706,26 @@ export default function CheckoutPage() {
               />
             )}
 
+            {/* Docket NIG #123 — after Delivery, before the money is taken. */}
+            {vipEligible && selectedCustomer && (
+              <VipCouponBox
+                key={selectedCustomer.id}
+                customerId={selectedCustomer.id}
+                channel="checkout"
+                applied={appliedCoupon}
+                appliedTo={couponOnDownPayment > 0 ? 'the down payment' : 'the cash amount'}
+                problem={couponProblem}
+                onApply={(c) => {
+                  setVipCoupon(c)
+                  setError('')
+                }}
+                onRemove={() => {
+                  setVipCoupon(null)
+                  setError('')
+                }}
+              />
+            )}
+
             {/* Scenario 70 — the Total comes first, then the payment fields under it
               (Amount received, CR Number, Change), then Confirm. With a
               delivery fee it reads Amount + Delivery fee = Total, so the
@@ -9314,6 +9759,15 @@ export default function CheckoutPage() {
                           <span>−{fmt(e.amount)}</span>
                         </div>
                       ))}
+                    </div>
+                  )}
+                  {couponTotal > 0 && (
+                    <div
+                      className="mb-2 flex justify-between border-b border-purple-200 pb-2 text-sm text-green-800"
+                      data-testid="checkout-vip-coupon"
+                    >
+                      <span>VIP Coupon {appliedCoupon?.serial}</span>
+                      <span>−{fmt(couponTotal)}</span>
                     </div>
                   )}
                   {tenderTarget > 0 && deliveryFeeAmount > 0 && (
@@ -9436,7 +9890,7 @@ export default function CheckoutPage() {
                       </button>
                     ))}
                   </div>
-                  {!installmentPaymentMethod && (
+                  {!installmentPaymentMethod && payTarget > 0.009 && (
                     <p className="mt-1.5 text-[12px] text-amber-700">
                       Required before checkout can be completed.
                     </p>
@@ -9454,6 +9908,71 @@ export default function CheckoutPage() {
                   >
                     <Plus size={11} /> Add
                   </button>
+                </div>
+              )}
+
+              {/* Docket NIG #104 — pay from the customer's deposit, up to what
+                is due now. Applied, it leaves only the rest for Cash or Card. */}
+              {depositEligible && depositAvailable > 0.009 && (
+                <div
+                  data-testid="customer-deposit-payment"
+                  className="mb-3 rounded-lg border border-green-300 bg-green-50/60 p-2.5"
+                >
+                  <button
+                    type="button"
+                    data-testid="apply-customer-deposit"
+                    aria-pressed={depositUsed > 0}
+                    onClick={() => setDepositOn((on) => !on)}
+                    className={`w-full rounded-lg border-2 px-3 py-2 text-[14px] font-semibold transition-colors ${
+                      depositUsed > 0
+                        ? 'border-green-600 bg-green-100 text-green-900'
+                        : 'border-green-500 bg-white text-green-800 hover:bg-green-50'
+                    }`}
+                  >
+                    {depositUsed > 0
+                      ? `Customer deposit applied · ${fmt(depositUsed)}`
+                      : `Apply Customer Deposit · ${fmt(depositCap)}`}
+                  </button>
+                  {depositUsed > 0 && (
+                    <dl className="mt-2 space-y-1 text-[12px] text-gray-700">
+                      <div className="flex justify-between">
+                        <dt>
+                          Limit:{' '}
+                          {depositPaysDownPayment
+                            ? 'down payment amount'
+                            : 'amount due on this sale'}
+                        </dt>
+                        <dd>{fmt(tenderTarget)}</dd>
+                      </div>
+                      <div className="flex justify-between">
+                        <dt>
+                          {depositPaysDownPayment
+                            ? 'Applied to down payment'
+                            : 'Applied to this sale'}
+                        </dt>
+                        <dd data-testid="customer-deposit-applied">{fmt(depositUsed)}</dd>
+                      </div>
+                      <div className="flex justify-between">
+                        <dt>Deposit balance after sale</dt>
+                        <dd data-testid="customer-deposit-balance-after">
+                          {fmt(Math.round((depositAvailable - depositUsed) * 100) / 100)}
+                        </dd>
+                      </div>
+                    </dl>
+                  )}
+                  {depositUsed > 0 && payTarget > 0.009 && (
+                    <p className="mt-1.5 text-[12px] font-medium text-amber-700">
+                      Collect the remaining {fmt(payTarget)} by Cash or Card below.
+                    </p>
+                  )}
+                  {depositCoversAll && (
+                    <p
+                      className="mt-1.5 text-sm font-semibold text-green-700"
+                      data-testid="deposit-still-to-collect"
+                    >
+                      Still to collect {fmt(0)}
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -10005,13 +10524,30 @@ export default function CheckoutPage() {
                 <div>
                   <p className="text-xs font-semibold text-gray-600">Total due now</p>
                   <p className="text-[11px] text-gray-500" data-testid="confirm-total-note">
-                    {installmentCartLines.length > 0
-                      ? `Down payment${deliveryFeeAmount > 0 ? ' + delivery' : ''} · sale total ${fmt(totalAmount)}`
-                      : `Full payment${deliveryFeeAmount > 0 ? ' incl. delivery' : ''}`}
+                    {depositUsed > 0
+                      ? `${
+                          depositCoversAll
+                            ? depositPaysDownPayment
+                              ? 'Down payment covered by deposit'
+                              : 'Sale covered by deposit'
+                            : `Deposit ${fmt(depositUsed)} applied`
+                        }${couponTotal > 0 ? ' − VIP coupon' : ''} · sale total ${fmt(totalAmount)}`
+                      : installmentCartLines.length > 0
+                        ? `Down payment${deliveryFeeAmount > 0 ? ' + delivery' : ''}${couponTotal > 0 ? ' − VIP coupon' : ''} · sale total ${fmt(totalAmount)}`
+                        : `Full payment${deliveryFeeAmount > 0 ? ' incl. delivery' : ''}${couponTotal > 0 ? ` − VIP coupon · sale total ${fmt(totalAmount)}` : ''}`}
                   </p>
                 </div>
                 <p className="text-2xl font-bold text-prominent-purple-900">
-                  {fmt(tenderTargetWithDeliveryFee)}
+                  {couponTotal > 0 && depositUsed <= 0 && (
+                    <span className="mr-2 text-sm font-medium text-gray-400 line-through">
+                      {fmt(tenderTargetWithDeliveryFee + couponTotal)}
+                    </span>
+                  )}
+                  {fmt(
+                    depositUsed > 0
+                      ? Math.round((payTarget + deliveryFeeAmount) * 100) / 100
+                      : tenderTargetWithDeliveryFee
+                  )}
                 </p>
               </div>
             )}
@@ -10028,7 +10564,7 @@ export default function CheckoutPage() {
               const installmentMissingCreditApplication =
                 inhouseInstallmentCartLines.length > 0 &&
                 !creditApplicationId &&
-                !isGovernmentInstitutionalCustomer &&
+                !isInstitutionalCustomer &&
                 !skipsCreditApplication
               const tpfMissingReference =
                 tpfInstallmentCartLines.length > 0 && (!tpfProviderId || !tpfReferenceNumber.trim())
@@ -10066,7 +10602,8 @@ export default function CheckoutPage() {
                                 : saleMode === 'sale' &&
                                     installmentCartLines.length > 0 &&
                                     !installmentPaymentMethod &&
-                                    !dpCollectsNothing
+                                    !dpCollectsNothing &&
+                                    payTarget > 0.009
                                   ? xDealActive
                                     ? 'Choose how the cash portion is paid'
                                     : 'Choose a down payment method'
@@ -10086,15 +10623,17 @@ export default function CheckoutPage() {
                                               ? 'Insufficient loyalty points'
                                               : needsManagerOverride && !managerOverrideApproved
                                                 ? 'Manager override required'
-                                                : cart.some((l) => l.isSerialTracked)
-                                                  ? 'Checkout'
-                                                  : saleMode === 'reserve'
-                                                    ? `Reserve Item${totalPaid > 0 ? ` — Deposit ${fmt(totalPaid)}` : ''}`
-                                                    : allCharge
-                                                      ? 'Issue Charge Invoice'
-                                                      : allInstallment
-                                                        ? 'Create Installment Plan'
-                                                        : 'Confirm Sale'
+                                                : saleMode === 'sale' && depositCoversAll
+                                                  ? 'Complete sale and issue invoice'
+                                                  : cart.some((l) => l.isSerialTracked)
+                                                    ? 'Checkout'
+                                                    : saleMode === 'reserve'
+                                                      ? `Reserve Item${totalPaid > 0 ? ` — Deposit ${fmt(totalPaid)}` : ''}`
+                                                      : allCharge
+                                                        ? 'Issue Charge Invoice'
+                                                        : allInstallment
+                                                          ? 'Create Installment Plan'
+                                                          : 'Confirm Sale'
 
               const colorClass =
                 saleMode === 'reserve'
@@ -10628,7 +11167,7 @@ export default function CheckoutPage() {
                                 </span>
                                 {/* Own line, never wrapped — beside the label
                                     in this narrow panel it broke mid-number. */}
-                                {sn.openTransfer && (
+                                {sn.openTransfer?.transferNumber && (
                                   <span className="whitespace-nowrap font-mono text-[10px] text-green-700/70">
                                     {sn.openTransfer.transferNumber}
                                   </span>
@@ -10904,6 +11443,7 @@ function SuccessScreen({
   inclusivePricing,
   isTaxExempt,
   withholdings,
+  vipCoupon,
 }: {
   success: {
     transactionId: string
@@ -10912,6 +11452,9 @@ function SuccessScreen({
     /** The part of what was tendered that was the delivery fee (handed over in
      * cash with the sale). It is on the fee's own CR, so it is not the sale's. */
     feeInPayments?: number
+    /** Docket NIG #104 — paid from the customer's deposit; no money changed
+     * hands at this register for it. */
+    depositApplied?: number
     journalEntryId?: string | null
     arInvoiceId?: string | null
     salesInvoiceNumber?: string | null
@@ -10958,6 +11501,8 @@ function SuccessScreen({
   /** Docket NIG #121 — tax the customer withheld from this sale. totalAmount is
    * the gross invoice; the customer paid totalAmount less these. */
   withholdings: ResolvedWithholding[]
+  /** Docket NIG #123 — the VIP coupon taken off this sale, if one was. */
+  vipCoupon: { serial: string; amount: number } | null
 }) {
   const { branchName } = usePosBranchContext()
   const [branding, setBranding] = useState<{
@@ -11008,9 +11553,14 @@ function SuccessScreen({
   // here, and it is not a financed or billed balance either: it has its own
   // line below, and comes off the figure the register is expected to have taken.
   const withheldTotal = Math.round(withholdings.reduce((s, w) => s + w.amount, 0) * 100) / 100
+  // Docket NIG #104 — the deposit paid part of the sale, but not at this
+  // register: its own line, never inside Paid Now or the financed figure.
+  const depositApplied = success.depositApplied ?? 0
+  // Docket NIG #123 — nor was the VIP coupon: it has its own line too.
+  const couponAmount = vipCoupon?.amount ?? 0
   const notCollectedHere = Math.max(
     0,
-    Math.round((totalAmount - withheldTotal - paidNow) * 100) / 100
+    Math.round((totalAmount - withheldTotal - depositApplied - couponAmount - paidNow) * 100) / 100
   )
   const tpfOutcomes = installmentOutcomes.filter((o) => o.installmentProvider === 'tpf')
   const allTpf = tpfOutcomes.length > 0 && tpfOutcomes.length === installmentOutcomes.length
@@ -11026,7 +11576,10 @@ function SuccessScreen({
             ? 'Financed on installment'
             : 'Financed / billed to account'
   // What the sale itself took at this register.
-  const saleCollected = notCollectedHere > 0 || withheldTotal > 0 ? paidNow : totalAmount
+  const saleCollected =
+    notCollectedHere > 0 || withheldTotal > 0 || depositApplied > 0 || couponAmount > 0
+      ? paidNow
+      : totalAmount
   // Everything taken at this register: the sale's part plus the fee.
   const headlineAmount = Math.round((saleCollected + deliveryFeeCollected) * 100) / 100
   // Worth spelling out only when the cash handed over for the sale isn't the
@@ -11383,7 +11936,11 @@ function SuccessScreen({
               nobody paid at this register spelled out above it whenever the
               two differ. */}
           <div className="border-t border-gray-100 bg-gray-50 px-6 py-4 text-center">
-            {(notCollectedHere > 0 || deliveryFeeCollected > 0 || withheldTotal > 0) && (
+            {(notCollectedHere > 0 ||
+              deliveryFeeCollected > 0 ||
+              withheldTotal > 0 ||
+              depositApplied > 0 ||
+              couponAmount > 0) && (
               <div className="mb-3 space-y-1">
                 {/* Scenario 70 — the sale and the delivery fee on their own lines:
                     two documents (the invoice and the fee's CR). The fee is part
@@ -11405,6 +11962,24 @@ function SuccessScreen({
                     <span className="font-medium text-gray-700">−{fmt(w.amount)}</span>
                   </div>
                 ))}
+                {vipCoupon && (
+                  <div
+                    className="flex justify-between text-[11px] text-gray-500"
+                    data-testid="success-vip-coupon-line"
+                  >
+                    <span>VIP Coupon {vipCoupon.serial}</span>
+                    <span className="font-medium text-gray-700">−{fmt(vipCoupon.amount)}</span>
+                  </div>
+                )}
+                {depositApplied > 0 && (
+                  <div
+                    className="flex justify-between text-[11px] text-gray-500"
+                    data-testid="success-customer-deposit-line"
+                  >
+                    <span>Customer deposit</span>
+                    <span className="font-medium text-gray-700">−{fmt(depositApplied)}</span>
+                  </div>
+                )}
                 {notCollectedHere > 0 && (
                   <div className="flex justify-between text-[11px] text-gray-500">
                     <span>{notCollectedLabel}</span>
@@ -11423,7 +11998,11 @@ function SuccessScreen({
               </div>
             )}
             <p className="text-sm text-gray-500">
-              {notCollectedHere > 0 || deliveryFeeCollected > 0 || withheldTotal > 0
+              {notCollectedHere > 0 ||
+              deliveryFeeCollected > 0 ||
+              withheldTotal > 0 ||
+              depositApplied > 0 ||
+              couponAmount > 0
                 ? 'Paid Now'
                 : 'Total Charged'}
             </p>
