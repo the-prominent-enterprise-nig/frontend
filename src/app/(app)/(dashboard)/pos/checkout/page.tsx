@@ -532,7 +532,6 @@ function PlanDownPaymentField({
   ariaLabel,
   placeholder,
   blankWhenZero,
-  locked,
   onCommit,
 }: {
   /** What the plan pays now, in all. */
@@ -547,8 +546,6 @@ function PlanDownPaymentField({
   placeholder?: string
   /** Shows an empty box rather than 0.00 — for a figure that is optional. */
   blankWhenZero?: boolean
-  /** The figure is the credit application's and cannot be typed over. */
-  locked?: boolean
   onCommit: (total: number) => void
 }) {
   const [draft, setDraft] = useState<string | null>(null)
@@ -578,13 +575,8 @@ function PlanDownPaymentField({
         title={title}
         ariaLabel={ariaLabel}
         placeholder={placeholder}
-        value={
-          locked
-            ? total.toFixed(2)
-            : (draft ?? (blankWhenZero && total <= 0 ? '' : total.toFixed(2)))
-        }
+        value={draft ?? (blankWhenZero && total <= 0 ? '' : total.toFixed(2))}
         error={error}
-        locked={locked}
         onChange={(v) => {
           setDraft(v)
           const n = parseFloat(v)
@@ -592,7 +584,6 @@ function PlanDownPaymentField({
           else if (allowZero && v.trim() === '') onCommit(0)
         }}
         onBlur={(v) => {
-          if (locked) return
           setDraft(null)
           const n = parseFloat(v)
           // Whole pesos, rounded up — the same tidying a single figure always
@@ -613,7 +604,6 @@ function DownPaymentField({
   title = 'Down payment',
   ariaLabel = 'Down payment',
   placeholder = 'Down payment',
-  locked,
   onChange,
   onBlur,
 }: {
@@ -625,7 +615,6 @@ function DownPaymentField({
   title?: string
   ariaLabel?: string
   placeholder?: string
-  locked?: boolean
   onChange: (next: string) => void
   onBlur: (current: string) => void
 }) {
@@ -655,7 +644,6 @@ function DownPaymentField({
           data-testid="down-payment-input"
           placeholder={placeholder}
           value={value}
-          readOnly={locked}
           aria-invalid={error ? true : undefined}
           onChange={(e) => onChange(e.target.value)}
           onBlur={(e) => onBlur(e.target.value)}
@@ -2495,8 +2483,7 @@ export default function CheckoutPage() {
         total={planDownPayment}
         max={planSaleAmount}
         allowZero={planProvider === 'tpf' || inhouseZeroDownAllowed}
-        locked={lockedDownPayment}
-        badge={lockedDownPayment ? 'Application' : planDpBadge}
+        badge={planDpBadge}
         hint={
           installmentCartLines.length > 1
             ? `One down payment for these ${installmentCartLines.length} items, shared out by price.`
@@ -2845,35 +2832,17 @@ export default function CheckoutPage() {
           })
         : noActiveTermMessage(uniqueInhouseRules[0])
       : null
-  // Docket NIG #118 — a credit application raised beforehand overrides the plan:
-  // its term and down payment are locked and typed terms are not offered. The
-  // server holds the sale to the same rule (assertSaleFollowsApplication), and
-  // both let go when the application's plan cannot be sold on this cart.
+  // Docket NIG #118 — the picked application fills the plan. Any of it may be
+  // changed, and "Type the terms yourself" stays.
   const pickedApplication =
     !skipsCreditApplication && !creditApplicationOverriddenActive
       ? (approvedCreditApplications.find((a) => a.id === creditApplicationId) ?? null)
       : null
-  const applicationHasPlan =
-    !!pickedApplication?.financingTermId &&
-    pickedApplication.downPayment != null &&
-    !planIsTpf &&
-    inhouseInstallmentCartLines.length > 0
-  const applicationLock =
-    applicationHasPlan &&
-    planTermOptions.some((t) => t.id === pickedApplication!.financingTermId) &&
-    pickedApplication!.downPayment! <= planSaleAmount + DOWN_PAYMENT_FLOOR_TOLERANCE
-      ? {
-          number: pickedApplication!.applicationNumber,
-          termId: pickedApplication!.financingTermId!,
-          downPayment: pickedApplication!.downPayment!,
-        }
-      : null
-  const lockedDownPayment = !!applicationLock
-  /** The application's first due date, while it can still be used. */
-  const applicationFmiDate =
-    pickedApplication?.firstDueDate &&
-    applicationFmiNote(pickedApplication.firstDueDate)?.warn === false
-      ? pickedApplication.firstDueDate.slice(0, 10)
+  /** Its rebate, while the plan is on the term it was written for. */
+  const applicationRebate =
+    pickedApplication?.ppdRebate != null &&
+    (!pickedApplication.financingTermId || pickedApplication.financingTermId === planTermId)
+      ? pickedApplication.ppdRebate
       : null
   const typedRebateShares = (() => {
     const typed = planTyped ? inhouseInstallmentCartLines[0]?.manualRebateInput : undefined
@@ -3584,52 +3553,6 @@ export default function CheckoutPage() {
     applyCreditApplicationTerms(creditApplicationId)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [creditApplicationId, inhouseInstallmentCartLines.length, approvedCreditApplications])
-
-  // Docket NIG #118 — whatever put the cart off the application's plan (a typed
-  // plan, a restored cart, an item added), the application's figures go back on.
-  const applicationPlanSignature = applicationLock
-    ? [
-        applicationLock.termId,
-        applicationLock.downPayment,
-        ...inhouseInstallmentCartLines.map(
-          (l) =>
-            `${l.lineId}:${l.manualPlan ? 'typed' : (l.financingTermId ?? '')}:${l.downPaymentInput ?? ''}`
-        ),
-      ].join('|')
-    : ''
-  useEffect(() => {
-    if (!applicationLock) return
-    const split = splitDownPayment(planRows, applicationLock.downPayment, { allowZero: true })
-    if (!split.ok) return
-    const off = inhouseInstallmentCartLines.some(
-      (l) =>
-        l.manualPlan ||
-        l.financingTermId !== applicationLock.termId ||
-        Math.abs((parseFloat(l.downPaymentInput ?? '') || 0) - (split.byLine.get(l.lineId) ?? 0)) >
-          0.004
-    )
-    if (!off) return
-    if (planTyped) {
-      setRuleNotice(`Typed terms were removed: ${applicationLock.number} sets the terms.`)
-    }
-    setCart((prev) =>
-      prev.map((l) =>
-        split.byLine.has(l.lineId)
-          ? {
-              ...withoutTypedPlan(l),
-              financingTermId: applicationLock.termId,
-              downPaymentInput: split.byLine.get(l.lineId)!.toFixed(2),
-              downPaymentAutoForPriceListItemId: undefined,
-            }
-          : l
-      )
-    )
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [applicationPlanSignature])
-  // A date typed before the application was picked no longer applies.
-  useEffect(() => {
-    if (applicationFmiDate && fmiDateInput) setFmiDateInput('')
-  }, [applicationFmiDate, fmiDateInput])
 
   useEffect(() => {
     for (const line of installmentCartLines) {
@@ -4623,7 +4546,7 @@ export default function CheckoutPage() {
         // 10% floor to raise a share to any more (2026-10-20: an application
         // may be approved below it, and the till takes it as approved) — only
         // "never 0", so a share that rounds away still collects a centavo.
-        const share = approvedDp === 0 ? 0 : Math.max(rawShare, 0.01)
+        const share = Math.max(rawShare, 0.01)
         dpByLine.set(l.lineId, share.toFixed(2))
       })
     }
@@ -4700,6 +4623,15 @@ export default function CheckoutPage() {
    * the cashier edits a plan instead of starting from a blank. */
   function startTypedPlan(lineIds: string[]) {
     const ids = new Set(lineIds)
+    // The date entered on the sale, else the application's while it can still be
+    // used, else a month out; the application's rebate, else the automatic one.
+    const applicationDate =
+      pickedApplication?.firstDueDate &&
+      applicationFmiNote(pickedApplication.firstDueDate)?.warn === false
+        ? pickedApplication.firstDueDate.slice(0, 10)
+        : null
+    const enteredDate = fmiDateInput && !fmiDateProblem(fmiDateInput) ? fmiDateInput : null
+    const firstDueDate = enteredDate ?? applicationDate ?? dateInputFromToday({ months: 1 })
     setCart((prev) =>
       prev.map((l) => {
         if (!ids.has(l.lineId)) return l
@@ -4720,8 +4652,8 @@ export default function CheckoutPage() {
           manualPlan: true,
           manualTermInput: String(months),
           manualMonthlyInput: monthly.toFixed(2),
-          manualRebateInput: undefined,
-          firstDueDateInput: dateInputFromToday({ months: 1 }),
+          manualRebateInput: applicationRebate?.toFixed(2),
+          firstDueDateInput: firstDueDate,
           downPaymentInput: downPayment.toFixed(2),
           downPaymentAutoForPriceListItemId: undefined,
         }
@@ -5957,7 +5889,7 @@ export default function CheckoutPage() {
               : undefined,
           // The FMI date entered on the sale — its own field, not part of an
           // override; only sent while a line that is not a typed plan can use it.
-          fmiDate: fmiDateApplies && !applicationFmiDate && fmiDateInput ? fmiDateInput : undefined,
+          fmiDate: fmiDateApplies && fmiDateInput ? fmiDateInput : undefined,
           // Scenario 72 Part 6 — lets this sale claim the units the DR holds.
           deliveryReceiptId: deliveryReceipt?.id,
           // Scenario 71 — no application, on the cashier's say-so (with a
@@ -9047,8 +8979,7 @@ export default function CheckoutPage() {
                             type="date"
                             min={dateInputFromToday({})}
                             max={dateInputFromToday({ days: 366 })}
-                            value={applicationFmiDate ?? fmiDateInput}
-                            disabled={!!applicationFmiDate}
+                            value={fmiDateInput}
                             onChange={(e) => setFmiDateInput(e.target.value)}
                             className="w-full rounded-lg border border-prominent-purple-200 bg-white px-3 py-2 text-[13px] outline-none focus:border-prominent-purple-400 focus:ring-2 focus:ring-prominent-purple-100"
                           />
@@ -9064,11 +8995,9 @@ export default function CheckoutPage() {
                               data-testid="fmi-date-note"
                               className="mt-1.5 text-xs text-prominent-purple-600"
                             >
-                              {applicationFmiDate
-                                ? 'Set by the credit application.'
-                                : fmiDateInput
-                                  ? `First installment due ${longDate(fmiDateInput)}, then monthly on the same day.`
-                                  : 'Optional. Leave empty to use the FMI date on the application, or one month after this sale.'}
+                              {fmiDateInput
+                                ? `First installment due ${longDate(fmiDateInput)}, then monthly on the same day.`
+                                : 'Optional. Leave empty to use the FMI date on the application, or one month after this sale.'}
                             </p>
                           )}
                         </div>
@@ -9276,40 +9205,18 @@ export default function CheckoutPage() {
                                 label: `${t.termMonths} months`,
                               }))}
                               placeholder="Select a term…"
-                              disabled={!!applicationLock}
                               compact
                             />
                           )}
                           {renderPlanDownPayment()}
-                          {applicationLock && (
+                          {applicationRebate != null && (
                             <p
-                              data-testid="application-lock-note"
+                              data-testid="application-rebate-note"
                               className="text-xs text-prominent-purple-600"
                             >
-                              Term and down payment are set by credit application{' '}
-                              {applicationLock.number}.
+                              Rebate {fmt(applicationRebate)}/mo, from the credit application.
                             </p>
                           )}
-                          {applicationHasPlan && !applicationLock && financingTerms.length > 0 && (
-                            <p
-                              data-testid="application-plan-unusable"
-                              className="text-xs text-amber-700"
-                            >
-                              The term or down payment on {pickedApplication!.applicationNumber}{' '}
-                              can&apos;t be used on this cart, so choose them here.
-                            </p>
-                          )}
-                          {pickedApplication?.ppdRebate != null &&
-                            (!pickedApplication.financingTermId ||
-                              pickedApplication.financingTermId === planTermId) && (
-                              <p
-                                data-testid="application-rebate-note"
-                                className="text-xs text-prominent-purple-600"
-                              >
-                                Rebate {fmt(pickedApplication.ppdRebate)}/mo, from the credit
-                                application.
-                              </p>
-                            )}
                           {planOnCard && planUsesCardMonthly && !downPaymentFree && (
                             <p className="flex items-start gap-1 text-xs text-prominent-purple-500">
                               <span className="text-prominent-purple-400">●</span>
@@ -9349,38 +9256,32 @@ export default function CheckoutPage() {
                               )}
                             </div>
                           )}
-                          {!xDealActive &&
-                            !employeeApplianceLoanActive &&
-                            !applicationLock &&
-                            !planAllowsTypedPlan && (
-                              <p data-testid="typed-plan-note" className="text-xs text-gray-500">
-                                Typed terms are not available on{' '}
-                                {typedPlanBlockedNames.join(' and ')}.
-                              </p>
-                            )}
-                          {!xDealActive &&
-                            !employeeApplianceLoanActive &&
-                            !applicationLock &&
-                            planAllowsTypedPlan && (
-                              <div className="flex flex-wrap gap-x-4 gap-y-1">
-                                <button
-                                  type="button"
-                                  data-testid="type-terms"
-                                  onClick={() => startTypedPlan(planLineIds)}
-                                  className="text-xs font-medium text-prominent-purple-500 underline decoration-dotted underline-offset-2 hover:text-prominent-purple-700"
-                                >
-                                  Type the terms yourself
-                                </button>
-                                <button
-                                  type="button"
-                                  data-testid="sixty-day-plan"
-                                  onClick={() => applySixtyDayPlan(planLineIds)}
-                                  className="text-xs font-medium text-prominent-purple-500 underline decoration-dotted underline-offset-2 hover:text-prominent-purple-700"
-                                >
-                                  50% down · balance in 60 days
-                                </button>
-                              </div>
-                            )}
+                          {!xDealActive && !employeeApplianceLoanActive && !planAllowsTypedPlan && (
+                            <p data-testid="typed-plan-note" className="text-xs text-gray-500">
+                              Typed terms are not available on {typedPlanBlockedNames.join(' and ')}
+                              .
+                            </p>
+                          )}
+                          {!xDealActive && !employeeApplianceLoanActive && planAllowsTypedPlan && (
+                            <div className="flex flex-wrap gap-x-4 gap-y-1">
+                              <button
+                                type="button"
+                                data-testid="type-terms"
+                                onClick={() => startTypedPlan(planLineIds)}
+                                className="text-xs font-medium text-prominent-purple-500 underline decoration-dotted underline-offset-2 hover:text-prominent-purple-700"
+                              >
+                                Type the terms yourself
+                              </button>
+                              <button
+                                type="button"
+                                data-testid="sixty-day-plan"
+                                onClick={() => applySixtyDayPlan(planLineIds)}
+                                className="text-xs font-medium text-prominent-purple-500 underline decoration-dotted underline-offset-2 hover:text-prominent-purple-700"
+                              >
+                                50% down · balance in 60 days
+                              </button>
+                            </div>
+                          )}
                         </>
                       )}
                       {planProvider === 'tpf' && renderPlanDownPayment()}

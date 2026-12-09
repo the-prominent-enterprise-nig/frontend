@@ -57,6 +57,7 @@ test.describe('Credit application — the FMI date at the till', () => {
     await expect(note).toBeVisible({ timeout: 15_000 })
     await expect(note).toContainText('First installment due')
     await expect(note).toContainText(await labelFor(page, fmi))
+    await expect(note).toContainText('enter it in the FMI date field')
   })
 
   test('FC-F02: an FMI date that has already passed is flagged — a month after the sale instead', async ({
@@ -88,61 +89,28 @@ test.describe('Credit application — the FMI date at the till', () => {
   })
 
   // The FMI date is a field of its own on the sale: changing the date no longer
-  // means typing the whole plan (an override with a reason). Docket NIG #118: a
-  // date still usable on the credit application overrides it.
+  // means typing the whole plan (an override with a reason).
 
-  test('FC-F05: the application’s FMI date fills the field and cannot be changed', async ({
+  test('FC-F05: an FMI date can be entered on its own and replaces the application’s note — no override', async ({
     page,
   }) => {
     const applicationFmi = dateIn(45)
-    await openWithApplication(page, applicationFmi)
-
-    const field = page.getByTestId('fmi-date-input')
-    await expect(field).toHaveValue(applicationFmi, { timeout: 15_000 })
-    await expect(field).toBeDisabled()
-    await expect(page.getByTestId('fmi-date-note')).toContainText('Set by the credit application')
-  })
-
-  test('FC-F07: with no FMI date on the application, one can be entered — no override', async ({
-    page,
-  }) => {
     const entered = dateIn(20)
-    await openWithApplication(page, undefined)
+    await openWithApplication(page, applicationFmi)
+    await expect(page.getByTestId('application-fmi-note')).toBeVisible({ timeout: 15_000 })
 
     const field = page.getByTestId('fmi-date-input')
-    await expect(field).toBeEnabled({ timeout: 15_000 })
+    await expect(field).toBeVisible()
+    await expect(page.getByTestId('fmi-date-note')).toContainText('Optional')
     await field.fill(entered)
+
+    // The entered date speaks for the sale; the application's note steps aside.
+    await expect(page.getByTestId('fmi-date-note')).toContainText('First installment due')
     await expect(page.getByTestId('fmi-date-note')).toContainText(await labelFor(page, entered))
+    await expect(page.getByTestId('application-fmi-note')).toHaveCount(0)
+
+    // Nothing here asks for a reason or a note: it is not an override.
     await expect(page.getByTestId('price-override-exception')).toHaveCount(0)
-  })
-
-  test('FC-F08: the application’s term and down payment are locked, and typed terms are not offered', async ({
-    page,
-  }) => {
-    const app = await openWithApplication(page)
-
-    await expect(page.getByTestId('application-lock-note')).toContainText(app.applicationNumber, {
-      timeout: 15_000,
-    })
-    const downPayment = page.getByTestId('down-payment-input')
-    await expect(downPayment).toHaveValue(app.downPayment.toFixed(2))
-    await expect(downPayment).not.toBeEditable()
-    await expect(
-      page.getByTestId('installment-plan').getByRole('combobox', { name: /months/ })
-    ).toBeDisabled()
-    await expect(page.getByTestId('type-terms')).toHaveCount(0)
-    await expect(page.getByTestId('sixty-day-plan')).toHaveCount(0)
-  })
-
-  test('FC-F09: the application’s rebate is shown for the sale', async ({ page }) => {
-    const app = await approvedApplication(page, { percent: 0.1, ppdRebate: 123 })
-    await gotoBagoCheckout(page)
-    await addInstallmentLine(page)
-    await pickCustomer(page, app.name)
-
-    await expect(page.getByTestId('application-rebate-note')).toContainText('₱123.00/mo', {
-      timeout: 30_000,
-    })
   })
 
   test('FC-F06: an FMI date that has passed is flagged where it is entered', async ({ page }) => {
