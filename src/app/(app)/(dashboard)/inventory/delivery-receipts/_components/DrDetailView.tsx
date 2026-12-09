@@ -149,8 +149,8 @@ function statusLine(dr: DrDetail): string {
   switch (dr.status) {
     case 'pending_approval':
       return DR_PURPOSE_CONFIG[dr.purpose].headOfficeApproval
-        ? 'Waiting for Head Office approval. Nothing has moved yet.'
-        : 'Waiting for the Branch Manager. Nothing has moved yet.'
+        ? 'Waiting for Head Office approval. Its units are reserved until then.'
+        : 'Waiting for the Branch Manager. Its units are reserved until then.'
     case 'approved':
       return DR_PURPOSE_CONFIG[dr.purpose].withDebitMemo
         ? 'Approved — the debit memo posts with the approval.'
@@ -162,7 +162,7 @@ function statusLine(dr: DrDetail): string {
     case 'invoiced':
       return 'Invoiced at POS.'
     case 'rejected':
-      return 'Rejected — nothing moved.'
+      return 'Rejected — nothing moved, and its units are back in stock.'
     case 'voided':
       return 'Voided — anything it posted has been reversed.'
     default:
@@ -189,6 +189,12 @@ function Pair({
   )
 }
 
+/** A unit this DR is holding: submitted or approved, not yet issued. */
+function isReservedHere(dr: DrDetail, line: DrDetail['lines'][number]): boolean {
+  const open = dr.status === 'pending_approval' || dr.status === 'approved'
+  return open && line.serialNumber?.status === 'held'
+}
+
 function ItemsTable({ dr }: { dr: DrDetail }): React.JSX.Element {
   return (
     <div className="overflow-x-auto">
@@ -212,7 +218,14 @@ function ItemsTable({ dr }: { dr: DrDetail }): React.JSX.Element {
                 )}
               </td>
               <td className="py-2.5 pr-3 text-[#4b4b5a]">{l.item.brand?.name ?? '—'}</td>
-              <td className={`py-2.5 pr-3 ${MONO}`}>{l.serialNumber?.serialNumber ?? '—'}</td>
+              <td className="py-2.5 pr-3">
+                <span className={MONO}>{l.serialNumber?.serialNumber ?? '—'}</span>
+                {isReservedHere(dr, l) && (
+                  <span className="ml-2 rounded px-1.5 py-0.5 text-[10.5px] font-medium bg-[#fdf3e7] text-[#8a4b06]">
+                    Reserved
+                  </span>
+                )}
+              </td>
               <td className="py-2.5 pr-3 text-right tabular-nums">{l.quantity}</td>
               <td className="py-2.5 text-right tabular-nums">
                 {fmtPeso(l.unitCost ?? l.estimatedUnitCost ?? 0)}

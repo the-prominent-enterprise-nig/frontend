@@ -5,6 +5,7 @@ import { POS_PERMISSIONS } from '@/src/libs/guards/pos-permissions'
 import { CRM_PERMISSIONS } from '@/src/libs/guards/crm-permissions'
 import { REMINDERS_ENABLED } from '@/src/libs/features'
 import { CREDIT_PERMISSIONS } from '@/src/libs/guards/credit-permissions'
+import { FILES_PERMISSIONS } from '@/src/libs/guards/files-permissions'
 import Customer360 from '../../../crm/customers/[id]/_components/Customer360'
 
 export const metadata = { title: 'Customer | POS' }
@@ -46,6 +47,12 @@ export default async function PosCustomerPage({ params }: { params: Promise<{ id
       canDelete={can(session, CRM_PERMISSIONS.CUSTOMERS_DELETE)}
       canScheduleReminder={REMINDERS_ENABLED && can(session, CRM_PERMISSIONS.REMINDERS_CREATE)}
       canApplyForCredit={can(session, CREDIT_PERMISSIONS.APPLICATION_CREATE)}
+      attachments={{
+        view: can(session, FILES_PERMISSIONS.ATTACHMENTS_READ),
+        add:
+          can(session, FILES_PERMISSIONS.FILES_CREATE) &&
+          can(session, FILES_PERMISSIONS.ATTACHMENTS_CREATE),
+      }}
       currentUserId={session.id}
       tenantId={session.enterpriseOwnerId ?? session.id}
     />

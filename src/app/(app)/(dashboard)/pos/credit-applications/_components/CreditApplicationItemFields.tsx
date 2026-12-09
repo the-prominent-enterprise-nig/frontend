@@ -205,7 +205,8 @@ type ItemScopedFormValues = FieldValues & {
     itemLabel?: string
     serialNumberId?: string
     priceOverridden?: boolean
-    overridePrice?: number | null
+    overridePrice?: boolean
+    customPrice?: string
     isSerialTracked?: boolean
     serialNumberLabel?: string
   }[]
@@ -286,6 +287,13 @@ function CreditApplicationUnitField<T extends ItemScopedFormValues>({
   )
 }
 
+type PriceFieldProps<T extends ItemScopedFormValues> = {
+  control: Control<T>
+  setValue: UseFormSetValue<T>
+  index: number
+  error?: string
+}
+
 function CreditApplicationItemRow<T extends ItemScopedFormValues>({
   control,
   setValue,
@@ -304,7 +312,9 @@ function CreditApplicationItemRow<T extends ItemScopedFormValues>({
   const priceOverriddenPath = `items.${index}.priceOverridden` as Path<T>
   const priceOverridden = useWatch({ control, name: priceOverriddenPath }) as boolean | undefined
   const overridePricePath = `items.${index}.overridePrice` as Path<T>
-  const overridePrice = useWatch({ control, name: overridePricePath }) as number | null | undefined
+  const customPricePath = `items.${index}.customPrice` as Path<T>
+  const overridePrice = useWatch({ control, name: overridePricePath }) as boolean | undefined
+  const customPrice = useWatch({ control, name: customPricePath }) as string | undefined
   const itemId = useWatch({ control, name: itemIdPath }) as string | undefined
   const isSerialTracked = useWatch({ control, name: isSerialTrackedPath }) as boolean | undefined
   const serialNumberId = useWatch({ control, name: serialNumberIdPath }) as string | undefined
@@ -349,7 +359,9 @@ function CreditApplicationItemRow<T extends ItemScopedFormValues>({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const itemsErrors = errors.items as { itemId?: { message?: string } }[] | undefined
+  const itemsErrors = errors.items as
+    | { itemId?: { message?: string }; customPrice?: { message?: string } }[]
+    | undefined
   const itemError = itemsErrors?.[index]?.itemId?.message
 
   return (
@@ -385,8 +397,8 @@ function CreditApplicationItemRow<T extends ItemScopedFormValues>({
                     // The override was made on the item the cart carried. A
                     // different item was not priced by it.
                     setValue(priceOverriddenPath, undefined as never)
-                    // Docket NIG #116 — nor by a price typed for the old one.
-                    setValue(overridePricePath, null as never)
+                    setValue(overridePricePath, false as never)
+                    setValue(customPricePath, '' as never)
                   }
                   field.onChange(id)
                 }}
@@ -409,18 +421,28 @@ function CreditApplicationItemRow<T extends ItemScopedFormValues>({
         )}
       </div>
 
-      {/* Docket NIG #116 — the item's price and its override, in one row. */}
+      {/* Docket NIG #116 — the item's price and its override (Docket NIG
+          #105's override price), in one row. */}
       {itemId && (
         <ItemPriceRow
           index={index}
           estimated={itemMeta?.sellingPrice != null ? Number(itemMeta.sellingPrice) : null}
-          value={overridePrice ?? null}
+          value={overridePrice && customPrice ? Number(customPrice) : null}
           tillOverridden={priceOverridden === true}
-          onChange={(price) => setValue(overridePricePath, price as never, { shouldDirty: true })}
+          onChange={(price) => {
+            setValue(overridePricePath, (price != null) as never, { shouldDirty: true })
+            setValue(customPricePath, (price != null ? String(price) : '') as never, {
+              shouldDirty: true,
+              shouldValidate: true,
+            })
+          }}
           onClearTill={() =>
             setValue(priceOverriddenPath, undefined as never, { shouldDirty: true })
           }
         />
+      )}
+      {itemsErrors?.[index]?.customPrice?.message && (
+        <p className="text-xs text-red-600">{itemsErrors[index].customPrice?.message}</p>
       )}
 
       {/* Right under the price it explains. One reason covers the whole
@@ -519,11 +541,13 @@ function OverrideReasonFields<T extends ItemScopedFormValues>({
   errors: FieldErrors<T>
 }) {
   const items = useWatch({ control, name: 'items' as Path<T> }) as
-    | { overridePrice?: number | null }[]
+    | { overridePrice?: boolean; customPrice?: string }[]
     | undefined
   const reasonId = useWatch({ control, name: 'overrideReasonId' as Path<T> }) as string | undefined
   const note = useWatch({ control, name: 'overrideNote' as Path<T> }) as string | undefined
-  const firstOverridden = (items ?? []).findIndex((i) => i?.overridePrice != null)
+  const firstOverridden = (items ?? []).findIndex(
+    (i) => i?.overridePrice === true && !!i.customPrice
+  )
   const anyOverride = firstOverridden !== -1
   const [reasons, setReasons] = useState<PosOverrideReason[]>([])
 

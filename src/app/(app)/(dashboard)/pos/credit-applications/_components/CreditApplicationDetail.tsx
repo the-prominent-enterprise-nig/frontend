@@ -196,9 +196,9 @@ export default function CreditApplicationDetail({
         serialNumberId: i.serialNumberId ?? undefined,
         // Nov UAT — kept through an edit; it is what lets a ₱0 down payment stand.
         priceOverridden: i.priceOverridden === true ? true : undefined,
-        // Docket NIG #116 — the price typed on the application, kept unless
-        // changed or removed here.
-        overridePrice: i.overridePrice != null ? Number(i.overridePrice) : null,
+        // Docket NIG #105 — a typed override price comes back ticked.
+        overridePrice: i.customPrice != null,
+        customPrice: i.customPrice != null ? String(Number(i.customPrice)) : '',
         serialNumberLabel: i.serialNumber?.serialNumber,
         isSerialTracked: i.item?.isSerialTracked === true,
       })),
@@ -212,6 +212,10 @@ export default function CreditApplicationDetail({
       priceUseTypeId: application.priceUseTypeId ?? '',
       financingTermId: application.financingTermId ?? '',
       downPayment: application.downPayment != null ? String(application.downPayment) : '',
+      manualMonthlyInstallment:
+        application.manualMonthlyInstallment != null
+          ? String(Number(application.manualMonthlyInstallment))
+          : '',
       // The two paper-record figures the client wants correctable after
       // intake. A date column comes back as a full timestamp; the date input
       // wants its yyyy-mm-dd.
@@ -239,6 +243,7 @@ export default function CreditApplicationDetail({
       priceUseTypeId: data.priceUseTypeId || undefined,
       financingTermId: data.financingTermId || undefined,
       downPayment: data.downPayment || undefined,
+      manualMonthlyInstallment: data.typedMonthlyOffered ? data.manualMonthlyInstallment : '',
       // applicantCustomerType (seeded above) goes along: the action re-runs
       // the ₱0 down check (Docket #48) and drops it before the API call — the
       // applicant's type is the customer's, not the application's.
@@ -921,11 +926,11 @@ export default function CreditApplicationDetail({
                         {/* One pill, however the price was overridden — at the
                             till (Nov UAT) or on the application (Docket NIG
                             #116). */}
-                        {(i.priceOverridden || i.overridePrice != null) && (
+                        {(i.priceOverridden || i.customPrice != null) && (
                           <span
                             data-testid="credit-application-detail-overridden"
                             title={
-                              i.overridePrice != null
+                              i.customPrice != null
                                 ? 'The price was overridden for this application'
                                 : 'The price was overridden at the till'
                             }
@@ -999,7 +1004,7 @@ export default function CreditApplicationDetail({
               </dd>
             </div>
             {/* Docket NIG #116 — why a price was typed on the application. */}
-            {application.items.some((i) => i.overridePrice != null) && (
+            {application.items.some((i) => i.customPrice != null) && (
               <div
                 className="sm:col-span-2"
                 data-testid="credit-application-detail-override-reason"
@@ -1055,7 +1060,12 @@ export default function CreditApplicationDetail({
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-zinc-500">Monthly Installment</dt>
+                  <dt className="text-zinc-500">
+                    Monthly Installment
+                    {application.manualMonthlyInstallment != null && (
+                      <span className="text-zinc-400"> (typed)</span>
+                    )}
+                  </dt>
                   <dd className="mt-0.5 text-zinc-900">
                     ₱
                     {Number(application.monthlyInstallment ?? 0).toLocaleString('en-PH', {

@@ -19,7 +19,6 @@ import {
   type DrLineFormValues,
 } from '@/src/schema/inventory/delivery-receipts'
 import { Field, FieldError, INPUT, Section, TEXTAREA } from './drFormUi'
-import { useRevealOnAdd } from '@/src/hooks/useRevealOnAdd'
 
 export const EMPTY_LINE: DrLineFormValues = {
   itemId: '',
@@ -41,8 +40,7 @@ const GRID =
 
 export function DrItemsSection(): React.JSX.Element {
   const { control, formState } = useFormContext<DrFormValues>()
-  const { fields, append, remove } = useFieldArray({ control, name: 'lines' })
-  const { ref: addItemBarRef, reveal: revealAddItemBar } = useRevealOnAdd(fields.length)
+  const { fields, prepend, remove } = useFieldArray({ control, name: 'lines' })
   const [warehouseId, purpose, udsId] = useWatch({
     control,
     name: ['warehouseId', 'purpose', 'udsId'],
@@ -54,6 +52,19 @@ export function DrItemsSection(): React.JSX.Element {
       title="Items"
       description="Serial no. is required for serialized units such as TVs and aircons."
     >
+      <div>
+        <button
+          type="button"
+          disabled={!warehouseId}
+          onClick={() => prepend({ ...EMPTY_LINE })}
+          className="rounded-lg bg-[#f1ebfb] px-4 py-2 text-[13px] font-medium text-[#3f1490] hover:bg-[#e6dcf8] disabled:opacity-50"
+        >
+          Add item
+        </button>
+        {!warehouseId && (
+          <span className="ml-3 text-[11.5px] text-ink-muted">Pick the issuing branch first.</span>
+        )}
+      </div>
       {fields.length > 0 && (
         <div
           className={`${GRID} hidden text-[11px] font-medium uppercase tracking-[.06em] text-ink-muted md:grid`}
@@ -74,22 +85,6 @@ export function DrItemsSection(): React.JSX.Element {
         />
       ))}
       {linesError && <FieldError text={linesError} />}
-      <div ref={addItemBarRef} className="scroll-mb-24">
-        <button
-          type="button"
-          disabled={!warehouseId}
-          onClick={() => {
-            revealAddItemBar()
-            append({ ...EMPTY_LINE })
-          }}
-          className="rounded-lg bg-[#f1ebfb] px-4 py-2 text-[13px] font-medium text-[#3f1490] hover:bg-[#e6dcf8] disabled:opacity-50"
-        >
-          Add item
-        </button>
-        {!warehouseId && (
-          <span className="ml-3 text-[11.5px] text-ink-muted">Pick the issuing branch first.</span>
-        )}
-      </div>
       <Field label="Remarks">
         <Controller
           control={control}
@@ -264,7 +259,9 @@ function SerialCell({
     control,
     name: ['lines', 'purpose', 'customerId'],
   })
-  const line = lines[index]
+  // For one render after a line is added at the top, the watched list is still
+  // one short, so the row that moved down has no entry yet.
+  const line = lines[index] ?? EMPTY_LINE
   const customerUnit = isCustomerUnitPurpose(purpose)
   // A redeemed unit goes back only to the customer it was repossessed from.
   const redeemed = purpose === 'redeemed_unit'

@@ -9,9 +9,8 @@ import {
 } from './utils'
 
 // "So I don't have to scroll down every time I add something": on the inventory
-// forms the add control sits below the lines and stays on screen after each add,
-// and new lines still go to the end of the list. The Stock Request is the
-// exception: its search sits above the list and a new line goes to the top.
+// forms the add control sits above the lines, a new line goes to the top of the
+// list right under it, and the control stays where it is on screen after each add.
 //
 // Nothing is submitted. The one record made (an in-transit transfer, for the
 // receiving form) is made through the API.
@@ -35,19 +34,31 @@ async function expectReachable(control: Locator): Promise<void> {
     .toBe(true)
 }
 
-/** The newest line's own remove button; hidden layouts don't count. */
-function lastRemove(page: Page): Locator {
-  return page.getByRole('button', { name: 'Remove line' }).locator('visible=true').last()
+/** The first line's own remove button, which is the newest; hidden layouts don't count. */
+function firstRemove(page: Page): Locator {
+  return page.getByRole('button', { name: 'Remove line' }).locator('visible=true').first()
 }
 
-/** The control sits under the newest line. */
-async function expectBelow(control: Locator, lastLine: Locator): Promise<void> {
+/** The control sits above the first (newest) line. */
+async function expectAbove(control: Locator, firstLine: Locator): Promise<void> {
   await expect
     .poll(async () => {
-      const [c, l] = await Promise.all([control.boundingBox(), lastLine.boundingBox()])
-      return !!c && !!l && c.y > l.y
+      const [c, l] = await Promise.all([control.boundingBox(), firstLine.boundingBox()])
+      return !!c && !!l && c.y < l.y
     })
     .toBe(true)
+}
+
+/** Where the control sits on screen right now. */
+async function topOf(control: Locator): Promise<number> {
+  const box = await control.boundingBox()
+  expect(box).not.toBeNull()
+  return box!.y
+}
+
+/** The control has not moved on screen since `y`: nothing to scroll back to. */
+async function expectStaysPut(control: Locator, y: number): Promise<void> {
+  await expect.poll(async () => Math.abs((await topOf(control)) - y) < 2).toBe(true)
 }
 
 /** Opens an item search and takes its first result. Retried as a unit: a click
@@ -69,22 +80,23 @@ test.describe('Add-line control stays in view', () => {
     const removes = page.getByText(/^\d+ lines? · \d+ units$/)
     await expect(search).toBeVisible({ timeout: 20_000 })
 
+    let y = 0
     for (let n = 1; n <= ADDS; n++) {
       await pickFirstItem(page, search)
       await expect(removes).toContainText(`${n} line`)
       await expectReachable(search)
+      if (n === 1) y = await topOf(search)
+      else await expectStaysPut(search, y)
     }
     // The search sits above every line, so the newest line is the first one.
-    const searchBox = await search.boundingBox()
-    const firstLine = await page.getByLabel('Units to send').first().boundingBox()
-    expect(searchBox && firstLine && searchBox.y < firstLine.y).toBe(true)
+    await expectAbove(search, page.getByLabel('Units to send').first())
 
     // The button beside the search opens it.
     await page.getByRole('button', { name: '+ Add item' }).click()
     await expect(page.getByTestId('search-combobox-option').first()).toBeVisible()
   })
 
-  test('Purchase Order: the item search follows the list', async ({ page }) => {
+  test('Purchase Order: the item search stays at the top', async ({ page }) => {
     await gotoReady(page, '/inventory/stock-transaction?tab=purchase-orders')
     const search = page.getByRole('button', {
       name: 'Search item by name or SKU to add a line…',
@@ -93,43 +105,52 @@ test.describe('Add-line control stays in view', () => {
       timeout: 30_000,
     })
 
+    let y = 0
     for (let n = 1; n <= ADDS; n++) {
       await pickFirstItem(page, search)
       await expect(page.getByText(`${n} ${n === 1 ? 'line' : 'lines'}`).first()).toBeVisible()
       await expectReachable(search)
+      if (n === 1) y = await topOf(search)
+      else await expectStaysPut(search, y)
     }
-    await expectBelow(search, lastRemove(page))
+    await expectAbove(search, firstRemove(page))
   })
 
-  test('Receiving Report: Add Line follows the list', async ({ page }) => {
+  test('Receiving Report: Add Line stays at the top', async ({ page }) => {
     await gotoReady(page, '/inventory/stock-transaction?tab=receiving')
     const add = page.getByRole('button', { name: 'Add Line', exact: true })
     await clickStable(page.getByRole('button', { name: 'New Receipt' }), add, { timeout: 30_000 })
 
     // The form opens with one blank line already on it.
+    let y = 0
     for (let n = 2; n <= ADDS + 1; n++) {
       await add.click()
       await expect(page.getByText(new RegExp(`^${n} lines · `))).toBeVisible()
       await expectReachable(add)
+      if (n === 2) y = await topOf(add)
+      else await expectStaysPut(add, y)
     }
-    await expectBelow(add, lastRemove(page))
+    await expectAbove(add, firstRemove(page))
   })
 
-  test('Delivery Receipt: Add item stays in view', async ({ page }) => {
+  test('Delivery Receipt: Add item stays at the top', async ({ page }) => {
     await gotoReady(page, '/inventory/delivery-receipts/new')
     await pickComboboxOption(page, 'Select branch…')
     const add = page.getByRole('button', { name: 'Add item' })
     const quantities = page.getByLabel('Quantity')
 
+    let y = 0
     for (let n = 1; n <= ADDS; n++) {
       await add.click()
       await expect(quantities).toHaveCount(n)
       await expectReachable(add)
+      if (n === 1) y = await topOf(add)
+      else await expectStaysPut(add, y)
     }
-    await expectBelow(add, quantities.last())
+    await expectAbove(add, quantities.first())
   })
 
-  test('Unit Document Sheet: Add Unit follows the list', async ({ page }) => {
+  test('Unit Document Sheet: Add Unit stays at the top', async ({ page }) => {
     await gotoReady(page, '/inventory/uds')
     await clickStable(
       page.getByRole('button', { name: 'Issue UDS' }),
@@ -141,15 +162,18 @@ test.describe('Add-line control stays in view', () => {
     await expect(add).toBeVisible()
     const start = await reasons.count()
 
+    let y = 0
     for (let n = 1; n <= ADDS; n++) {
       await add.click()
       await expect(reasons).toHaveCount(start + n)
       await expectReachable(add)
+      if (n === 1) y = await topOf(add)
+      else await expectStaysPut(add, y)
     }
-    await expectBelow(add, reasons.last())
+    await expectAbove(add, reasons.first())
   })
 
-  test('Transfer receiving: Add unlisted item follows the list', async ({ page }) => {
+  test('Transfer receiving: Add unlisted item stays at the top', async ({ page }) => {
     const api = page.request
     const list = async (url: string): Promise<Record<string, unknown>[]> =>
       (await (await api.get(url)).json()).data ?? []
@@ -209,12 +233,15 @@ test.describe('Add-line control stays in view', () => {
       await expect(add).toBeVisible({ timeout: 15_000 })
       const removes = page.getByRole('button', { name: 'Remove unlisted item' })
 
+      let y = 0
       for (let n = 1; n <= ADDS; n++) {
         await add.click()
         await expect(removes).toHaveCount(n)
         await expectReachable(add)
+        if (n === 1) y = await topOf(add)
+        else await expectStaysPut(add, y)
       }
-      await expectBelow(add, removes.last())
+      await expectAbove(add, removes.first())
     } finally {
       // Refused once dispatched; the test database is reset on the next start.
       await cancelStockTransfer(api, transfer.id).catch(() => undefined)

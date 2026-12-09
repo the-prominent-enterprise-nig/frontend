@@ -4,10 +4,6 @@ import { useState } from 'react'
 import { Loader2, X } from 'lucide-react'
 import { updateReceivingReport } from '../../../inventory/goods-receiving/_actions/update-receiving-report'
 import type { ReceivingReport } from '@/src/schema/inventory/goods-receiving'
-import { deriveReceivingReportEdit } from '@/src/libs/format/receiving-report-edit'
-
-const peso = (n: number) =>
-  n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 interface EditLine {
   id: string
@@ -32,10 +28,6 @@ interface EditState {
   notes: string
   vatAmount: string
   withheldAmount: string
-  // Whether the owner typed in the VAT / withholding box. Until they do, both
-  // follow the price (Docket #119) — a typed figure always wins.
-  vatTouched: boolean
-  withheldTouched: boolean
   lines: EditLine[]
   costCorrectionReason: string
 }
@@ -49,8 +41,6 @@ function initialFormFrom(record: ReceivingReport): EditState {
     notes: record.notes ?? '',
     vatAmount: record.vatAmount != null ? String(record.vatAmount) : '',
     withheldAmount: record.withheldAmount != null ? String(record.withheldAmount) : '',
-    vatTouched: false,
-    withheldTouched: false,
     lines: (record.lines ?? []).map((l) => ({
       id: l.id,
       batchNumber: l.batchNumber ?? '',
@@ -106,48 +96,36 @@ export default function ReceivingReportEditForm({ id, record, onCancel, onSaved 
   const setLine = (idx: number, patch: Partial<EditLine>) =>
     setForm((f) => ({ ...f, lines: f.lines.map((l, i) => (i === idx ? { ...l, ...patch } : l)) }))
 
-  // Scenario 51 / Docket #119 — the price typed here is the GROSS, exactly as
-  // the supplier quoted it (VAT included), and it is what the printed report
-  // shows. The stock is carried at that price less VAT, the same relationship
-  // receiving uses — so the unit cost is derived from the VAT this form is
-  // about to save, not from the receipt's old one. See
-  // receiving-report-edit.ts for why the old math printed a price nobody typed.
-  const calc = deriveReceivingReportEdit({
-    lines: form.lines.map((l, idx) => {
-      const r = record.lines?.[idx]
-      return {
-        quantity: Number(r?.quantityReceived ?? 0),
-        storedUnitCost: r?.unitCost != null ? Number(r.unitCost) : null,
-        storedSrp: r?.srp ?? null,
-        storedDiscounts: r?.discounts ?? null,
-        srp: l.srp,
-        discounts: l.discounts,
-      }
-    }),
-    storedVat: Number(record.vatAmount ?? 0),
-    storedWithheld: Number(record.withheldAmount ?? 0),
-    typedVat: form.vatTouched ? form.vatAmount : null,
-    typedWithheld: form.withheldTouched ? form.withheldAmount : null,
-  })
-
-  // What the VAT / withholding boxes show and what is saved: the owner's own
-  // figure once they have typed one, otherwise it follows the price. Left as
-  // loaded (including blank) while nothing about the price has moved.
-  const vatShown = form.vatTouched
-    ? form.vatAmount
-    : calc.priceChanged && calc.vat > 0
-      ? calc.vat.toFixed(2)
-      : form.vatAmount
-  const withheldShown = form.withheldTouched
-    ? form.withheldAmount
-    : calc.priceChanged && calc.withheld > 0
-      ? calc.withheld.toFixed(2)
-      : form.withheldAmount
+  // Scenario 51 — unit cost is derived from SRP run through the discount
+  // chain, brought onto the same net-of-VAT footing receiving itself stores
+  // it at. The receipt does not record its own VatTreatment, so the net
+  // share is recovered the same way receiveStock() derives it in the first
+  // place: the lines hold the net, gross is net + the receipt's own stored
+  // VAT (its as-loaded value, not the form's — VAT here only backfills a
+  // report's own field and never retriggers this math).
+  const netTotal = (record.lines ?? []).reduce(
+    (sum, l) => sum + Number(l.quantityReceived ?? 0) * Number(l.unitCost ?? 0),
+    0
+  )
+  const receiptVat = Number(record.vatAmount ?? 0)
+  const netShare = netTotal > 0 && receiptVat > 0 ? netTotal / (netTotal + receiptVat) : 1
 
   /** The line's unit cost, always computed — never independently stored.
    * Null when there is no SRP to derive from at all, in which case there is
    * nothing on this form that can correct this line's cost. */
-  const derivedUnitCost = (idx: number): number | null => calc.unitCosts[idx] ?? null
+  const derivedUnitCost = (l: EditLine): number | null => {
+    if (l.srp === '') return null
+    const srp = Number(l.srp)
+    if (!Number.isFinite(srp)) return null
+    const net = l.discounts
+      .filter((d) => d.value !== '')
+      .reduce((price, d) => {
+        const v = Number(d.value)
+        if (!Number.isFinite(v)) return price
+        return d.type === 'percentage' ? price * (1 - v / 100) : price - v
+      }, srp)
+    return Math.round(net * netShare * 10000) / 10000
+  }
 
   // Which lines have had their cost actually moved. Compared against what
   // was loaded, not merely against empty, so simply opening the form and
@@ -156,7 +134,7 @@ export default function ReceivingReportEditForm({ id, record, onCancel, onSaved 
     .map((l, idx) => {
       const original = record.lines?.find((r) => r.id === l.id)
       const from = original?.unitCost != null ? Number(original.unitCost) : 0
-      const to = derivedUnitCost(idx)
+      const to = derivedUnitCost(l)
       if (to === null || to === from) return null
       return { idx, from, to, qty: Number(original?.quantityReceived ?? 0) }
     })
@@ -173,8 +151,8 @@ export default function ReceivingReportEditForm({ id, record, onCancel, onSaved 
       driverName: form.driverName || undefined,
       helperName: form.helperName || undefined,
       notes: form.notes || undefined,
-      vatAmount: vatShown === '' ? undefined : Number(vatShown),
-      withheldAmount: withheldShown === '' ? undefined : Number(withheldShown),
+      vatAmount: form.vatAmount === '' ? undefined : Number(form.vatAmount),
+      withheldAmount: form.withheldAmount === '' ? undefined : Number(form.withheldAmount),
       // Sent only when a cost actually moved. The server rejects a reason
       // that explains nothing, so passing it unconditionally would fail
       // every ordinary save.
@@ -269,10 +247,8 @@ export default function ReceivingReportEditForm({ id, record, onCancel, onSaved 
             type="number"
             step="0.01"
             min="0"
-            value={vatShown}
-            onChange={(e) =>
-              setForm({ ...form, vatAmount: e.target.value, vatTouched: e.target.value !== '' })
-            }
+            value={form.vatAmount}
+            onChange={(e) => setForm({ ...form, vatAmount: e.target.value })}
             placeholder="0.00"
             className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-right text-sm"
           />
@@ -285,14 +261,8 @@ export default function ReceivingReportEditForm({ id, record, onCancel, onSaved 
             type="number"
             step="0.01"
             min="0"
-            value={withheldShown}
-            onChange={(e) =>
-              setForm({
-                ...form,
-                withheldAmount: e.target.value,
-                withheldTouched: e.target.value !== '',
-              })
-            }
+            value={form.withheldAmount}
+            onChange={(e) => setForm({ ...form, withheldAmount: e.target.value })}
             placeholder="0.00"
             className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-right text-sm"
           />
@@ -303,8 +273,7 @@ export default function ReceivingReportEditForm({ id, record, onCancel, onSaved 
         {form.lines.map((l, idx) => {
           const line = record.lines?.find((r) => r.id === l.id)
           const changed = costChanges.some((c) => c.idx === idx)
-          const cost = derivedUnitCost(idx)
-          const price = calc.grossUnitPrices[idx]
+          const cost = derivedUnitCost(l)
           return (
             <div key={l.id} className="rounded-lg border border-zinc-200 p-3">
               <p className="mb-2 text-[12px] font-medium text-zinc-800">
@@ -451,17 +420,6 @@ export default function ReceivingReportEditForm({ id, record, onCancel, onSaved 
                     </span>
                   )}
                 </label>
-                {/* Docket #119 — the amount this line will print on the report
-                    (price × qty, VAT included), so the owner can see the exact
-                    figure they typed before saving. */}
-                <label className="flex flex-col gap-1">
-                  <span className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
-                    Amount
-                  </span>
-                  <div className="w-32 rounded-lg border border-zinc-200 bg-zinc-50 px-2 py-1.5 text-right tabular-nums text-zinc-600">
-                    {price != null ? peso(price * Number(line?.quantityReceived ?? 0)) : '—'}
-                  </div>
-                </label>
                 <label className="flex flex-col gap-1">
                   <span className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
                     Batch No.
@@ -489,18 +447,6 @@ export default function ReceivingReportEditForm({ id, record, onCancel, onSaved 
           )
         })}
       </div>
-
-      <p className="mt-3 text-right text-[12px] text-zinc-600">
-        Receipt total <strong className="tabular-nums">₱{peso(calc.grossTotal)}</strong>
-        {' · '}Input VAT included <strong className="tabular-nums">₱{peso(calc.vat)}</strong>
-        {' · '}Net of VAT{' '}
-        <strong className="tabular-nums">₱{peso(calc.grossTotal - calc.vat)}</strong>
-      </p>
-      {calc.vatExceedsTotal && (
-        <p className="mt-1 text-right text-[12px] font-medium text-red-700">
-          Input VAT is more than the whole receipt — correct it before saving.
-        </p>
-      )}
 
       {/* Scenario 51 — a cost correction posts to the ledger, so it says so
           before it is saved rather than after. Appears only once a cost has
@@ -571,7 +517,7 @@ export default function ReceivingReportEditForm({ id, record, onCancel, onSaved 
       <div className="mt-4 flex gap-2">
         <button
           onClick={save}
-          disabled={saving || reasonMissing || calc.vatExceedsTotal}
+          disabled={saving || reasonMissing}
           className="inline-flex items-center gap-2 rounded-lg bg-purple-700 px-5 py-2 text-sm font-semibold text-white hover:bg-purple-800 disabled:opacity-60"
         >
           {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}

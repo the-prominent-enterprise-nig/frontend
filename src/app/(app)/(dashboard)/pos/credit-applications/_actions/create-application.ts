@@ -45,21 +45,30 @@ export async function createCreditApplication(
     // number AND lost its priceListItemId, which is what the curated down
     // payment and the rate-card instalment figures hang off. estimatedPrice
     // stays in the form for the on-screen financing preview only.
-    items: parsed.data.items.map(({ itemId, serialNumberId, priceOverridden, overridePrice }) => ({
-      itemId,
-      // Scenario 64 item 28 — remembered, not reserved. See the DTO.
-      ...(serialNumberId ? { serialNumberId } : {}),
-      // Nov UAT — the cart said this item's price was overridden. Only a true
-      // is sent; it is what lets the down payment be 0.
-      ...(priceOverridden ? { priceOverridden: true } : {}),
-      // Docket NIG #116 — a price typed on this form.
-      ...(overridePrice != null ? { overridePrice } : {}),
-    })),
-    // Docket NIG #116 — sent only with an override to explain.
-    overrideReasonId: parsed.data.items.some((i) => i.overridePrice != null)
+    items: parsed.data.items.map(
+      ({ itemId, serialNumberId, priceOverridden, overridePrice, customPrice }) => ({
+        itemId,
+        // Scenario 64 item 28 — remembered, not reserved. See the DTO.
+        ...(serialNumberId ? { serialNumberId } : {}),
+        // Nov UAT — the cart said this item's price was overridden. Only a true
+        // is sent; it is what lets the down payment be 0.
+        ...(priceOverridden ? { priceOverridden: true } : {}),
+        // Docket NIG #105 — the override price replaces the price list's.
+        ...(overridePrice && customPrice ? { customPrice: Number(customPrice) } : {}),
+      })
+    ),
+    manualMonthlyInstallment:
+      parsed.data.manualMonthlyInstallment && parsed.data.items.some((i) => i.overridePrice)
+        ? Number(parsed.data.manualMonthlyInstallment)
+        : undefined,
+    // Form-only figures behind the checks — not API fields.
+    typedMonthlyOffered: undefined,
+    termMonths: undefined,
+    // Docket NIG #116 — the reason and note for a typed price, sent only with one.
+    overrideReasonId: parsed.data.items.some((i) => i.overridePrice && i.customPrice)
       ? parsed.data.overrideReasonId || undefined
       : undefined,
-    overrideNote: parsed.data.items.some((i) => i.overridePrice != null)
+    overrideNote: parsed.data.items.some((i) => i.overridePrice && i.customPrice)
       ? parsed.data.overrideNote?.trim() || undefined
       : undefined,
     // Scenario 64 item 27. Rows are added as needed rather than being three

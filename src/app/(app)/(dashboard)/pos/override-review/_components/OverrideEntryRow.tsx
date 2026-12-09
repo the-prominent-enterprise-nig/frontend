@@ -276,6 +276,9 @@ export default function OverrideEntryRow({
             {installment && entry.monthlyInstallment !== null && (
               <Field label="Monthly">{peso(entry.monthlyInstallment)}</Field>
             )}
+            {installment && entry.rebate != null && (
+              <Field label="Rebate">{peso(entry.rebate)}</Field>
+            )}
             {installment && entry.termMonths !== null && (
               <Field label="Term">{entry.termMonths} months</Field>
             )}

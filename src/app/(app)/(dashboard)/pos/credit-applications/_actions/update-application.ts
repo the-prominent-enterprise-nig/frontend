@@ -49,16 +49,27 @@ export async function updateCreditApplication(
     // Scenario 64 item 29 — the unit goes back every time, null when there is
     // none: the items are replaced on save, and an explicit null is what tells
     // the server "no unit" rather than "keep whatever was there".
-    items: parsed.data.items?.map(({ itemId, serialNumberId, priceOverridden, overridePrice }) => ({
-      itemId,
-      serialNumberId: serialNumberId ?? null,
-      // Nov UAT — sent every time too, true or false: the rows are replaced on
-      // save, and the server keeps a flag only for an item that arrives
-      // without one. An explicit false is what takes the override away.
-      priceOverridden: priceOverridden === true,
-      // Docket NIG #116 — the typed price every time too; null takes it away.
-      overridePrice: overridePrice ?? null,
-    })),
+    items: parsed.data.items?.map(
+      ({ itemId, serialNumberId, priceOverridden, overridePrice, customPrice }) => ({
+        itemId,
+        serialNumberId: serialNumberId ?? null,
+        // Nov UAT — sent every time too, true or false: the rows are replaced on
+        // save, and the server keeps a flag only for an item that arrives
+        // without one. An explicit false is what takes the override away.
+        priceOverridden: priceOverridden === true,
+        // Docket NIG #105 — null takes a recorded override price off.
+        customPrice: overridePrice && customPrice ? Number(customPrice) : null,
+      })
+    ),
+    // Sent with the items: blank or no override left means "calculate it".
+    manualMonthlyInstallment: !parsed.data.items
+      ? undefined
+      : parsed.data.manualMonthlyInstallment && parsed.data.items.some((i) => i.overridePrice)
+        ? Number(parsed.data.manualMonthlyInstallment)
+        : null,
+    typedMonthlyOffered: undefined,
+    termMonths: undefined,
+    // Docket NIG #116 — the reason and note for a typed price.
     overrideReasonId: parsed.data.overrideReasonId || undefined,
     overrideNote: parsed.data.overrideNote?.trim() || undefined,
     // The edit form's two paper-record boxes arrive as text. A blank PPD

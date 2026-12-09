@@ -117,7 +117,10 @@ export function usePurchaseRequestActions(
         icon={<Send className="h-5 w-5" />}
         iconColorClass="text-[#5b21b6]"
         summary={<p className="text-sm font-medium text-zinc-900">{submittingPr?.code}</p>}
-        message="This sends the purchase request into the approval queue — you won't be able to edit it as a draft afterward."
+        // Submit converts the request into a draft PO at once when it has a
+        // supplier and a price on every line; otherwise it waits for someone
+        // to convert it (PurchaseRequestService.submit).
+        message="This turns the request into a Purchase Order for approval. If it still needs a supplier or a price, it waits for someone to convert it instead. The request can't be edited after this, but the PO can be edited until it's sent."
         notice={
           submittingPr && (
             <NoDestinationWarning

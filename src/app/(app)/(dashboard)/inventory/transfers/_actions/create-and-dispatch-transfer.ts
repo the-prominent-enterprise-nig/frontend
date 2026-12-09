@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { api, ApiResponse } from '@/src/libs/api/client'
 import { CreateTransferFormSchema } from '@/src/schema/inventory/transfers'
 
-type Dispatched = { id: string; transferNumber?: string }
+type Dispatched = { id: string; transferNumber?: string | null }
 
 function blankToUndefined(value: string | undefined): string | undefined {
   return value?.trim() || undefined

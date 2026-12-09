@@ -91,6 +91,10 @@ test.describe('Docket #116 — Override price on the credit application', () => 
       { timeout: 15_000 }
     )
     await input(page, /^Down Payment/).fill('0')
+    // Docket NIG #105 — a typed price on a Price Use that allows typed terms
+    // asks the monthly too: 3 × ₱500 covers the ₱1,500.
+    const monthly = page.getByTestId('manual-monthly-input')
+    if (await monthly.count()) await monthly.fill('500')
     await fillTheRest(page)
     await input(page, /^PPD rebate/)
       .fill('0')
@@ -114,9 +118,9 @@ test.describe('Docket #116 — Override price on the credit application', () => 
       requestedAmount: string | number
       overrideReason: { id: string } | null
       overrideNote: string | null
-      items: { overridePrice: string | number | null; overrideById: string | null }[]
+      items: { customPrice: string | number | null; overrideById: string | null }[]
     }
-    expect(Number(app.items[0].overridePrice)).toBe(1500)
+    expect(Number(app.items[0].customPrice)).toBe(1500)
     expect(app.items[0].overrideById).toBeTruthy()
     expect(Number(app.requestedAmount)).toBe(1500)
     expect(Number(app.downPayment)).toBe(0)
@@ -152,7 +156,8 @@ test.describe('Docket #116 — Override price on the credit application', () => 
           itemLabel: ITEM,
           estimatedPrice: 3000,
           priceOverridden: true,
-          overridePrice: 3000,
+          overridePrice: true,
+          customPrice: '3000',
         },
       ],
       overrideReasonId: reasonId,

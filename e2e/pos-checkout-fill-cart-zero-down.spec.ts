@@ -167,6 +167,7 @@ async function approvedApplicant(
     data: {
       name,
       customerType,
+      ...(customerType === 'business' ? { taxId: '000-000-000-000' } : {}),
       phone: `0917${stamp.slice(-7)}`,
       coMakers: [
         { name: `${PREFIX} Co-Maker`, relationship: 'Sibling', contactNumber: '09171112222' },
@@ -459,6 +460,32 @@ test.describe('Nov UAT — Fill cart from an application, ₱0 down, Customer Pr
 
     const detail = await postedSale(page, salesInvoiceNumber)
     expect(Number(detail.lines[0].downPayment)).toBe(0)
+  })
+
+  test('Docket #117 (edge): an institution buys an item its only application does not cover', async ({
+    page,
+  }) => {
+    const { customer } = await approvedApplicant(page.request, 'business')
+    const salesInvoiceNumber = `SI-FCZ-D117-${Date.now()}`
+    await openCheckout(page)
+    await selectCustomer(page, customer.name)
+    await addItem(page, 1)
+    await page.getByRole('button', { name: 'Installment', exact: true }).click()
+    await expect(page.getByText('Institution — no credit application required.')).toBeVisible()
+    await pickFirstTerm(page)
+    await fillStable(dpInput(page), '0')
+    await dpInput(page).blur()
+    await fillStable(page.getByLabel('Sales Invoice No.'), salesInvoiceNumber)
+    await page.getByRole('button', { name: /Create Installment Plan/ }).click()
+    await expect(page.getByText('Installment Plan Created', { exact: true })).toBeVisible({
+      timeout: 25_000,
+    })
+
+    // Management sees it at the end of the day.
+    await gotoReady(page, '/pos/override-review')
+    await expect(
+      page.locator('tr', { hasText: salesInvoiceNumber }).getByText('Institution, no credit app')
+    ).toBeVisible({ timeout: 20_000 })
   })
 
   test('ZD-03: an individual takes ₱0 down once the financed line’s price is overridden, and it posts', async ({

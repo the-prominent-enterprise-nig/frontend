@@ -34,7 +34,8 @@ export type CustomerType = z.infer<typeof CustomerTypeEnum>
 export const CUSTOMER_TYPE_LABELS: Record<CustomerType, string> = {
   individual: 'Individual',
   self_employed: 'Self-employed',
-  business: 'Business',
+  // Docket #117 — private companies and government offices alike.
+  business: 'Institution',
   employee: 'Employee',
 }
 
@@ -130,7 +131,8 @@ export interface CustomerBankAccount {
 
 export interface DuplicateCheckResult {
   duplicate: boolean
-  matchedField?: 'email' | 'phone'
+  /** Docket #117 — an institution is also matched on its TIN and company name. */
+  matchedField?: 'email' | 'phone' | 'taxId' | 'companyName'
   customer?: { id: string; name: string }
 }
 
@@ -180,6 +182,8 @@ export interface Customer {
    *  labels it Company name for a business and Employer otherwise. */
   companyName?: string | null
   businessCategory?: 'private' | 'government' | null
+  /** Docket #117 — individuals only; see INCOME_SOURCE_OPTIONS. */
+  incomeSources?: string[]
   employeeNumber?: string | null
   birthday?: string | null
   // Scenario 64 item 27 — the credit application mockup's CUSTOMER PROFILE
@@ -434,6 +438,61 @@ export interface InstallmentAccount {
   siNumber?: string
   dueDate?: string | null
   dueAmount?: number | null
+}
+
+/** One row of GET /crm/customers/:id/accounts — an active account for the
+ * customer profile's "Active accounts" card and its Statement of Account /
+ * Demand Letter prints, whatever the account's origin (aging sheet or POS
+ * sale). */
+export interface CustomerAccountSummary {
+  id: string
+  accountNumber: string
+  /** The invoice number the customer holds — the linked AR invoice's number
+   * when there is one, the account's own SI No. otherwise. */
+  invoiceNumber: string
+  unitDescription: string | null
+  unitType: string | null
+  /** What this account is for, for display — the aging sheet's own
+   * unitType/unitDescription combo for an imported account, else the linked
+   * sale's item name(s) (comma-separated) for a POS-originated one. "—"
+   * when an account has neither. */
+  unitLabel: string
+  branchName: string | null
+  /** The field/office collector assigned to this account, for the Demand
+   * Letter's signatory. Null when the account has none. */
+  collectorName: string | null
+  status: InstallmentAccountStatus
+  termMonths: number
+  monthsRun: number
+  monthlyInstallment: number
+  downPayment: number
+  /** The total selling price (contract total). */
+  totalPrice: number
+  /** What is still owed. */
+  currentBalance: number
+  /** What is currently demandable — distinct from currentBalance, the whole
+   * remaining contract. */
+  totalDue: number
+  nextDueDate: string | null
+  /** The account's current late penalty, already at the system's 5% rate. */
+  penalty: number
+  /** What has been paid so far against the total selling price, 0-100. */
+  percentPaid: number
+  /** When the contract was sold — the SOA's per-account row date. */
+  saleDate: string
+  /** The SOA's itemized "what's been paid" breakdown for this account. */
+  paymentLines: SoaPaymentLine[]
+}
+
+/** One row of CustomerAccountSummary.paymentLines. `kind` picks how the SOA
+ * labels it; `label` carries the raw ledger description, used only as a
+ * fallback for a kind the SOA has no dedicated wording for (e.g. a rebate). */
+export interface SoaPaymentLine {
+  kind: 'down_payment' | 'prior_unitemized' | 'payment' | 'other'
+  label: string
+  date: string | null
+  ref: string | null
+  amount: number
 }
 
 /** The Existing customer ledger's "W/tax received" tick box (Docket NIG #38
@@ -759,6 +818,9 @@ export interface CustomerLedger {
     totalBilled: number
     totalPaid: number
     totalRebates: number
+    /** Docket NIG #123 — settled by VIP coupons, not paid by the customer.
+     * Optional for a backend without it. */
+    totalVipCoupons?: number
     /** Billed amounts settled by a TPF partner rather than by the customer.
      * Kept out of totalPaid so that stays "money this customer paid", but
      * still deducted from outstanding — the customer owes nothing on a TPF

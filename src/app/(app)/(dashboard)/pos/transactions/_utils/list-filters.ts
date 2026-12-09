@@ -1,6 +1,7 @@
 'use client'
 
 import { useSyncExternalStore } from 'react'
+import { isInvoiceTypeFilterValue } from '@/src/libs/pos/invoice-type-options'
 
 /** Ticket #24 follow-up — "when we view one invoice and click back to
  * Transactions, all filters are removed. You have to filter again." The list
@@ -31,7 +32,8 @@ export interface ListFilters {
   search: string
   filters: ApplyFilters
   branchPick: BranchPick | null
-  /** The Caravan filter's pick — a caravan's branch id, or '' for all. */
+  /** The Caravan filter's pick — a caravan's branch id, or one of
+   * branch-options.ts's CARAVAN_* choices ('' = the branch's own sales). */
   caravan: string
   sort: SortDir
 }
@@ -67,7 +69,8 @@ function parseSaved(raw: string | null): ListFilters {
     search: str(saved.search),
     filters: {
       transactionType: str(f.transactionType),
-      invoiceType: str(f.invoiceType),
+      // "Mixed" is gone (NIG, Dec 2026) — a tab that remembered it starts on All.
+      invoiceType: isInvoiceTypeFilterValue(str(f.invoiceType)) ? str(f.invoiceType) : '',
       status: str(f.status),
       dateFrom: str(f.dateFrom),
       dateTo: str(f.dateTo),

@@ -33,10 +33,18 @@ import SearchableSelect from '@/src/components/ui/SearchableSelect'
 import Tooltip from '@/src/components/ui/Tooltip'
 import {
   DESTINATION_REQUIRED_MESSAGE,
+  isAmendable,
   type PurchaseOrderSummary,
 } from '@/src/schema/inventory/purchase-orders'
 import { SupplierSearchCombobox } from '@/src/components/inventory/SupplierSearchCombobox'
-import { getBranches } from '@/src/app/(app)/(dashboard)/pos/price-lists/_actions/get-branches'
+import { getWarehouses } from '@/src/app/(app)/(dashboard)/inventory/warehouses/_actions/get-warehouses'
+import {
+  WAREHOUSE_LOOKUP_KEY,
+  WAREHOUSE_LOOKUP_PARAMS,
+} from '@/src/components/inventory/WarehouseSearchCombobox'
+import { locationLabel } from '@/src/libs/format/locationLabel'
+import { locationFilterOptions } from '../_lib/locationFilterOptions'
+import { LocationCell } from './LocationCell'
 import { getPurchaseOrder } from '../_actions/get-purchase-order'
 import { getPurchaseOrderDocument } from '../_actions/get-purchase-order-document'
 import { downloadPagedNodeAsPdf } from '@/src/libs/print/htmlToPdf'
@@ -84,17 +92,17 @@ const STATUS_FILTERS: { label: string; value: PoStatus | undefined }[] = [
   { label: 'Cancelled', value: 'cancelled' },
 ]
 
-/** The seven-column track the header, rows and skeletons all share. The last
+/** The eight-column track the header, rows and skeletons all share. The last
  * track holds the row's action buttons and is sized for the widest run of
  * them — a partially-received order with an invoice: Download · Receive ·
  * Close · Receipts · Invoice, ~208px — so they never wrap to a second line.
  * The data columns were trimmed to pay for it rather than letting the grid
  * overflow its card at the 1080px breakpoint. */
 const GRID =
-  'grid grid-cols-[154px_minmax(0,1fr)_98px_106px_114px_132px_216px] gap-x-3 items-center'
+  'grid grid-cols-[154px_minmax(0,1fr)_120px_98px_106px_114px_132px_216px] gap-x-3 items-center'
 /** The same grid without the Total track, for whoever may not see prices. */
 const GRID_NO_TOTAL =
-  'grid grid-cols-[154px_minmax(0,1fr)_98px_114px_132px_216px] gap-x-3 items-center'
+  'grid grid-cols-[154px_minmax(0,1fr)_120px_98px_114px_132px_216px] gap-x-3 items-center'
 
 const SORT_SELECT_CLASS =
   'h-[38px] cursor-pointer appearance-none rounded-lg border border-[#d3d3db] bg-white pl-[11px] pr-[30px] text-[12.5px] text-[#3d3d4a] transition-colors focus:border-[#5b21b6] focus:shadow-[0_0_0_3px_#f0e9fc] focus:outline-none'
@@ -267,6 +275,7 @@ export function PurchaseOrderList({
   canCancel,
   canClose,
   canEdit,
+  canAmend = false,
   canReceive,
   canViewCost,
   canViewApBill,
@@ -283,6 +292,8 @@ export function PurchaseOrderList({
   canClose: boolean
   /** Scenario 29 PO-06/PO-08 — same PO_UPDATE permission as canClose. */
   canEdit: boolean
+  /** Business Owner — amend a sent / partially received PO, with a reason. */
+  canAmend?: boolean
   canReceive: boolean
   canViewCost: boolean
   /** Scenario 41 Part 3 — gates "View Invoice" so a role without AP
@@ -313,8 +324,8 @@ export function PurchaseOrderList({
     setSearch,
     supplierId,
     setSupplierId,
-    branchId,
-    setBranchId,
+    warehouseId,
+    setWarehouseId,
     resetFilters,
     page,
     setPage,
@@ -330,6 +341,8 @@ export function PurchaseOrderList({
     isCancelling,
     updatePO,
     isUpdating,
+    amendPO,
+    isAmending,
     refetch,
   } = usePurchaseOrders()
 
@@ -337,6 +350,7 @@ export function PurchaseOrderList({
 
   const [showCreatePo, setShowCreatePo] = useState(false)
   const [editingPo, setEditingPo] = useState<PurchaseOrderSummary | null>(null)
+  const [amendingPo, setAmendingPo] = useState<PurchaseOrderSummary | null>(null)
   const [cancelTarget, setCancelTarget] = useState<PurchaseOrderSummary | null>(null)
   const [approveTarget, setApproveTarget] = useState<PurchaseOrderSummary | null>(null)
   const [sendTarget, setSendTarget] = useState<PurchaseOrderSummary | null>(null)
@@ -411,7 +425,8 @@ export function PurchaseOrderList({
       setShowRequests(false)
       setStatusFilter(undefined)
     },
-    () => setShowRequests(true)
+    () => setShowRequests(true),
+    warehouseId
   )
   const [searchFocus, setSearchFocus] = useState(false)
   /** Guards the row's own Download button against a second click while its
@@ -420,11 +435,15 @@ export function PurchaseOrderList({
 
   const isActing = isApproving || isSending || isClosing || isCancelling || isUpdating
 
-  const branchesQuery = useQuery({ queryKey: ['po-filter-branches'], queryFn: () => getBranches() })
+  const warehousesQuery = useQuery({
+    queryKey: WAREHOUSE_LOOKUP_KEY,
+    queryFn: () => getWarehouses(WAREHOUSE_LOOKUP_PARAMS),
+    staleTime: 5 * 60 * 1000,
+  })
 
-  const branchOptions = useMemo(
-    () => (branchesQuery.data ?? []).map((b) => ({ value: b.id, label: b.name })),
-    [branchesQuery.data]
+  const locationOptions = useMemo(
+    () => locationFilterOptions(warehousesQuery.data?.data?.data ?? []),
+    [warehousesQuery.data]
   )
 
   // The overdue banner and its toggle are scoped to the rows on screen —
@@ -440,7 +459,7 @@ export function PurchaseOrderList({
     search !== '',
     statusFilter !== undefined,
     supplierId !== undefined,
-    branchId !== undefined,
+    warehouseId !== undefined,
     overdueOnly,
   ].filter(Boolean).length
   const filtersActive = activeFilterCount > 0
@@ -506,6 +525,17 @@ export function PurchaseOrderList({
               icon: <Pencil className={icon} />,
               disabled: isActing,
               run: () => setEditingPo(po),
+            },
+          ]
+        : []),
+      ...(canAmend && isAmendable(po.status)
+        ? [
+            {
+              key: 'amend',
+              label: 'Amend order',
+              icon: <Pencil className={icon} />,
+              disabled: isActing,
+              run: () => setAmendingPo(po),
             },
           ]
         : []),
@@ -610,10 +640,12 @@ export function PurchaseOrderList({
   }
 
   const showOrders = !showRequests
-  // Open requests ride at the top of "All" too — but only unfiltered and on
-  // page 1, since search, supplier, location and paging only apply to orders.
+  // Open requests ride at the top of "All" too, on page 1 only. Location
+  // narrows them as well (the request queries carry it); search, supplier
+  // and the overdue toggle only apply to orders, so any of those hides them.
+  const onlyLocationFilter = activeFilterCount === (warehouseId !== undefined ? 1 : 0)
   const inlineRequests =
-    showOrders && statusFilter === undefined && activeFilterCount === 0 && page === 1
+    showOrders && statusFilter === undefined && onlyLocationFilter && page === 1
       ? requests.items
       : []
   const hasRows = rows.length > 0 || inlineRequests.length > 0
@@ -690,21 +722,21 @@ export function PurchaseOrderList({
             </div>
 
             {/* "All locations" filters by destination — the branch whose
-                warehouse the order is headed to (PoFilterDto.branchId maps
-                to warehouse.branchId server-side), not by which branch
+                warehouse the order is headed to (PoFilterDto.warehouseId),
+                standalone warehouses included, not by which branch
                 requested it. Those can differ (a tenant-wide/HQ order still
                 ships to one branch's warehouse), so this intentionally
                 isn't the same as the 'Requested By' field shown in the
                 detail panel. */}
             <SearchableSelect
               className="w-[188px]"
-              value={branchId ?? ''}
-              onChange={(v) => setBranchId(v || undefined)}
+              value={warehouseId ?? ''}
+              onChange={(v) => setWarehouseId(v || undefined)}
               placeholder="All locations"
-              loading={branchesQuery.isLoading}
+              loading={warehousesQuery.isLoading}
               chrome={CONTROL_CHROME}
               clearable
-              options={branchOptions}
+              options={locationOptions}
             />
 
             <div className="ml-auto flex items-center gap-2">
@@ -827,6 +859,7 @@ export function PurchaseOrderList({
                 <span role="columnheader" className="pl-1.5">
                   Supplier
                 </span>
+                <span role="columnheader">Location</span>
                 <span role="columnheader">Status</span>
                 {showPrices && (
                   <span role="columnheader" className="text-right">
@@ -881,6 +914,8 @@ export function PurchaseOrderList({
                           )}
                         </div>
                       </div>
+
+                      <LocationCell warehouse={po.warehouse} />
 
                       <div role="cell" className="flex flex-col items-start gap-[3px]">
                         <StatusBadge status={po.status} />
@@ -993,6 +1028,9 @@ export function PurchaseOrderList({
                       <SupplierAvatar name={po.supplier.name} />
                       <div className="flex min-w-0 flex-col gap-px">
                         <span className="truncate text-[13px] font-medium">{po.supplier.name}</span>
+                        <span className="truncate text-[11.5px] text-ink-muted">
+                          To {locationLabel(po.warehouse)}
+                        </span>
                         {po.supplier.taxId && (
                           <span className={`${MONO} text-[10.5px] text-ink-muted`}>
                             TIN {po.supplier.taxId}
@@ -1077,6 +1115,7 @@ export function PurchaseOrderList({
               >
                 <span>PO code</span>
                 <span>Supplier</span>
+                <span>Location</span>
                 <span>Status</span>
                 {showPrices && <span className="text-right">Total</span>}
                 <span>Source</span>
@@ -1085,6 +1124,7 @@ export function PurchaseOrderList({
               </div>
               {Array.from({ length: 6 }).map((_, i) => (
                 <div key={i} className={`${grid} border-t border-[#f4f4f6] px-4 py-[14px]`}>
+                  <SkeletonBar />
                   <SkeletonBar />
                   <SkeletonBar />
                   <SkeletonBar wide />
@@ -1146,13 +1186,16 @@ export function PurchaseOrderList({
       {/* ── Modals & panels ────────────────────────────────────────────────── */}
 
       <CreatePoModal
-        open={showCreatePo || editingPo !== null || deepLinkSupplier !== null}
+        open={
+          showCreatePo || editingPo !== null || amendingPo !== null || deepLinkSupplier !== null
+        }
         onClose={() => {
           setShowCreatePo(false)
           setEditingPo(null)
+          setAmendingPo(null)
           clearDeepLinkSupplier()
         }}
-        initialSupplier={editingPo ? null : deepLinkSupplier}
+        initialSupplier={editingPo || amendingPo ? null : deepLinkSupplier}
         onCreate={async (data) => {
           await createPR(data)
           // Creating here always drafts a Purchase Request, not a Purchase
@@ -1165,11 +1208,16 @@ export function PurchaseOrderList({
           } else router.replace(procurementHref(pathname, 'requests'))
         }}
         isCreating={isCreating}
-        po={editingPo}
+        po={editingPo ?? amendingPo}
         onUpdatePo={async (id, data) => {
           await updatePO(id, data)
         }}
         isSavingPo={isUpdating}
+        amend={amendingPo !== null}
+        onAmendPo={async (id, data) => {
+          await amendPO(id, data)
+        }}
+        isAmending={isAmending}
         currentUserBranchId={currentUserBranchId}
       />
 
@@ -1244,6 +1292,7 @@ export function PurchaseOrderList({
         canReceive={canReceive}
         canClose={canClose}
         canEdit={canEdit}
+        canAmend={canAmend}
         showPrices={showPrices}
         isDownloading={
           effectiveDetailsTarget != null && downloadingId === effectiveDetailsTarget.id
@@ -1271,6 +1320,10 @@ export function PurchaseOrderList({
         onEdit={(po) => {
           closeDetailsTarget()
           setEditingPo(po)
+        }}
+        onAmend={(po) => {
+          closeDetailsTarget()
+          setAmendingPo(po)
         }}
         onViewReceipts={(po) => {
           closeDetailsTarget()

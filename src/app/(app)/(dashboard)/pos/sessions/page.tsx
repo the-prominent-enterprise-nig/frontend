@@ -1270,6 +1270,7 @@ function CloseSessionModal({
               invoiceNumbers={reconciliation?.invoiceNumbers ?? []}
               transactions={reconciliation?.transactions ?? []}
               cashRows={cashRows}
+              customerDeposits={Number(tenderSummary?.customerDeposits ?? 0)}
             />
 
             {/* Non-cash — deliberately outside the comparison above: none of

@@ -172,10 +172,12 @@ export const QueryCenter = {
       { q: JSON.stringify(query), format },
       `summary-${key}.${format}`
     ),
-  exportMulti: (name: string, blocks: QueryBlock[]) =>
+  /** `combined`: every section in one table on one sheet; `sheets`: one
+   * sheet per section. */
+  exportMulti: (name: string, blocks: QueryBlock[], layout: 'sheets' | 'combined' = 'sheets') =>
     downloadXlsx(
       '/query-center/multi/export',
-      { q: JSON.stringify({ name, blocks }) },
+      { q: JSON.stringify({ name, blocks }), layout },
       'custom-query.xlsx'
     ),
   reports: {

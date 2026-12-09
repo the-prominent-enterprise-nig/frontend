@@ -33,6 +33,7 @@ import type {
   CustomerLedgerScope,
   AgingReportResponse,
   AgingReportLeanResponse,
+  CustomerAccountSummary,
 } from '@/src/schema/crm/types'
 import type { CreateLeadInput, UpdateLeadInput, ConvertLeadInput } from '@/src/schema/crm/lead'
 import type {
@@ -212,9 +213,16 @@ export const customersApi = {
       `/crm/customers/${id}/commissions`,
       transactionId ? { transactionId } : undefined
     ),
+  /** Every ACTIVE account the customer has (aging-sheet or POS-originated),
+   * for the "Active accounts" card and its SOA / Demand Letter prints. */
+  getAccounts: (id: string) => api.get<CustomerAccountSummary[]>(`/crm/customers/${id}/accounts`),
   create: (body: CreateCustomerInput) => api.post<Customer>('/crm/customers', body),
-  checkDuplicate: (params: { email?: string; phone?: string }) =>
-    api.get<DuplicateCheckResult>('/crm/customers/check-duplicate', params),
+  checkDuplicate: (params: {
+    email?: string
+    phone?: string
+    taxId?: string
+    companyName?: string
+  }) => api.get<DuplicateCheckResult>('/crm/customers/check-duplicate', params),
   update: (id: string, body: UpdateCustomerInput) =>
     api.patch<Customer>(`/crm/customers/${id}`, body),
   getInstallmentSchedules: (id: string, options: { withAgingAccounts?: boolean } = {}) =>
