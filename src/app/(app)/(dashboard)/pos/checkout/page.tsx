@@ -122,6 +122,7 @@ import { getPromissoryNote } from '../credit-applications/_actions/get-promissor
 import { signPromissoryNote } from '../credit-applications/_actions/sign-promissory-note'
 import { CREDIT_PERMISSIONS } from '@/src/libs/guards/credit-permissions'
 import type { PromissoryNote } from '@/src/schema/credit/applications'
+import { SerialPickerHeader, SerialPickerRow } from './_components/SerialPickerRow'
 import PriceUseSelector from './_components/PriceUseSelector'
 import PosExceptionPanel from '@/src/components/common/PosExceptionPanel'
 import {
@@ -1803,9 +1804,10 @@ export default function CheckoutPage() {
 
   // Fetch serial numbers when the picker target or stage (primary/secondary)
   // changes, and again whenever the typed search settles. The endpoint pages at
-  // 20 newest, so matching a typed serial over that page alone never found an
-  // older unit (Docket #94) — the search is the server's. Clearing the box
-  // brings the newest page back.
+  // 20, so matching a typed serial over that page alone never found the rest
+  // (Docket #94) — the search is the server's. Clearing the box brings the
+  // first page back. Docket #111: oldest first (longest in this branch), so the
+  // unit that should go out next (FIFO) is always on screen, searches included.
   useEffect(() => {
     if (!serialPickerTarget) {
       serialOpenKeyRef.current = ''
@@ -1836,7 +1838,8 @@ export default function CheckoutPage() {
     getAvailableSerialNumbers(
       serialPickerTarget.itemId,
       stockBranchId ?? undefined,
-      searched || undefined
+      searched || undefined,
+      { sort: 'oldest' }
     ).then((res) => {
       // A newer request (another search, or the picker reopened) owns the
       // list and clears the loading flags itself.
@@ -11004,11 +11007,16 @@ export default function CheckoutPage() {
                     )}
                   </div>
 
-                  {hasElsewhere && (
-                    <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-400">
-                      In this branch
-                    </p>
-                  )}
+                  {/* Docket #111 — with units on screen, the label becomes the
+                      header of the age columns (inside the list below, so a
+                      scrollbar narrows it with the rows); with none, it only
+                      names the section above "Also available elsewhere". */}
+                  {hasElsewhere &&
+                    (serialLoading || !!serialError || visibleSerials.length === 0) && (
+                      <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-400">
+                        In this branch
+                      </p>
+                    )}
                   <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
                     {serialLoading ? (
                       <div className="flex items-center justify-center py-8">
@@ -11029,38 +11037,31 @@ export default function CheckoutPage() {
                           : 'No available serial numbers in stock for this item at this branch.'}
                       </div>
                     ) : (
-                      visibleSerials.map((sn) => {
-                        const isSelected = selectedId === sn.id
-                        return (
-                          <button
+                      <>
+                        <SerialPickerHeader />
+                        {visibleSerials.map((sn) => (
+                          <SerialPickerRow
                             key={sn.id}
-                            className={`flex w-full items-center justify-between rounded-lg border px-3 py-2.5 text-left transition-colors ${
-                              isSelected
-                                ? 'border-purple-500 bg-purple-50'
-                                : 'border-gray-200 hover:border-purple-300 hover:bg-purple-50'
-                            }`}
-                            onClick={() => pick(sn)}
-                          >
-                            <span className="font-mono text-sm font-semibold text-gray-900">
-                              {sn.serialNumber}
-                            </span>
-                            {isSelected && <CheckCircle2 size={14} className="text-purple-600" />}
-                          </button>
-                        )
-                      })
+                            serial={sn}
+                            selected={selectedId === sn.id}
+                            onPick={() => pick(sn)}
+                          />
+                        ))}
+                      </>
                     )}
                   </div>
 
-                  {/* Only the newest page is loaded until something is typed — say
-                      so, or the list reads as everything this branch holds
-                      (Docket #94: an older unit looked missing). */}
+                  {/* Only the first page (the oldest units, Docket #111) is loaded
+                      until something is typed — say so, or the list reads as
+                      everything this branch holds (Docket #94: a unit looked
+                      missing). */}
                   {!serialLoading &&
                     !serialError &&
                     !serialSearchQuery.trim() &&
                     serialTotal != null &&
                     serialTotal > serialNumbers.length && (
                       <p className="mt-2 text-xs text-gray-500">
-                        Showing the newest {serialNumbers.length} of {serialTotal} units — type a
+                        Showing the oldest {serialNumbers.length} of {serialTotal} units — type a
                         serial to find the rest.
                       </p>
                     )}

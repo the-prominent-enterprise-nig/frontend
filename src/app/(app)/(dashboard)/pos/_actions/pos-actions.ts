@@ -2666,18 +2666,27 @@ export interface SerialNumberRecord {
    * approval, or in transit). The serial stays in_stock until dispatch, so
    * this is the only way the POS picker knows not to offer Request again. */
   openTransfer?: { transferNumber: string | null } | null
+  /** Docket #111 — when the company first received the unit (Inbound Age). */
+  firstReceivedAt?: string | null
+  /** Docket #111 — when the unit arrived where it is now (Store Age). */
+  locationSince?: string | null
+  /** False when that date is only the historical import's placeholder (the
+   * file had no date-in) — show "No date", not an age worked out from it. */
+  inboundDateKnown?: boolean
+  storeDateKnown?: boolean
 }
 
 // `forSale` (Scenario 60): only units sellable at this terminal — a caravan's
 // units sell on the caravan's own terminal (branchId = the caravan), never the
 // host's, and not at all once its event has ended.
 //
-// The list endpoint pages at 20, newest first, and an item can have hundreds
+// The list endpoint pages at 20 (newest first unless `sort: 'oldest'`, Docket
+// #111 — the checkout picker's FIFO order), and an item can have hundreds
 // of units in one branch — so a typed search MUST go to the server (`search`)
 // rather than be matched in the browser over that first page, or any unit
 // older than the 20 newest can never be found (Docket #94). `total` is the
 // whole in-stock count, so the picker can say when it is showing only the
-// newest page.
+// first page.
 //
 // The server's `search` also matches the item's name, brand and the receiving
 // report, so a broad word returns every unit of the item — the cap is raised
@@ -2686,14 +2695,15 @@ export interface SerialNumberRecord {
 export async function getAvailableSerialNumbers(
   itemId: string,
   branchId?: string,
-  search?: string
+  search?: string,
+  options: { sort?: 'oldest' } = {}
 ): Promise<ApiResponse<SerialNumberRecord[]> & { total?: number }> {
   try {
     type Meta = { total?: number }
     type Envelope = SerialNumberRecord[] | { data: SerialNumberRecord[]; meta?: Meta }
     const q = search?.trim()
     const result = await api.get<Envelope>(
-      `/inventory/serial-numbers?itemId=${itemId}&status=in_stock&forSale=true${branchId ? `&branchId=${branchId}` : ''}${q ? `&search=${encodeURIComponent(q)}&limit=1000` : ''}`
+      `/inventory/serial-numbers?itemId=${itemId}&status=in_stock&forSale=true${branchId ? `&branchId=${branchId}` : ''}${q ? `&search=${encodeURIComponent(q)}&limit=1000` : ''}${options.sort ? `&sort=${options.sort}` : ''}`
     )
     if (!result.success || !result.data) {
       return { success: false, error: result.error || 'Failed to fetch serial numbers' }
