@@ -703,6 +703,9 @@ export interface CreateTransactionLineInput {
   manualPlan?: boolean
   manualTermMonths?: number
   manualMonthlyInstallment?: number
+  /** This line's share of the rebate (per month) typed with typed terms
+   * (Docket NIG #118). Left out = the automatic rebate. */
+  manualRebate?: number
   /** yyyy-mm-dd. */
   firstDueDate?: string
 }
@@ -1885,6 +1888,8 @@ export interface PriceOverrideLogEntry {
   downPayment: number | null
   termMonths: number | null
   monthlyInstallment: number | null
+  /** A typed plan's rebate per month, this line's share (Docket NIG #118). */
+  rebate: number | null
   firstDueDate: string | null
   reason: { id: string; name: string } | null
   note: string | null

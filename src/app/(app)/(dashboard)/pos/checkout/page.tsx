@@ -143,7 +143,13 @@ import {
 import UnitDetails, { type OverrideUnit } from './_components/OverrideUnitDetails'
 import CheckoutCard, { CheckoutSteps, type CheckoutStep } from './_components/CheckoutCard'
 import TypedPlanPanel from './_components/TypedPlanPanel'
-import { toCents, dateInputFromToday, coveringMonthly, typedPlanProblem } from './_utils/typed-plan'
+import {
+  automaticRebate,
+  toCents,
+  dateInputFromToday,
+  coveringMonthly,
+  typedPlanProblem,
+} from './_utils/typed-plan'
 import { applicationFmiNote, fmiDateProblem, longDate } from './_utils/application-fmi'
 import { shareByAmount, splitDownPayment, type DpRow } from './_utils/down-payment-groups'
 import CopyAmountButton from './_components/CopyAmountButton'
@@ -356,6 +362,11 @@ interface CartLine {
    * tell "stale auto-fill, safe to recompute" apart from "an entry that
    * must never be silently overwritten". */
   downPaymentAutoForPriceListItemId?: string | null
+  /** The cashier changed the plan's term / down payment on this sale. Kept on
+   * the line so a parked sale remembers it, and a credit application filling the
+   * plan again does not put its own figure back. */
+  tillTerm?: boolean
+  tillDownPayment?: boolean
   /** Scenario 71 — the cashier typed this in-house installment line's plan
    * instead of taking a Financing Term or rate-card one. Then the fields below
    * carry it (as typed, so a half-filled box stays as it is) and the down
@@ -363,6 +374,9 @@ interface CartLine {
   manualPlan?: boolean
   manualTermInput?: string
   manualMonthlyInput?: string
+  /** The typed plan's rebate per month (Docket NIG #118), the same on every
+   * line of the plan. Undefined = the automatic one. */
+  manualRebateInput?: string
   /** yyyy-mm-dd — the first installment's due date (FMI). */
   firstDueDateInput?: string
 }
@@ -376,6 +390,7 @@ function withoutTypedPlan(l: CartLine): CartLine {
     manualPlan: false,
     manualTermInput: undefined,
     manualMonthlyInput: undefined,
+    manualRebateInput: undefined,
     firstDueDateInput: undefined,
   }
 }
@@ -1302,6 +1317,8 @@ export default function CheckoutPage() {
       // agreed — and possibly keying different ones.
       financingTermId?: string | null
       downPayment?: number | null
+      /** The application's "PPD rebate", per month (Docket NIG #118). */
+      ppdRebate?: number | null
       /** The FMI date on the application — the first installment's due date
        *  for a rate-card plan sold on it (the server decides; see
        *  applicationFmiNote). */
@@ -2419,7 +2436,8 @@ export default function CheckoutPage() {
     const split = splitDownPayment(planRows, total, { allowZero: true })
     if (!split.ok) return
     // Leaving the box as it was (a click in and out) is not an edit.
-    if (Math.abs(total - planDownPayment) > 0.004) posEditedRef.current.dp = true
+    const changed = Math.abs(total - planDownPayment) > 0.004
+    if (changed) posEditedRef.current.dp = true
     setCart((prev) =>
       prev.map((l) =>
         split.byLine.has(l.lineId)
@@ -2428,6 +2446,7 @@ export default function CheckoutPage() {
               downPaymentInput: split.byLine.get(l.lineId)!.toFixed(2),
               // An explicit entry — no later Price Use change may recompute it.
               downPaymentAutoForPriceListItemId: undefined,
+              ...(changed && { tillDownPayment: true }),
             }
           : l
       )
@@ -2914,6 +2933,22 @@ export default function CheckoutPage() {
           })
         : noActiveTermMessage(uniqueInhouseRules[0])
       : null
+  // Docket NIG #118 — the picked application fills the plan. Any of it may be
+  // changed, and "Type the terms yourself" stays.
+  const pickedApplication =
+    !skipsCreditApplication && !creditApplicationOverriddenActive
+      ? (approvedCreditApplications.find((a) => a.id === creditApplicationId) ?? null)
+      : null
+  /** Its rebate, while the plan is on the term it was written for. */
+  const applicationRebate =
+    pickedApplication?.ppdRebate != null &&
+    (!pickedApplication.financingTermId || pickedApplication.financingTermId === planTermId)
+      ? pickedApplication.ppdRebate
+      : null
+  const typedRebateShares = (() => {
+    const typed = planTyped ? inhouseInstallmentCartLines[0]?.manualRebateInput : undefined
+    return typed ? shareByAmount(planRows, Number(typed)) : null
+  })()
   const typedPlanBlockedNames = [
     ...new Set(inhouseRulesList.filter((r) => !r.allowTypedPlan).map((r) => r.name)),
   ]
@@ -3344,6 +3379,7 @@ export default function CheckoutPage() {
               })),
               financingTermId: a.financingTermId ?? null,
               downPayment: a.downPayment != null ? Number(a.downPayment) : null,
+              ppdRebate: a.ppdRebate != null ? Number(a.ppdRebate) : null,
               firstDueDate: a.firstDueDate ?? null,
             }
           })
@@ -4590,7 +4626,9 @@ export default function CheckoutPage() {
     /** The list to look the application up in. The auto-apply below calls
      * this from inside the fetch that produced the list, before React has
      * committed it to state, so it has to pass its own copy. */
-    from?: typeof approvedCreditApplications
+    from?: typeof approvedCreditApplications,
+    /** The cashier picked the application, asking for ITS figures. */
+    startOver = false
   ) {
     const application = (from ?? approvedCreditApplications).find((a) => a.id === applicationId)
     if (!application) return
@@ -4632,13 +4670,14 @@ export default function CheckoutPage() {
 
     // The application only fills in what the cashier has not changed (see
     // posEditedRef) — their figure, higher or lower, is the one that stands.
-    const keepTerm = posEditedRef.current.term
-    const keepDownPayment = posEditedRef.current.dp
+    const keepTerm = !startOver && (posEditedRef.current.term || lines.some((l) => l.tillTerm))
+    const keepDownPayment =
+      !startOver && (posEditedRef.current.dp || lines.some((l) => l.tillDownPayment))
     if (keepTerm && keepDownPayment) return
     setCart((prev) =>
       prev.map((l) => {
         if (!lines.some((x) => x.lineId === l.lineId)) return l
-        let next = l
+        let next = startOver ? { ...l, tillTerm: undefined, tillDownPayment: undefined } : l
         if (!keepTerm && application.financingTermId) {
           next = { ...next, financingTermId: application.financingTermId }
         }
@@ -4702,6 +4741,15 @@ export default function CheckoutPage() {
    * the cashier edits a plan instead of starting from a blank. */
   function startTypedPlan(lineIds: string[]) {
     const ids = new Set(lineIds)
+    // The date entered on the sale, else the application's while it can still be
+    // used, else a month out; the application's rebate, else the automatic one.
+    const applicationDate =
+      pickedApplication?.firstDueDate &&
+      applicationFmiNote(pickedApplication.firstDueDate)?.warn === false
+        ? pickedApplication.firstDueDate.slice(0, 10)
+        : null
+    const enteredDate = fmiDateInput && !fmiDateProblem(fmiDateInput) ? fmiDateInput : null
+    const firstDueDate = enteredDate ?? applicationDate ?? dateInputFromToday({ months: 1 })
     setCart((prev) =>
       prev.map((l) => {
         if (!ids.has(l.lineId)) return l
@@ -4722,7 +4770,8 @@ export default function CheckoutPage() {
           manualPlan: true,
           manualTermInput: String(months),
           manualMonthlyInput: monthly.toFixed(2),
-          firstDueDateInput: dateInputFromToday({ months: 1 }),
+          manualRebateInput: applicationRebate?.toFixed(2),
+          firstDueDateInput: firstDueDate,
           downPaymentInput: downPayment.toFixed(2),
           downPaymentAutoForPriceListItemId: undefined,
         }
@@ -4735,7 +4784,11 @@ export default function CheckoutPage() {
     patch: Partial<
       Pick<
         CartLine,
-        'manualTermInput' | 'manualMonthlyInput' | 'firstDueDateInput' | 'downPaymentInput'
+        | 'manualTermInput'
+        | 'manualMonthlyInput'
+        | 'manualRebateInput'
+        | 'firstDueDateInput'
+        | 'downPaymentInput'
       >
     >
   ) {
@@ -4788,7 +4841,11 @@ export default function CheckoutPage() {
     patch: Partial<
       Pick<
         CartLine,
-        'manualTermInput' | 'manualMonthlyInput' | 'firstDueDateInput' | 'downPaymentInput'
+        | 'manualTermInput'
+        | 'manualMonthlyInput'
+        | 'manualRebateInput'
+        | 'firstDueDateInput'
+        | 'downPaymentInput'
       >
     >
   ) {
@@ -4835,6 +4892,7 @@ export default function CheckoutPage() {
             (!!l.manualPlan !== !!holder.manualPlan ||
               (holder.manualPlan
                 ? l.manualTermInput !== holder.manualTermInput ||
+                  l.manualRebateInput !== holder.manualRebateInput ||
                   l.firstDueDateInput !== holder.firstDueDateInput
                 : (l.financingTermId ?? '') !== (holder.financingTermId ?? ''))))
       )
@@ -4862,6 +4920,7 @@ export default function CheckoutPage() {
               financingTermId: undefined,
               manualPlan: true,
               manualTermInput: holder.manualTermInput,
+              manualRebateInput: holder.manualRebateInput,
               firstDueDateInput: holder.firstDueDateInput,
               manualMonthlyInput: coveringMonthly(sale, dp, months).toFixed(2),
             }
@@ -4974,6 +5033,7 @@ export default function CheckoutPage() {
           manualPlan: true,
           manualTermInput: '1',
           manualMonthlyInput: coveringMonthly(sale, downPayment, 1).toFixed(2),
+          manualRebateInput: undefined,
           firstDueDateInput: dateInputFromToday({ days: 60 }),
           downPaymentInput: downPayment.toFixed(2),
           downPaymentAutoForPriceListItemId: undefined,
@@ -4993,6 +5053,7 @@ export default function CheckoutPage() {
               ...withoutTypedPlan(l),
               downPaymentInput: undefined,
               downPaymentAutoForPriceListItemId: undefined,
+              tillDownPayment: undefined,
             }
           : l
       )
@@ -5763,6 +5824,7 @@ export default function CheckoutPage() {
           firstDueDate: holder.firstDueDateInput,
           downPayment: planDownPayment,
           saleAmount: planSaleAmount,
+          rebate: holder.manualRebateInput,
         })
       if (problem) {
         setError(problem)
@@ -6071,6 +6133,7 @@ export default function CheckoutPage() {
                   manualPlan: true,
                   manualTermMonths: Number(l.manualTermInput),
                   manualMonthlyInstallment: Number(l.manualMonthlyInput),
+                  manualRebate: typedRebateShares?.get(l.lineId),
                   firstDueDate: l.firstDueDateInput,
                 }
               : {}),
@@ -9055,7 +9118,7 @@ export default function CheckoutPage() {
                                   if (v) {
                                     // Asking for this application's terms starts over.
                                     posEditedRef.current = { term: false, dp: false }
-                                    applyCreditApplicationTerms(v)
+                                    applyCreditApplicationTerms(v, undefined, true)
                                   }
                                 }}
                                 options={creditApplicationOptions}
@@ -9288,7 +9351,7 @@ export default function CheckoutPage() {
                                   setCreditApplicationId(v)
                                   if (v) {
                                     posEditedRef.current = { term: false, dp: false }
-                                    applyCreditApplicationTerms(v, overrideApplications)
+                                    applyCreditApplicationTerms(v, overrideApplications, true)
                                   }
                                 }}
                                 options={overrideApplicationOptions}
@@ -9369,6 +9432,7 @@ export default function CheckoutPage() {
                           line={{
                             manualTermInput: inhouseInstallmentCartLines[0]?.manualTermInput,
                             firstDueDateInput: inhouseInstallmentCartLines[0]?.firstDueDateInput,
+                            manualRebateInput: inhouseInstallmentCartLines[0]?.manualRebateInput,
                             manualMonthlyInput:
                               planTypedDraft.manualMonthlyInput ?? planTypedMonthly.toFixed(2),
                             downPaymentInput:
@@ -9376,6 +9440,11 @@ export default function CheckoutPage() {
                           }}
                           lineIds={planLineIds}
                           capProblem={typedCapMessage}
+                          autoRebate={automaticRebate(
+                            planTypedMonthly,
+                            Number(inhouseInstallmentCartLines[0]?.manualTermInput),
+                            planSaleAmount - planDownPayment
+                          )}
                           saleAmount={planSaleAmount}
                           downPayment={planDownPayment}
                           preview={planPreview}
@@ -9400,6 +9469,11 @@ export default function CheckoutPage() {
                               onChange={(v) => {
                                 posEditedRef.current.term = true
                                 setLineFinancingTermId(planLineIds, v)
+                                setCart((prev) =>
+                                  prev.map((l) =>
+                                    planLineIds.includes(l.lineId) ? { ...l, tillTerm: true } : l
+                                  )
+                                )
                                 setRuleNotice(null)
                               }}
                               options={planTermOptions.map((t) => ({
@@ -9411,6 +9485,14 @@ export default function CheckoutPage() {
                             />
                           )}
                           {renderPlanDownPayment()}
+                          {applicationRebate != null && (
+                            <p
+                              data-testid="application-rebate-note"
+                              className="text-xs text-prominent-purple-600"
+                            >
+                              Rebate {fmt(applicationRebate)}/mo, from the credit application.
+                            </p>
+                          )}
                           {planOnCard && planUsesCardMonthly && !downPaymentFree && (
                             <p className="flex items-start gap-1 text-xs text-prominent-purple-500">
                               <span className="text-prominent-purple-400">●</span>
