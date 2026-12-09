@@ -348,6 +348,13 @@ export interface PosTransactionLine {
    * findOne only. */
   priceUseName?: string | null
   priceUseTypeId?: string | null
+  /** A freebie or tie-up — a ₱0 line given with a sold item. */
+  promoTag?: 'freebie' | 'tie_up' | null
+  /** The caravan this line's unit was sold out of. A caravan sale rung on its
+   * host's own counter is a caravan sale by this alone. The caravan's details
+   * come with the Transactions list. */
+  caravanBranchId?: string | null
+  caravanBranch?: PosTerminal['caravanBranch']
 }
 
 export interface PosPayment {

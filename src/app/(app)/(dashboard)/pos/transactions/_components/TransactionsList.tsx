@@ -25,8 +25,8 @@ import {
   saveListFilters,
   useHydrated,
 } from '../_utils/list-filters'
-import { transactionBranchOptions, transactionCaravanOptions } from '../_utils/branch-options'
-import { terminalPlaceName } from '@/src/libs/format/locationLabel'
+import { locationQuery, transactionLocationOptions } from '../_utils/branch-options'
+import { saleTerminal, terminalPlaceName } from '@/src/libs/format/locationLabel'
 
 const typeColor: Record<string, string> = {
   sale: 'bg-blue-100 text-blue-700',
@@ -80,6 +80,22 @@ function InvoiceTypeCell({ tx }: { tx: PosTransaction }): React.JSX.Element {
     >
       {tag.label}
     </span>
+  )
+}
+
+/** A caravan's sale rings on its host's register — its own, or the host's
+ * counter for a unit out of the caravan's stock. Either way name the
+ * caravan, with its host underneath. */
+function SalePlaceCell({ tx }: { tx: PosTransaction }): React.JSX.Element {
+  const terminal = saleTerminal(tx)
+  const host = terminal?.branch?.name
+  return (
+    <>
+      {terminalPlaceName(terminal) ?? '—'}
+      {terminal?.caravanBranch && host && (
+        <span className="block text-xs text-ink-faint">Hosted at {host}</span>
+      )}
+    </>
   )
 }
 
@@ -171,38 +187,24 @@ function TransactionsListView({
   // way to narrow the list. This page-level pick starts from the shared POS
   // branch (so the switcher still works where it exists) and, unlike it,
   // changes only this list — never the branch every other POS page filters by.
+  // One picker holds real branches and caravans alike (ended and closed
+  // caravans included: their paper invoices often arrive after they wrap up).
   const [branchPick, setBranchPick] = useState<BranchPick | null>(initial.branchPick)
-  // A pick lapses when the top-bar branch changes under it, so the switcher
-  // still wins whenever someone uses it.
-  const pickedBranch =
-    branchPick && branchPick.under === branchId ? branchPick.value : (branchId ?? '')
-  // A new branch pick drops the caravan pick — it may be another branch's.
-  const setBranchFilter = (value: string): void => {
-    setBranchPick({ under: branchId, value })
-    setCaravanPick('')
-  }
-  // A branch-assigned user is always served their own branch by the backend,
-  // whatever is asked for — so a picker would only pretend to filter.
-  const branchPickerVisible = !session.branchId
-  // Ended and closed caravans stay pickable in the Caravan filter — a
-  // caravan's paper invoices often arrive after it has wrapped up.
   const branches = useBranches({ includeEnded: true })
   const allBranches = branches.data?.data ?? []
-  const branchOptions = transactionBranchOptions(allBranches)
-  const [caravanPick, setCaravanPick] = useState(initial.caravan)
-  // The top-bar switcher lists running caravans, so the branch in force can
-  // be one. Branch lists only real branches, so show it as its host there and
-  // as itself in Caravan — the same sales either way.
-  const caravanInForce = allBranches.find((b) => b.id === pickedBranch && b.isTemporary)
-  const branchFilter = caravanInForce?.hostBranchId ?? pickedBranch
-  const caravanFilter = caravanPick || (caravanInForce?.id ?? '')
-  // The Caravan filter narrows within the branch scope (the backend keeps a
-  // branch-assigned user to their own branch either way), so it lists only
-  // the caravans that branch hosted.
-  const caravanOptions = transactionCaravanOptions(
-    allBranches,
-    session.branchId ?? (branchFilter || null)
-  )
+  const ownBranchId = session.branchId ?? null
+  // Someone assigned to a caravan itself only ever sees that caravan's sales.
+  const ownCaravan = allBranches.some((b) => b.id === ownBranchId && b.isTemporary)
+  // A branch-assigned user is always served their own branch by the backend,
+  // so their default is all of it, caravans included; otherwise the top-bar
+  // branch.
+  const defaultPick = ownBranchId ? '' : (branchId ?? '')
+  // A pick lapses when the top-bar branch changes under it, so the switcher
+  // still wins whenever someone uses it.
+  const pickedLocation =
+    branchPick && branchPick.under === branchId ? branchPick.value : defaultPick
+  const locationFilter = ownCaravan && ownBranchId ? ownBranchId : pickedLocation
+  const locationOptions = transactionLocationOptions(allBranches, ownBranchId)
   const [sortDir, setSortDir] = useState<SortDir>(initial.sort)
 
   const [filters, setFilters] = useState(initial.filters)
@@ -227,17 +229,15 @@ function TransactionsListView({
       search: debouncedSearch,
       filters: applied,
       branchPick,
-      caravan: caravanPick,
       sort: sortDir,
     })
-  }, [debouncedSearch, applied, branchPick, caravanPick, sortDir])
+  }, [debouncedSearch, applied, branchPick, sortDir])
   const { data, isLoading, isFetching, refetch } = useTransactions(
     Object.fromEntries(
       Object.entries({
+        ...locationQuery(locationFilter, allBranches),
         ...applied,
         transactionNumber: debouncedSearch,
-        branchId: branchFilter,
-        caravanId: caravanFilter,
       }).filter(([, v]) => v !== '')
     ) as Record<string, string>
   )
@@ -328,36 +328,19 @@ function TransactionsListView({
               ariaLabel="Invoice Type"
             />
           </div>
-          {branchPickerVisible && (
-            <div className="w-36">
-              <label className="mb-1 block text-xs font-semibold text-gray-600">Branch</label>
-              <SearchableSelect
-                value={branchFilter}
-                onChange={(v) => setBranchFilter(v)}
-                options={branchOptions}
-                placeholder="All branches"
-                loading={branches.isLoading}
-                ariaLabel="Branch"
-              />
-            </div>
-          )}
-          {/* Caravans pile up over time, so they have their own searchable
-              filter. Applies on pick, like Branch. w-44 so "Ended" fits
-              beside an event name. */}
-          <div className="w-44">
-            <label className="mb-1 block text-xs font-semibold text-gray-600">Caravan</label>
+          {/* Branches and caravans in one searchable picker (NIG, Dec 2026).
+              Applies on pick; × goes back to every sale. A branch means its
+              own sales only — its caravans are their own options. */}
+          <div className="w-56">
+            <label className="mb-1 block text-xs font-semibold text-gray-600">Branch</label>
             <SearchableSelect
-              value={caravanFilter}
-              onChange={(v) => {
-                // "All caravans" while the top-bar caravan is in force falls
-                // back to its host branch — otherwise it would stay picked.
-                if (!v && caravanInForce) setBranchFilter(caravanInForce.hostBranchId ?? '')
-                else setCaravanPick(v)
-              }}
-              options={caravanOptions}
-              placeholder="All caravans"
+              value={locationFilter}
+              onChange={(value) => setBranchPick({ under: branchId, value })}
+              options={locationOptions}
+              placeholder="All branches"
+              clearable={!ownCaravan}
               loading={branches.isLoading}
-              ariaLabel="Caravan"
+              ariaLabel="Branch"
             />
           </div>
           <div className="w-36">
@@ -400,7 +383,7 @@ function TransactionsListView({
               setApplied(EMPTY_APPLY_FILTERS)
               setSearch('')
               setDebouncedSearch('')
-              setBranchFilter('')
+              setBranchPick({ under: branchId, value: '' })
               setSortDir('none')
             }}
             className="rounded-lg px-2 py-2 text-sm text-gray-500 hover:bg-gray-100"
@@ -568,14 +551,7 @@ function TransactionsListView({
                       <InvoiceTypeCell tx={tx} />
                     </td>
                     <td className="px-5 py-3 text-gray-600">
-                      {/* A caravan's register is stored on its host branch —
-                          name the caravan, with its host underneath. */}
-                      {terminalPlaceName(tx.session?.terminal) ?? '—'}
-                      {tx.session?.terminal?.caravanBranch && tx.session.terminal.branch?.name && (
-                        <span className="block text-xs text-gray-400">
-                          Hosted at {tx.session.terminal.branch.name}
-                        </span>
-                      )}
+                      <SalePlaceCell tx={tx} />
                     </td>
                     <td className="px-5 py-3">
                       <span
