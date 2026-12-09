@@ -21,8 +21,9 @@ export interface ApplyFilters {
   dateTo: string
 }
 
-/** This page's own branch pick, and the top-bar branch it was made under —
- * it lapses once the top-bar branch changes. */
+/** This page's own Branch pick (a branch's or a caravan's id, '' for all),
+ * and the top-bar branch it was made
+ * under — it lapses once the top-bar branch changes. */
 export interface BranchPick {
   under: string | null
   value: string
@@ -32,9 +33,6 @@ export interface ListFilters {
   search: string
   filters: ApplyFilters
   branchPick: BranchPick | null
-  /** The Caravan filter's pick — a caravan's branch id, or one of
-   * branch-options.ts's CARAVAN_* choices ('' = the branch's own sales). */
-  caravan: string
   sort: SortDir
 }
 
@@ -50,7 +48,6 @@ const EMPTY_LIST_FILTERS: ListFilters = {
   search: '',
   filters: EMPTY_APPLY_FILTERS,
   branchPick: null,
-  caravan: '',
   sort: 'none',
 }
 
@@ -79,7 +76,6 @@ function parseSaved(raw: string | null): ListFilters {
       pick && typeof pick.value === 'string'
         ? { under: typeof pick.under === 'string' ? pick.under : null, value: pick.value }
         : null,
-    caravan: str(saved.caravan),
     sort: saved.sort === 'asc' || saved.sort === 'desc' ? saved.sort : 'none',
   }
 }
