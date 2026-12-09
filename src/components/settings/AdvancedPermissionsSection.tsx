@@ -1,9 +1,10 @@
 'use client'
 
-import { ChevronDown, ChevronRight, Search } from 'lucide-react'
+import { ChevronDown, ChevronRight } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { type Permission } from '@/src/schema/settings/list'
-import { formatPermission, getAllPermissionGroups, isPresetExcluded } from './access-levels'
+import { getAllPermissionGroups } from './access-levels'
+import { PermissionCheckbox } from './PermissionSearch'
 
 type AdvancedPermissionsSectionProps = {
   availablePermissions: Permission[]
@@ -27,30 +28,24 @@ export default function AdvancedPermissionsSection({
   selected,
   onChange,
 }: AdvancedPermissionsSectionProps) {
-  const [search, setSearch] = useState('')
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [expandedModules, setExpandedModules] = useState<Set<string>>(new Set())
 
-  const advancedGroups = useMemo(() => {
-    const query = search.trim().toLowerCase()
+  const advancedGroups = useMemo(
+    () =>
+      getAllPermissionGroups(availablePermissions).map((moduleConfig) => ({
+        moduleConfig,
+        permissions: availablePermissions.filter(
+          (permission) => permission.module === moduleConfig.key
+        ),
+      })),
+    [availablePermissions]
+  )
 
-    return getAllPermissionGroups(availablePermissions)
-      .map((moduleConfig) => {
-        const modulePermissions = availablePermissions.filter(
-          (permission) =>
-            permission.module === moduleConfig.key &&
-            (!query ||
-              `${permission.module}:${permission.resource}:${permission.action}`.includes(query) ||
-              formatPermission(permission).toLowerCase().includes(query))
-        )
-        return { moduleConfig, permissions: modulePermissions }
-      })
-      .filter((group) => group.permissions.length > 0)
-  }, [availablePermissions, search])
-
-  const selectedAdvancedCount = useMemo(() => {
-    return availablePermissions.filter((permission) => selected.has(permission.id)).length
-  }, [availablePermissions, selected])
+  const held = useMemo(
+    () => availablePermissions.filter((permission) => selected.has(permission.id)),
+    [availablePermissions, selected]
+  )
 
   function handleToggleAdvancedPermission(id: string) {
     const next = new Set(selected)
@@ -93,27 +88,13 @@ export default function AdvancedPermissionsSection({
 
       {advancedOpen && (
         <div className="border-t border-zinc-200 p-4">
-          <div className="mb-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-            <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
-              <input
-                type="text"
-                placeholder="Search advanced permissions..."
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                className="w-full rounded-lg border border-zinc-200 py-2 pl-9 pr-3 text-sm outline-none transition focus:border-prominent-purple-400 focus:ring-2 focus:ring-prominent-purple-100"
-              />
-            </div>
-            <p className="text-xs text-zinc-500">
-              {selectedAdvancedCount} granular{' '}
-              {selectedAdvancedCount === 1 ? 'permission' : 'permissions'} selected
-            </p>
-          </div>
+          <p className="mb-3 text-right text-xs text-zinc-500">
+            {held.length} granular {held.length === 1 ? 'permission' : 'permissions'} selected
+          </p>
 
           <div className="space-y-2">
             {advancedGroups.map(({ moduleConfig, permissions }) => {
-              const isSearching = search.trim().length > 0
-              const isExpanded = isSearching || expandedModules.has(moduleConfig.key)
+              const isExpanded = expandedModules.has(moduleConfig.key)
               const selectedInGroup = permissions.filter((permission) =>
                 selected.has(permission.id)
               ).length
@@ -145,56 +126,21 @@ export default function AdvancedPermissionsSection({
 
                   {isExpanded && (
                     <div className="grid gap-2 border-t border-zinc-100 p-3 md:grid-cols-2">
-                      {permissions.map((permission) => {
-                        const isWildcard = permission.resource === '*' && permission.action === '*'
-                        const permissionKey = `${permission.module}:${permission.resource}:${permission.action}`
-
-                        return (
-                          <label
-                            key={permission.id}
-                            className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition-colors ${
-                              selected.has(permission.id)
-                                ? 'border-prominent-purple-300 bg-prominent-purple-50'
-                                : 'border-zinc-200 hover:bg-zinc-50'
-                            }`}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={selected.has(permission.id)}
-                              onChange={() => handleToggleAdvancedPermission(permission.id)}
-                              className="mt-0.5 h-4 w-4 accent-prominent-purple-700"
-                            />
-                            <div>
-                              <p className="text-sm font-medium text-zinc-800">
-                                {isWildcard
-                                  ? `All ${moduleConfig.label} capabilities`
-                                  : formatPermission(permission)}
-                              </p>
-                              <p className="mt-0.5 font-mono text-xs text-zinc-400">
-                                {permissionKey}
-                              </p>
-                              {isPresetExcluded(permission) && (
-                                <p className="mt-1 text-xs font-medium text-amber-700">
-                                  Sensitive — never granted by the module buttons above. Tick it
-                                  here to grant it.
-                                </p>
-                              )}
-                            </div>
-                          </label>
-                        )
-                      })}
+                      {permissions.map((permission) => (
+                        <PermissionCheckbox
+                          key={permission.id}
+                          permission={permission}
+                          checked={selected.has(permission.id)}
+                          held={held}
+                          onToggle={() => handleToggleAdvancedPermission(permission.id)}
+                        />
+                      ))}
                     </div>
                   )}
                 </div>
               )
             })}
           </div>
-
-          {advancedGroups.length === 0 && (
-            <p className="py-8 text-center text-sm text-zinc-500">
-              No permissions match your search.
-            </p>
-          )}
         </div>
       )}
     </div>
