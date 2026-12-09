@@ -25,8 +25,12 @@ import {
   saveListFilters,
   useHydrated,
 } from '../_utils/list-filters'
-import { transactionBranchOptions, transactionCaravanOptions } from '../_utils/branch-options'
-import { terminalPlaceName } from '@/src/libs/format/locationLabel'
+import {
+  caravanQuery,
+  transactionBranchOptions,
+  transactionCaravanOptions,
+} from '../_utils/branch-options'
+import { saleTerminal, terminalPlaceName } from '@/src/libs/format/locationLabel'
 
 const typeColor: Record<string, string> = {
   sale: 'bg-blue-100 text-blue-700',
@@ -80,6 +84,22 @@ function InvoiceTypeCell({ tx }: { tx: PosTransaction }): React.JSX.Element {
     >
       {tag.label}
     </span>
+  )
+}
+
+/** A caravan's sale rings on its host's register — its own, or the host's
+ * counter for a unit out of the caravan's stock. Either way name the
+ * caravan, with its host underneath. */
+function SalePlaceCell({ tx }: { tx: PosTransaction }): React.JSX.Element {
+  const terminal = saleTerminal(tx)
+  const host = terminal?.branch?.name
+  return (
+    <>
+      {terminalPlaceName(terminal) ?? '—'}
+      {terminal?.caravanBranch && host && (
+        <span className="block text-xs text-ink-faint">Hosted at {host}</span>
+      )}
+    </>
   )
 }
 
@@ -193,7 +213,10 @@ function TransactionsListView({
   // The top-bar switcher lists running caravans, so the branch in force can
   // be one. Branch lists only real branches, so show it as its host there and
   // as itself in Caravan — the same sales either way.
-  const caravanInForce = allBranches.find((b) => b.id === pickedBranch && b.isTemporary)
+  // Someone assigned to a caravan itself only ever sees that caravan's sales.
+  const caravanInForce = allBranches.find(
+    (b) => b.isTemporary && (b.id === session.branchId || b.id === pickedBranch)
+  )
   const branchFilter = caravanInForce?.hostBranchId ?? pickedBranch
   const caravanFilter = caravanPick || (caravanInForce?.id ?? '')
   // The Caravan filter narrows within the branch scope (the backend keeps a
@@ -234,10 +257,10 @@ function TransactionsListView({
   const { data, isLoading, isFetching, refetch } = useTransactions(
     Object.fromEntries(
       Object.entries({
+        ...caravanQuery(caravanFilter),
         ...applied,
         transactionNumber: debouncedSearch,
         branchId: branchFilter,
-        caravanId: caravanFilter,
       }).filter(([, v]) => v !== '')
     ) as Record<string, string>
   )
@@ -343,19 +366,20 @@ function TransactionsListView({
           )}
           {/* Caravans pile up over time, so they have their own searchable
               filter. Applies on pick, like Branch. w-44 so "Ended" fits
-              beside an event name. */}
+              beside an event name. Its default, Branch only, keeps caravan
+              sales out of a branch's list (NIG, Dec 2026). */}
           <div className="w-44">
             <label className="mb-1 block text-xs font-semibold text-gray-600">Caravan</label>
             <SearchableSelect
               value={caravanFilter}
               onChange={(v) => {
-                // "All caravans" while the top-bar caravan is in force falls
+                // "Branch only" while the top-bar caravan is in force falls
                 // back to its host branch — otherwise it would stay picked.
                 if (!v && caravanInForce) setBranchFilter(caravanInForce.hostBranchId ?? '')
                 else setCaravanPick(v)
               }}
               options={caravanOptions}
-              placeholder="All caravans"
+              placeholder="Branch only"
               loading={branches.isLoading}
               ariaLabel="Caravan"
             />
@@ -568,14 +592,7 @@ function TransactionsListView({
                       <InvoiceTypeCell tx={tx} />
                     </td>
                     <td className="px-5 py-3 text-gray-600">
-                      {/* A caravan's register is stored on its host branch —
-                          name the caravan, with its host underneath. */}
-                      {terminalPlaceName(tx.session?.terminal) ?? '—'}
-                      {tx.session?.terminal?.caravanBranch && tx.session.terminal.branch?.name && (
-                        <span className="block text-xs text-gray-400">
-                          Hosted at {tx.session.terminal.branch.name}
-                        </span>
-                      )}
+                      <SalePlaceCell tx={tx} />
                     </td>
                     <td className="px-5 py-3">
                       <span

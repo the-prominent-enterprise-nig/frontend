@@ -312,9 +312,12 @@ export async function getTransactions(filters?: {
   branchId?: string
   /** Only one caravan's sales — ended and closed caravans included. */
   caravanId?: string
+  /** Without caravanId: 'branch_only' leaves every caravan's sales out,
+   * 'caravans' keeps only them; omitted, both. */
+  caravanScope?: 'branch_only' | 'caravans'
   transactionType?: string
   /** Ticket #24 follow-up — cash · installment · installment_inhouse ·
-   * installment_tpf · charge · mixed (see INVOICE_TYPE_FILTER_OPTIONS). */
+   * installment_tpf · charge (see INVOICE_TYPE_FILTER_OPTIONS). */
   invoiceType?: string
   customerId?: string
   transactionNumber?: string
