@@ -16,7 +16,7 @@ const DR_ERROR_MESSAGES: Record<string, string> = {
   serial_required: 'Pick the serial number for every serialized unit.',
   serial_not_applicable: 'Only serialized items take a serial number.',
   serial_not_available:
-    'One of the serials is no longer available here — it may have been sold, moved or sent out.',
+    'One of the serials is no longer available here — it may have been sold, moved, reserved or sent out.',
   duplicate_serial: 'The same serial is on this DR twice.',
   reason_required: 'Say why this stock is leaving.',
   lines_required: 'Add at least one item.',
@@ -69,7 +69,10 @@ export function drErrorMessage(raw: string | undefined, fallback: string): strin
     return `That unit is already on its way to main on ${key.split(':')[1]}.`
   }
   if (key.startsWith('serial_on_open_delivery_receipt:')) {
-    return `One of the serials is already on ${key.split(':')[1]}, which is waiting for approval.`
+    return `One of the serials is reserved on ${key.split(':')[1]} — it stays there until that DR is approved and issued, or rejected.`
+  }
+  if (key.startsWith('serial_on_open_transfer:')) {
+    return `One of the serials is already on ${key.split(':')[1]} — it can't go out on a DR while that transfer is open.`
   }
   return DR_ERROR_MESSAGES[key] ?? raw
 }
