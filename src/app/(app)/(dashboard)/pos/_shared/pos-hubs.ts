@@ -212,6 +212,8 @@ export const PRICING_PROMOTION_HUB: PosHub = {
       href: '/pos/promo-codes',
       icon: Tag,
       permissions: [],
+      // The VIP coupon campaign pages (Docket NIG #123).
+      prefixes: ['/pos/promo-codes/'],
       subTabs: [
         {
           id: 'promo-codes',

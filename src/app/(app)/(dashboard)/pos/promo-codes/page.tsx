@@ -1,6 +1,10 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, Suspense } from 'react'
+import Link from 'next/link'
+import { useRouter, useSearchParams } from 'next/navigation'
+import SegmentedControl from '@/src/components/ui/SegmentedControl'
+import VipCouponsTab from './_components/VipCouponsTab'
 import {
   usePromoCodes,
   useCreatePromoCode,
@@ -33,7 +37,25 @@ type ModalState =
   | { type: 'edit'; promo: PromoCode }
   | { type: 'delete'; promo: PromoCode }
 
+type CodeKind = 'standard' | 'vip'
+
+// useSearchParams needs a boundary of its own to prerender.
 export default function PromoCodesPage() {
+  return (
+    <Suspense fallback={null}>
+      <PromoCodes />
+    </Suspense>
+  )
+}
+
+function PromoCodes() {
+  // Docket NIG #123 — Standard Codes and VIP Coupons share the page; the tab is
+  // in the URL so the campaign form can come back to it.
+  const router = useRouter()
+  const search = useSearchParams()
+  const kind: CodeKind = search.get('tab') === 'vip' ? 'vip' : 'standard'
+  const showKind = (next: CodeKind) =>
+    router.replace(next === 'vip' ? '/pos/promo-codes?tab=vip' : '/pos/promo-codes')
   // Shown only to those the backend lets through (UAT review 2026-11-04).
   const { data: me } = useMe()
   const canManage = !!me && can(me, 'pos:promo-codes:manage')
@@ -82,13 +104,22 @@ export default function PromoCodesPage() {
 
   return (
     <div className="min-h-full bg-zinc-50 px-3 py-4 sm:px-6 sm:py-6">
-      <div className="mx-auto max-w-7xl space-y-4 sm:space-y-6">
+      <div className="space-y-4 sm:space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-bold text-gray-900">Promo Codes</h1>
-            <p className="mt-1 text-sm text-gray-500">Manage discount and promotional codes.</p>
+            <h1 className="text-2xl font-bold text-prominent-purple-900">Promo Codes</h1>
+            <p className="mt-1 text-sm text-gray-500">Discounts cashiers apply at checkout.</p>
           </div>
-          <div className="flex items-center gap-3">
+          {kind === 'vip' && canManage && (
+            <Link
+              href="/pos/promo-codes/vip/new"
+              className="flex items-center gap-2 rounded-lg bg-purple-700 px-4 py-2 text-sm font-medium text-white hover:bg-purple-800"
+            >
+              <Plus size={14} />
+              New Campaign
+            </Link>
+          )}
+          <div className={kind === 'vip' ? 'hidden' : 'flex items-center gap-3'}>
             <button
               onClick={() => refetch()}
               disabled={isFetching}
@@ -110,7 +141,27 @@ export default function PromoCodesPage() {
           </div>
         </div>
 
-        <div className="scroll-fade-x overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm">
+        <SegmentedControl
+          size="sm"
+          name="Kind of promo code"
+          value={kind}
+          onChange={showKind}
+          options={[
+            { value: 'standard', label: 'Standard Codes' },
+            { value: 'vip', label: 'VIP Coupons' },
+          ]}
+        />
+
+        {kind === 'vip' && (
+          <VipCouponsTab
+            canManage={canManage}
+            initialCampaignId={search.get('campaign') ?? undefined}
+          />
+        )}
+
+        <div
+          className={`scroll-fade-x overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm ${kind === 'vip' ? 'hidden' : ''}`}
+        >
           {isLoading ? (
             <div className="space-y-3 p-6">
               {[...Array(4)].map((_, i) => (

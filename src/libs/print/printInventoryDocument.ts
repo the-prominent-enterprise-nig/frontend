@@ -1643,6 +1643,11 @@ export function buildUnifiedCustomerLedgerHtml(ledger: CustomerLedger): string {
       <div class="totals-col">${totalLineHtml('Total Billed', fmt(totals.totalBilled))}</div>
       <div class="totals-col">${totalLineHtml('Total Paid', fmt(totals.totalPaid))}</div>
       <div class="totals-col">${totalLineHtml('Total Rebates', fmt(totals.totalRebates))}</div>
+      ${
+        (totals.totalVipCoupons ?? 0) > 0
+          ? `<div class="totals-col">${totalLineHtml('VIP Coupons', fmt(totals.totalVipCoupons ?? 0))}</div>`
+          : ''
+      }
       <div class="totals-col">${totalLineHtml('Outstanding', fmt(totals.outstanding))}</div>
       ${
         // Oct 29 UAT CL-03 — Total Amount Due on this printout too.
@@ -3612,6 +3617,9 @@ export function buildCollectionReceiptHtml(data: unknown): string {
       ? row('Withholding (2307)', fmt(Number(r.withholdingAmount)))
       : '',
     Number(r.rebateAmount ?? 0) > 0 ? row('Rebate applied', fmt(Number(r.rebateAmount))) : '',
+    Number(r.vipCouponAmount ?? 0) > 0
+      ? row('VIP Coupon applied', fmt(Number(r.vipCouponAmount)))
+      : '',
     Number(r.penaltyAmount ?? 0) > 0 ? row('Late Payment', fmt(Number(r.penaltyAmount))) : '',
   ].join('')
 

@@ -165,6 +165,9 @@ import {
   type WithholdingRow,
 } from './_utils/withholding'
 import DeliverySection from './_components/DeliverySection'
+import VipCouponBox from '@/src/components/pos/VipCouponBox'
+import type { VipCouponCheck } from '@/src/libs/data/VipCouponData'
+import { checkoutCouponTarget } from '@/src/libs/pos/vip-coupon-target'
 import TenderPanel from './_components/TenderPanel'
 import PaymentAmountFields, { ReferenceField } from './_components/PaymentAmountFields'
 import { PillCombobox, PillSelect } from './_components/PillInputs'
@@ -1108,6 +1111,8 @@ export default function CheckoutPage() {
   // Form 2307). The card is offered only on a plain cash sale to one; the
   // customer then pays the total LESS what they withhold.
   const [hasWht, setHasWht] = useState(false)
+  // Docket NIG #123 — the VIP coupon the cashier applied to this sale.
+  const [vipCoupon, setVipCoupon] = useState<VipCouponCheck | null>(null)
   const [whtRows, setWhtRows] = useState<WithholdingRow[]>([])
   const whtKeyRef = useRef(0)
 
@@ -2626,9 +2631,37 @@ export default function CheckoutPage() {
   }, [whtEligible, hasWht, whtRows.length])
   const updateWhtRow = (key: number, patch: Partial<WithholdingRow>) =>
     setWhtRows((rows) => rows.map((r) => (r.key === key ? { ...r, ...patch } : r)))
+  // Docket NIG #123 — a VIP coupon is not handed over: it comes off the cash
+  // lines, else the in-house down payment. The sale total stays as it is.
+  const vipEligible =
+    saleMode === 'sale' &&
+    !isOffline &&
+    !xDealActive &&
+    !employeeApplianceLoanActive &&
+    tpfInstallmentCartLines.length === 0 &&
+    !fromTab?.posTransactionId &&
+    cart.length > 0 &&
+    !!selectedCustomer
+  // A coupon is one customer's: another customer never inherits it.
+  const appliedCoupon =
+    vipEligible && vipCoupon?.customerId === selectedCustomer?.id ? vipCoupon : null
+  const couponTarget = appliedCoupon
+    ? checkoutCouponTarget(appliedCoupon, {
+        total: totalAmount,
+        cashDue: Math.round((cashLinesTotal - withheldTotal) * 100) / 100,
+        downPayment: installmentDownPaymentsTotal,
+      })
+    : null
+  const couponProblem = couponTarget && 'problem' in couponTarget ? couponTarget.problem : null
+  const couponUse = couponTarget && 'usage' in couponTarget ? couponTarget : null
+  const couponOnCash = couponUse?.usage === 'cash_sale' ? couponUse.amount : 0
+  const couponOnDownPayment = couponUse?.usage === 'down_payment' ? couponUse.amount : 0
+  const couponTotal = couponOnCash + couponOnDownPayment
   const regularTenderTarget =
-    Math.round((cashLinesTotal - withheldTotal + tpfCollectedAtRegister) * 100) / 100
-  const tenderTarget = Math.round((regularTenderTarget + installmentDownPaymentsTotal) * 100) / 100
+    Math.round((cashLinesTotal - withheldTotal - couponOnCash + tpfCollectedAtRegister) * 100) / 100
+  const tenderTarget =
+    Math.round((regularTenderTarget + installmentDownPaymentsTotal - couponOnDownPayment) * 100) /
+    100
 
   // Docket NIG #104 — the customer's deposit, applied, pays what is due now
   // (a cash sale's total, an in-house plan's down payment) up to that and no
@@ -5767,6 +5800,13 @@ export default function CheckoutPage() {
       return
     }
 
+    // Docket NIG #123 — an applied coupon that no longer fits is removed by the
+    // cashier, never silently dropped from the sale.
+    if (couponProblem) {
+      setError(couponProblem)
+      return
+    }
+
     if (payTarget > 0) {
       if (payments.length === 0) {
         setError('Add at least one payment method.')
@@ -5975,6 +6015,7 @@ export default function CheckoutPage() {
           // amount out from rate and base and refuses it on a sale that is not
           // a plain cash one to a business customer.
           withholdings: whtActive ? withholdingPayload(whtResult.entries) : undefined,
+          vipCouponSerial: couponUse ? appliedCoupon?.serial : undefined,
           isEmployeeApplianceLoan: employeeApplianceLoanActive || undefined,
           hrApplianceLoanApplicationNumber: employeeApplianceLoanActive
             ? hrApplianceLoanApplicationNumber.trim()
@@ -6173,6 +6214,11 @@ export default function CheckoutPage() {
         // cash has been taken against the sale yet.
         const depositBySchedule = new Map<string, number>()
         let depositToRegular = 0
+        // Docket NIG #123 — the server says which down payment the coupon came
+        // off; that one takes that much less, from the deposit and from cash.
+        const downPaymentDue = (schedule: { id: string; downPayment: number | string }) =>
+          Number(schedule.downPayment) -
+          (schedule.id === txData?.vipCouponScheduleId ? Number(txData?.vipCouponAmount ?? 0) : 0)
         if (depositUsed > 0.009) {
           depositToRegular = Math.round(Math.min(depositUsed, regularTenderTarget) * 100) / 100
           let depositLeft = Math.round((depositUsed - depositToRegular) * 100) / 100
@@ -6180,7 +6226,7 @@ export default function CheckoutPage() {
           if (depositToRegular > 0.009) portions.push({ amount: depositToRegular })
           for (const schedule of txData?.installmentSchedules ?? []) {
             if (depositLeft <= 0.009) break
-            const take = Math.round(Math.min(depositLeft, Number(schedule.downPayment)) * 100) / 100
+            const take = Math.round(Math.min(depositLeft, downPaymentDue(schedule)) * 100) / 100
             if (take <= 0.009) continue
             portions.push({ amount: take, installmentScheduleId: schedule.id })
             depositBySchedule.set(schedule.id, take)
@@ -6310,7 +6356,7 @@ export default function CheckoutPage() {
           while (rowIdx < rows.length && leftover(rowIdx) <= 0.009) rowIdx++
           let remainingInRow = rowIdx < rows.length ? leftover(rowIdx) : 0
           for (const schedule of txData.installmentSchedules) {
-            let need = Number(schedule.downPayment) - (depositBySchedule.get(schedule.id) ?? 0)
+            let need = downPaymentDue(schedule) - (depositBySchedule.get(schedule.id) ?? 0)
             while (need > 0.009 && rowIdx < rows.length) {
               const row = rows[rowIdx]
               const take = parseFloat(Math.min(need, remainingInRow).toFixed(2))
@@ -6483,6 +6529,7 @@ export default function CheckoutPage() {
     setTaxOverrideReason('')
     setHasWht(false)
     setWhtRows([])
+    setVipCoupon(null)
     setExceptionReasonId('')
     setExceptionNote('')
     setCreditApplicationWaived(false)
@@ -6690,6 +6737,11 @@ export default function CheckoutPage() {
         inclusivePricing={inclusivePricing}
         isTaxExempt={isTaxExempt}
         withholdings={whtResult.entries}
+        vipCoupon={
+          couponTotal > 0 && appliedCoupon
+            ? { serial: appliedCoupon.serial, amount: couponTotal }
+            : null
+        }
       />
     )
   }
@@ -9493,6 +9545,26 @@ export default function CheckoutPage() {
               />
             )}
 
+            {/* Docket NIG #123 — after Delivery, before the money is taken. */}
+            {vipEligible && selectedCustomer && (
+              <VipCouponBox
+                key={selectedCustomer.id}
+                customerId={selectedCustomer.id}
+                channel="checkout"
+                applied={appliedCoupon}
+                appliedTo={couponOnDownPayment > 0 ? 'the down payment' : 'the cash amount'}
+                problem={couponProblem}
+                onApply={(c) => {
+                  setVipCoupon(c)
+                  setError('')
+                }}
+                onRemove={() => {
+                  setVipCoupon(null)
+                  setError('')
+                }}
+              />
+            )}
+
             {/* Scenario 70 — the Total comes first, then the payment fields under it
               (Amount received, CR Number, Change), then Confirm. With a
               delivery fee it reads Amount + Delivery fee = Total, so the
@@ -9526,6 +9598,15 @@ export default function CheckoutPage() {
                           <span>−{fmt(e.amount)}</span>
                         </div>
                       ))}
+                    </div>
+                  )}
+                  {couponTotal > 0 && (
+                    <div
+                      className="mb-2 flex justify-between border-b border-purple-200 pb-2 text-sm text-green-800"
+                      data-testid="checkout-vip-coupon"
+                    >
+                      <span>VIP Coupon {appliedCoupon?.serial}</span>
+                      <span>−{fmt(couponTotal)}</span>
                     </div>
                   )}
                   {tenderTarget > 0 && deliveryFeeAmount > 0 && (
@@ -10289,13 +10370,18 @@ export default function CheckoutPage() {
                               ? 'Down payment covered by deposit'
                               : 'Sale covered by deposit'
                             : `Deposit ${fmt(depositUsed)} applied`
-                        } · sale total ${fmt(totalAmount)}`
+                        }${couponTotal > 0 ? ' − VIP coupon' : ''} · sale total ${fmt(totalAmount)}`
                       : installmentCartLines.length > 0
-                        ? `Down payment${deliveryFeeAmount > 0 ? ' + delivery' : ''} · sale total ${fmt(totalAmount)}`
-                        : `Full payment${deliveryFeeAmount > 0 ? ' incl. delivery' : ''}`}
+                        ? `Down payment${deliveryFeeAmount > 0 ? ' + delivery' : ''}${couponTotal > 0 ? ' − VIP coupon' : ''} · sale total ${fmt(totalAmount)}`
+                        : `Full payment${deliveryFeeAmount > 0 ? ' incl. delivery' : ''}${couponTotal > 0 ? ` − VIP coupon · sale total ${fmt(totalAmount)}` : ''}`}
                   </p>
                 </div>
                 <p className="text-2xl font-bold text-prominent-purple-900">
+                  {couponTotal > 0 && depositUsed <= 0 && (
+                    <span className="mr-2 text-sm font-medium text-gray-400 line-through">
+                      {fmt(tenderTargetWithDeliveryFee + couponTotal)}
+                    </span>
+                  )}
                   {fmt(
                     depositUsed > 0
                       ? Math.round((payTarget + deliveryFeeAmount) * 100) / 100
@@ -11198,6 +11284,7 @@ function SuccessScreen({
   inclusivePricing,
   isTaxExempt,
   withholdings,
+  vipCoupon,
 }: {
   success: {
     transactionId: string
@@ -11255,6 +11342,8 @@ function SuccessScreen({
   /** Docket NIG #121 — tax the customer withheld from this sale. totalAmount is
    * the gross invoice; the customer paid totalAmount less these. */
   withholdings: ResolvedWithholding[]
+  /** Docket NIG #123 — the VIP coupon taken off this sale, if one was. */
+  vipCoupon: { serial: string; amount: number } | null
 }) {
   const { branchName } = usePosBranchContext()
   const [branding, setBranding] = useState<{
@@ -11308,9 +11397,11 @@ function SuccessScreen({
   // Docket NIG #104 — the deposit paid part of the sale, but not at this
   // register: its own line, never inside Paid Now or the financed figure.
   const depositApplied = success.depositApplied ?? 0
+  // Docket NIG #123 — nor was the VIP coupon: it has its own line too.
+  const couponAmount = vipCoupon?.amount ?? 0
   const notCollectedHere = Math.max(
     0,
-    Math.round((totalAmount - withheldTotal - depositApplied - paidNow) * 100) / 100
+    Math.round((totalAmount - withheldTotal - depositApplied - couponAmount - paidNow) * 100) / 100
   )
   const tpfOutcomes = installmentOutcomes.filter((o) => o.installmentProvider === 'tpf')
   const allTpf = tpfOutcomes.length > 0 && tpfOutcomes.length === installmentOutcomes.length
@@ -11327,7 +11418,9 @@ function SuccessScreen({
             : 'Financed / billed to account'
   // What the sale itself took at this register.
   const saleCollected =
-    notCollectedHere > 0 || withheldTotal > 0 || depositApplied > 0 ? paidNow : totalAmount
+    notCollectedHere > 0 || withheldTotal > 0 || depositApplied > 0 || couponAmount > 0
+      ? paidNow
+      : totalAmount
   // Everything taken at this register: the sale's part plus the fee.
   const headlineAmount = Math.round((saleCollected + deliveryFeeCollected) * 100) / 100
   // Worth spelling out only when the cash handed over for the sale isn't the
@@ -11687,7 +11780,8 @@ function SuccessScreen({
             {(notCollectedHere > 0 ||
               deliveryFeeCollected > 0 ||
               withheldTotal > 0 ||
-              depositApplied > 0) && (
+              depositApplied > 0 ||
+              couponAmount > 0) && (
               <div className="mb-3 space-y-1">
                 {/* Scenario 70 — the sale and the delivery fee on their own lines:
                     two documents (the invoice and the fee's CR). The fee is part
@@ -11709,6 +11803,15 @@ function SuccessScreen({
                     <span className="font-medium text-gray-700">−{fmt(w.amount)}</span>
                   </div>
                 ))}
+                {vipCoupon && (
+                  <div
+                    className="flex justify-between text-[11px] text-gray-500"
+                    data-testid="success-vip-coupon-line"
+                  >
+                    <span>VIP Coupon {vipCoupon.serial}</span>
+                    <span className="font-medium text-gray-700">−{fmt(vipCoupon.amount)}</span>
+                  </div>
+                )}
                 {depositApplied > 0 && (
                   <div
                     className="flex justify-between text-[11px] text-gray-500"
@@ -11739,7 +11842,8 @@ function SuccessScreen({
               {notCollectedHere > 0 ||
               deliveryFeeCollected > 0 ||
               withheldTotal > 0 ||
-              depositApplied > 0
+              depositApplied > 0 ||
+              couponAmount > 0
                 ? 'Paid Now'
                 : 'Total Charged'}
             </p>
