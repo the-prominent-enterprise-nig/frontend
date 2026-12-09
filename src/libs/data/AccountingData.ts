@@ -133,6 +133,9 @@ export interface JournalEntry {
   sourceModule?: string | null
   sourceDocumentNo?: string | null
   sourceDocumentId?: string | null
+  /** The entry that reversed this one (the `REV-` entry booked against it), when
+   * there is one. Reverse leaves the original POSTED, so this is what says it was. */
+  reversedBy?: { id: string; reference: string; date: string } | null
   branchId?: string | null
   branchName?: string | null
   postedBy?: string | null

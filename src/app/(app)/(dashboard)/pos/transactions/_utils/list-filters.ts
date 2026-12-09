@@ -33,8 +33,6 @@ export interface ListFilters {
   search: string
   filters: ApplyFilters
   branchPick: BranchPick | null
-  /** The Caravan filter's pick — a caravan's branch id, or '' for all. */
-  caravan: string
   sort: SortDir
 }
 
@@ -50,7 +48,6 @@ const EMPTY_LIST_FILTERS: ListFilters = {
   search: '',
   filters: EMPTY_APPLY_FILTERS,
   branchPick: null,
-  caravan: '',
   sort: 'none',
 }
 
@@ -79,7 +76,6 @@ function parseSaved(raw: string | null): ListFilters {
       pick && typeof pick.value === 'string'
         ? { under: typeof pick.under === 'string' ? pick.under : null, value: pick.value }
         : null,
-    caravan: str(saved.caravan),
     sort: saved.sort === 'asc' || saved.sort === 'desc' ? saved.sort : 'none',
   }
 }

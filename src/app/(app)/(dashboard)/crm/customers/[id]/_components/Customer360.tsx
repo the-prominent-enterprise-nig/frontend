@@ -26,6 +26,7 @@ import { TransactionDetail } from '@/src/app/(app)/(dashboard)/pos/_components/T
 import { RowActionsMenu } from '@/src/components/ui/RowActionsMenu'
 import ScheduleReminderModal from '@/src/components/crm/ScheduleReminderModal'
 import AgingAccountsList from '@/src/components/crm/AgingAccountsList'
+import ActiveAccountsCard from '@/src/components/crm/ActiveAccountsCard'
 import CustomerDepositsCard from '@/src/components/crm/CustomerDepositsCard'
 import { CustomerDeposits, type CustomerDepositSummary } from '@/src/libs/data/AccountingV2Data'
 import { REMINDERS_ENABLED } from '@/src/libs/features'
@@ -469,6 +470,10 @@ export default function Customer360({
       {deleteError && (
         <p className="mt-3 rounded-lg bg-red-100 px-3 py-2 text-sm text-red-800">{deleteError}</p>
       )}
+
+      <div className="mt-6">
+        <ActiveAccountsCard customer={data} />
+      </div>
 
       <div className="mt-6">
         {/* Full width — the Address row wraps to several lines for a real
