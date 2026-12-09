@@ -151,6 +151,12 @@ import {
   typedPlanProblem,
 } from './_utils/typed-plan'
 import { applicationFmiNote, fmiDateProblem, longDate } from './_utils/application-fmi'
+import {
+  applyApplicationPrice,
+  hasOwnPrice,
+  releaseApplication,
+  type ApplicationMark,
+} from './_utils/application-price'
 import { shareByAmount, splitDownPayment, type DpRow } from './_utils/down-payment-groups'
 import CopyAmountButton from './_components/CopyAmountButton'
 import SearchableSelect from '@/src/components/ui/SearchableSelect'
@@ -379,6 +385,9 @@ interface CartLine {
   manualRebateInput?: string
   /** yyyy-mm-dd — the first installment's due date (FMI). */
   firstDueDateInput?: string
+  /** Docket NIG #105 — the credit application this line's price and plan came
+   * from; taking it off the sale gives them back. */
+  fromApplication?: ApplicationMark
 }
 
 // ─── Typed installment plans (Scenario 71) ────────────────────────────────────
@@ -1310,7 +1319,10 @@ export default function CheckoutPage() {
       // installment lines to match this set EXACTLY, so the picker has to be
       // able to tell which applications can actually be used with the cart
       // in front of the cashier.
-      items: { itemId: string; itemName: string }[]
+      items: { itemId: string; itemName: string; customPrice?: number | null }[]
+      /** Docket NIG #105 — the term's months and the typed monthly. */
+      termMonths?: number | null
+      manualMonthlyInstallment?: number | null
       // The terms the customer agreed to and the owner approved. Carried so
       // selecting an application can fill the cart's own term/down payment
       // in, rather than the cashier re-keying figures that were already
@@ -3376,7 +3388,11 @@ export default function CheckoutPage() {
               items: approvedOnly.map((i) => ({
                 itemId: i.itemId,
                 itemName: i.item?.name ?? '—',
+                customPrice: i.customPrice != null ? Number(i.customPrice) : null,
               })),
+              termMonths: a.financingTerm?.termMonths ?? null,
+              manualMonthlyInstallment:
+                a.manualMonthlyInstallment != null ? Number(a.manualMonthlyInstallment) : null,
               financingTermId: a.financingTermId ?? null,
               downPayment: a.downPayment != null ? Number(a.downPayment) : null,
               ppdRebate: a.ppdRebate != null ? Number(a.ppdRebate) : null,
@@ -3668,6 +3684,40 @@ export default function CheckoutPage() {
     applyCreditApplicationTerms(creditApplicationId)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [creditApplicationId, inhouseInstallmentCartLines.length, approvedCreditApplications])
+
+  // Docket NIG #105 — the picked application's own price shows on the cart in
+  // place of the list price, with its down payment and typed monthly; taken off
+  // the sale (or the sale gone to cash or TPF), the list price comes back.
+  useEffect(() => {
+    const activeId = skipsCreditApplication ? '' : creditApplicationId
+    const application = approvedCreditApplications.find((a) => a.id === activeId)
+    const listPriceOf = (l: CartLine) =>
+      l.priceUseTypeId ? resolvedPrices[resolutionKey(l.itemId, l.priceUseTypeId)] : undefined
+    const fmi = application?.firstDueDate?.slice(0, 10) ?? ''
+    const fmiUsable =
+      fmi >= dateInputFromToday({}) && fmi <= dateInputFromToday({ days: 366 }) ? fmi : ''
+    setCart((prev) => {
+      const released = releaseApplication(prev, activeId, listPriceOf)
+      // Waits for the list prices, which the line keeps as what it was
+      // overridden from.
+      if (!application || isResolvingPrices) return released
+      return applyApplicationPrice(released, application, {
+        saleAmountOf,
+        listPriceOf,
+        typedAllowed: planAllowsTypedPlan,
+        firstDueDate: fmiUsable,
+      })
+    })
+    // Re-run on the cart so a line added or restored later is priced too; both
+    // helpers hand the same cart back when there is nothing to change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    cart,
+    creditApplicationId,
+    approvedCreditApplications,
+    skipsCreditApplication,
+    isResolvingPrices,
+  ])
 
   useEffect(() => {
     for (const line of installmentCartLines) {
@@ -3969,9 +4019,28 @@ export default function CheckoutPage() {
         exceptionNote: exceptionNote.trim() || undefined,
       })
     }
+    // Docket NIG #105 — with an override in the cart, the till's down payment
+    // and typed monthly go along; typed months pick the matching term.
+    const typedHolder = planTyped ? inhouseInstallmentCartLines[0] : undefined
+    const draftTermId = typedHolder
+      ? financingTerms.find((t) => t.termMonths === Number(typedHolder.manualTermInput))?.id
+      : planTermId || undefined
+    const draftPlan = inhouseInstallmentCartLines.some((l) => l.priceOverridden)
+      ? {
+          financingTermId: draftTermId,
+          ...(typedHolder || draftTermId ? { downPayment: planDownPayment.toFixed(2) } : {}),
+          ...(typedHolder
+            ? {
+                manualMonthlyInstallment: planTypedMonthly.toFixed(2),
+                firstDueDate: typedHolder.firstDueDateInput,
+              }
+            : {}),
+        }
+      : {}
     localStorage.setItem(
       'credit_application_draft',
       JSON.stringify({
+        ...draftPlan,
         applicantCustomerId: selectedCustomer?.id,
         items: inhouseInstallmentCartLines.map((l) => ({
           itemId: l.itemId,
@@ -3984,6 +4053,10 @@ export default function CheckoutPage() {
           // Nov UAT — the application takes a ₱0 down payment only when an
           // item on it was price-overridden, so the cart's override goes along.
           priceOverridden: l.priceOverridden === true ? true : undefined,
+          // Docket NIG #105 — and the price it was overridden to.
+          ...(l.priceOverridden
+            ? { overridePrice: true, customPrice: String(Math.round(l.unitPrice * 100) / 100) }
+            : {}),
           // Item 29 — so the form's unit picker shows that unit, and offers
           // one for a serial line whose unit was not picked yet.
           serialNumberLabel: l.serialNumberLabel,
@@ -4632,6 +4705,9 @@ export default function CheckoutPage() {
   ) {
     const application = (from ?? approvedCreditApplications).find((a) => a.id === applicationId)
     if (!application) return
+    // Docket NIG #105 — one with its own price brings it all (price, down
+    // payment, monthly) in the effect below.
+    if (hasOwnPrice(application)) return
     // Not a plan the cashier typed — those stay as typed (Scenario 71).
     const lines = inhouseInstallmentCartLines.filter((l) => !l.manualPlan)
     if (lines.length === 0) return
