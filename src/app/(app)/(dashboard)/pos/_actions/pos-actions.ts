@@ -2085,8 +2085,6 @@ export interface PosPriceUseType {
   allowedTermMonths: number[]
   /** Cap on the term in months; null = no cap. */
   maxTermMonths: number | null
-  /** Whether the cashier may type the plan ("Type the terms yourself"). */
-  allowTypedPlan: boolean
   /** A 0% in-house installment on this price use needs a reason and a note. */
   zeroPercentNeedsReason: boolean
 }
@@ -2105,7 +2103,6 @@ export async function getPosPriceUseTypes(): Promise<ApiResponse<PosPriceUseType
       allowedPaymentTypes: use.allowedPaymentTypes ?? [],
       allowedTermMonths: use.allowedTermMonths ?? [],
       maxTermMonths: use.maxTermMonths ?? null,
-      allowTypedPlan: use.allowTypedPlan ?? true,
       zeroPercentNeedsReason: use.zeroPercentNeedsReason ?? false,
     }))
     return { success: true, data }

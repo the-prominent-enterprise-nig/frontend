@@ -1186,7 +1186,7 @@ export default function CheckoutPage() {
   // a separate transaction.
   const [paymentMode, setPaymentMode] = useState<'cash' | 'installment'>('cash')
   // Docket #92 — said when a price-use change made the till switch the payment
-  // mode or provider, or clear a term or a typed plan the price use does not allow.
+  // mode or provider, or clear a term the price use does not allow.
   const [ruleNotice, setRuleNotice] = useState<string | null>(null)
   // Docket #92 — the plan (its key) the server refused for want of a 0% reason.
   const [serverZeroPlanKey, setServerZeroPlanKey] = useState<string | null>(null)
@@ -2890,7 +2890,8 @@ export default function CheckoutPage() {
   const discountPct = subtotal > 0 && promoDiscount > 0 ? (promoDiscount / subtotal) * 100 : 0
   const needsManagerOverride = discountThreshold > 0 && discountPct > discountThreshold
   // Docket #92 — what each line's price use allows: the payment types, the
-  // terms, a typed plan, and whether a 0% needs a reason. A cart's payment mode
+  // terms, and whether a 0% needs a reason. A typed plan is allowed on every
+  // price use (the client, 2026-12-07), held only to a cap. A cart's payment mode
   // is one choice for the whole cart, so what is offered is what every price use
   // on it allows. A price use with no rules (or none loaded) restricts nothing;
   // the server holds the same rules and is the one that counts.
@@ -2913,7 +2914,6 @@ export default function CheckoutPage() {
   const planTermOptions = financingTerms.filter((t) =>
     inhouseRulesList.every((r) => isTermAllowed(r, t.termMonths))
   )
-  const planAllowsTypedPlan = inhouseRulesList.every((r) => r.allowTypedPlan)
   const typedCapMessage = planTyped
     ? typedPlanCapMessage(inhouseRulesList, Number(inhouseInstallmentCartLines[0]?.manualTermInput))
     : null
@@ -2940,13 +2940,17 @@ export default function CheckoutPage() {
   const uniqueInhouseRules = inhouseRulesList.filter(
     (r, i) => inhouseRulesList.findIndex((x) => x.name === r.name) === i
   )
+  // "Type the terms yourself" is offered as a way out, except where its buttons
+  // are hidden (an X-Deal or an employee appliance loan).
+  const typedPlanAvailable = !xDealActive && !employeeApplianceLoanActive
   const noTermMessage =
     financingTerms.length > 0 && planTermOptions.length === 0 && uniqueInhouseRules.length > 0
       ? uniqueInhouseRules.length >= 2
         ? noCommonTermMessage(uniqueInhouseRules, activeTermMonths, {
             tpfAvailable: commonPaymentTypes(cartRulesList).includes('tpf'),
+            typedPlanAvailable,
           })
-        : noActiveTermMessage(uniqueInhouseRules[0])
+        : noActiveTermMessage(uniqueInhouseRules[0], { typedPlanAvailable })
       : null
   // Docket NIG #118 — the picked application fills the plan. Any of it may be
   // changed, and "Type the terms yourself" stays.
@@ -2964,12 +2968,10 @@ export default function CheckoutPage() {
     const typed = planTyped ? inhouseInstallmentCartLines[0]?.manualRebateInput : undefined
     return typed ? shareByAmount(planRows, Number(typed)) : null
   })()
-  const typedPlanBlockedNames = [
-    ...new Set(inhouseRulesList.filter((r) => !r.allowTypedPlan).map((r) => r.name)),
-  ]
   // A price-use change can leave the cart on something its price use does not
-  // allow: the cash / installment mode, the in-house / TPF provider, a typed
-  // plan, a term. Rather than leave the cashier on a choice that will be
+  // allow: the cash / installment mode, the in-house / TPF provider, a term (a
+  // typed plan is allowed on every use, so it is never cleared here; a cap it
+  // goes over is said in the panel). Rather than leave the cashier on a choice that will be
   // refused, switch to the one that is open, or clear the one that is not, and
   // SAY so (the notice above the toggles). One fix per pass; each leaves the
   // cart valid for it, so the next pass finds the next thing, or nothing.
@@ -3047,13 +3049,6 @@ export default function CheckoutPage() {
         setRuleNotice(`Switched to Inhouse Installment: ${tpfBlockedReason}`)
         return
       }
-    }
-    if (planTyped && typedPlanBlockedNames.length > 0) {
-      applyRateCardPlan(planLineIds)
-      setRuleNotice(
-        `Typed terms were removed: ${typedPlanBlockedNames.join(' and ')} does not allow typed terms.`
-      )
-      return
     }
     if (planTermId && planTermMonths != null && !planTermOptions.some((t) => t.id === planTermId)) {
       const stoppedBy = inhouseRulesList.find((r) => !isTermAllowed(r, planTermMonths))
@@ -3707,7 +3702,6 @@ export default function CheckoutPage() {
       return applyApplicationPrice(released, application, {
         saleAmountOf,
         listPriceOf,
-        typedAllowed: planAllowsTypedPlan,
         firstDueDate: fmiUsable,
       })
     })
@@ -9611,13 +9605,10 @@ export default function CheckoutPage() {
                               )}
                             </div>
                           )}
-                          {!xDealActive && !employeeApplianceLoanActive && !planAllowsTypedPlan && (
-                            <p data-testid="typed-plan-note" className="text-xs text-gray-500">
-                              Typed terms are not available on {typedPlanBlockedNames.join(' and ')}
-                              .
-                            </p>
-                          )}
-                          {!xDealActive && !employeeApplianceLoanActive && planAllowsTypedPlan && (
+                          {/* Docket #92 follow-up (2026-12-07): never hidden by a
+                              price use, whatever the type; only an X-Deal or an
+                              employee appliance loan hides it (as before #92). */}
+                          {!xDealActive && !employeeApplianceLoanActive && (
                             <div className="flex flex-wrap gap-x-4 gap-y-1">
                               <button
                                 type="button"
