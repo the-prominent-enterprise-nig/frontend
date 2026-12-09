@@ -67,4 +67,37 @@ test.describe('Credit application — it fills the plan, nothing is locked', () 
     await expect(panel.getByLabel('Typed rebate')).toHaveValue('123.00')
     await expect(panel.getByLabel('First due date')).toHaveValue(fmi)
   })
+
+  test('CF-F03: a down payment the cashier changed is still theirs after the sale is parked and resumed', async ({
+    page,
+  }) => {
+    const { app } = await openWithApplication(page)
+    const downPayment = page.getByTestId('down-payment-input')
+    await expect(downPayment).toHaveValue(app.downPayment.toFixed(2), { timeout: 15_000 })
+    const typed = Math.ceil(app.total * 0.3)
+    await fillStable(downPayment, String(typed))
+    await expect(downPayment).toHaveValue(String(typed))
+
+    const label = `CF-F03 ${Date.now()}`
+    await page.getByRole('button', { name: 'Park Sale' }).click()
+    await page.getByPlaceholder('e.g. Customer waiting on size').fill(label)
+    await page.getByRole('button', { name: 'Park Sale' }).last().click()
+    await expect(page.getByText('Your cart is empty').or(page.getByTestId('cart-empty')))
+      .toBeVisible({
+        timeout: 15_000,
+      })
+      .catch(() => {})
+
+    await page.goto('/pos/parked-sales')
+    const row = page.locator('div,li,tr').filter({ hasText: label }).last()
+    await expect(row).toBeVisible({ timeout: 20_000 })
+    await row.getByRole('button', { name: /Resume/ }).click()
+
+    await expect(
+      page.getByRole('combobox', { name: new RegExp(app.applicationNumber) })
+    ).toBeVisible({ timeout: 45_000 })
+    // The application had every chance to put its own figure back.
+    await page.waitForTimeout(3000)
+    await expect(page.getByTestId('down-payment-input')).toHaveValue(typed.toFixed(2))
+  })
 })

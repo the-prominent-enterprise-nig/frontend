@@ -356,6 +356,11 @@ interface CartLine {
    * tell "stale auto-fill, safe to recompute" apart from "an entry that
    * must never be silently overwritten". */
   downPaymentAutoForPriceListItemId?: string | null
+  /** The cashier changed the plan's term / down payment on this sale. Kept on
+   * the line so a parked sale remembers it, and a credit application filling the
+   * plan again does not put its own figure back. */
+  tillTerm?: boolean
+  tillDownPayment?: boolean
   /** Scenario 71 — the cashier typed this in-house installment line's plan
    * instead of taking a Financing Term or rate-card one. Then the fields below
    * carry it (as typed, so a half-filled box stays as it is) and the down
@@ -2403,7 +2408,8 @@ export default function CheckoutPage() {
     const split = splitDownPayment(planRows, total, { allowZero: true })
     if (!split.ok) return
     // Leaving the box as it was (a click in and out) is not an edit.
-    if (Math.abs(total - planDownPayment) > 0.004) posEditedRef.current.dp = true
+    const changed = Math.abs(total - planDownPayment) > 0.004
+    if (changed) posEditedRef.current.dp = true
     setCart((prev) =>
       prev.map((l) =>
         split.byLine.has(l.lineId)
@@ -2412,6 +2418,7 @@ export default function CheckoutPage() {
               downPaymentInput: split.byLine.get(l.lineId)!.toFixed(2),
               // An explicit entry — no later Price Use change may recompute it.
               downPaymentAutoForPriceListItemId: undefined,
+              ...(changed && { tillDownPayment: true }),
             }
           : l
       )
@@ -4511,7 +4518,9 @@ export default function CheckoutPage() {
     /** The list to look the application up in. The auto-apply below calls
      * this from inside the fetch that produced the list, before React has
      * committed it to state, so it has to pass its own copy. */
-    from?: typeof approvedCreditApplications
+    from?: typeof approvedCreditApplications,
+    /** The cashier picked the application, asking for ITS figures. */
+    startOver = false
   ) {
     const application = (from ?? approvedCreditApplications).find((a) => a.id === applicationId)
     if (!application) return
@@ -4553,13 +4562,14 @@ export default function CheckoutPage() {
 
     // The application only fills in what the cashier has not changed (see
     // posEditedRef) — their figure, higher or lower, is the one that stands.
-    const keepTerm = posEditedRef.current.term
-    const keepDownPayment = posEditedRef.current.dp
+    const keepTerm = !startOver && (posEditedRef.current.term || lines.some((l) => l.tillTerm))
+    const keepDownPayment =
+      !startOver && (posEditedRef.current.dp || lines.some((l) => l.tillDownPayment))
     if (keepTerm && keepDownPayment) return
     setCart((prev) =>
       prev.map((l) => {
         if (!lines.some((x) => x.lineId === l.lineId)) return l
-        let next = l
+        let next = startOver ? { ...l, tillTerm: undefined, tillDownPayment: undefined } : l
         if (!keepTerm && application.financingTermId) {
           next = { ...next, financingTermId: application.financingTermId }
         }
@@ -4935,6 +4945,7 @@ export default function CheckoutPage() {
               ...withoutTypedPlan(l),
               downPaymentInput: undefined,
               downPaymentAutoForPriceListItemId: undefined,
+              tillDownPayment: undefined,
             }
           : l
       )
@@ -8847,7 +8858,7 @@ export default function CheckoutPage() {
                                   if (v) {
                                     // Asking for this application's terms starts over.
                                     posEditedRef.current = { term: false, dp: false }
-                                    applyCreditApplicationTerms(v)
+                                    applyCreditApplicationTerms(v, undefined, true)
                                   }
                                 }}
                                 options={creditApplicationOptions}
@@ -9080,7 +9091,7 @@ export default function CheckoutPage() {
                                   setCreditApplicationId(v)
                                   if (v) {
                                     posEditedRef.current = { term: false, dp: false }
-                                    applyCreditApplicationTerms(v, overrideApplications)
+                                    applyCreditApplicationTerms(v, overrideApplications, true)
                                   }
                                 }}
                                 options={overrideApplicationOptions}
@@ -9198,6 +9209,11 @@ export default function CheckoutPage() {
                               onChange={(v) => {
                                 posEditedRef.current.term = true
                                 setLineFinancingTermId(planLineIds, v)
+                                setCart((prev) =>
+                                  prev.map((l) =>
+                                    planLineIds.includes(l.lineId) ? { ...l, tillTerm: true } : l
+                                  )
+                                )
                                 setRuleNotice(null)
                               }}
                               options={planTermOptions.map((t) => ({
