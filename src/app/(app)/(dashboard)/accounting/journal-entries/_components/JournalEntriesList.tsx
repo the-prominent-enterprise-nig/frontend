@@ -2,6 +2,7 @@
 
 import { formatManilaDate } from '@/src/libs/format/manila-date'
 import { useCallback, useEffect, useState } from 'react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { Plus, RefreshCw, Search, Pencil, Trash2, CheckCircle, Undo2 } from 'lucide-react'
 import { hasPermission } from '@/src/hooks/usePermission'
@@ -37,6 +38,13 @@ export default function JournalEntriesList({ session }: { session: SessionUser |
   const [search, setSearch] = useState('')
   const [creating, setCreating] = useState(false)
   const [editing, setEditing] = useState<JournalEntry | null>(null)
+  // What a Reverse just did. Reverse leaves the original row as it was and books
+  // a separate REV- entry dated today, which lands on page 1 whatever page (or
+  // search) the user was on — so without this it reads as if nothing happened.
+  const [reversedNotice, setReversedNotice] = useState<{
+    original: string
+    reversal: JournalEntry
+  } | null>(null)
 
   const canCreate = hasPermission(session, ACCOUNTING_PERMISSIONS.JOURNAL_ENTRY_CREATE)
   const canUpdate = hasPermission(session, ACCOUNTING_PERMISSIONS.JOURNAL_ENTRY_UPDATE)
@@ -82,14 +90,23 @@ export default function JournalEntriesList({ session }: { session: SessionUser |
     load()
   }
 
-  const handleReverse = async (id: string) => {
+  const handleReverse = async (entry: JournalEntry) => {
     if (!confirm('Reverse this posted journal entry? This creates an opposite entry.')) return
-    const res = await reverseJournalEntry(id)
-    if (!res.success) {
+    const res = await reverseJournalEntry(entry.id)
+    if (!res.success || !res.data) {
       alert(res.message || res.error || 'Reverse failed')
       return
     }
-    load()
+    setReversedNotice({
+      original: entry.reference || entry.id.slice(0, 8),
+      reversal: res.data,
+    })
+    // The reversal is the newest entry, so show the first page with no search
+    // (one that doesn't match it would hide it). Changing the page or the search
+    // reloads the list by itself; reload by hand only when neither changes.
+    setSearch('')
+    if (page === 1 && !search) load()
+    else setPage(1)
   }
 
   return (
@@ -134,6 +151,35 @@ export default function JournalEntriesList({ session }: { session: SessionUser |
             className="w-full pl-10 pr-4 py-2 text-sm border border-gray-200 rounded-lg bg-white focus:ring-2 focus:ring-purple-500 outline-none"
           />
         </div>
+
+        {reversedNotice && (
+          <div className="mb-4 flex items-start justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+            <p>
+              Reversed <span className="font-mono">{reversedNotice.original}</span>. The opposite
+              entry{' '}
+              <Link
+                href={`/accounting/journal-entries/${reversedNotice.reversal.id}`}
+                className="font-mono font-semibold underline"
+              >
+                {reversedNotice.reversal.reference}
+              </Link>{' '}
+              was posted, dated{' '}
+              {formatManilaDate(reversedNotice.reversal.date, {
+                year: 'numeric',
+                month: 'short',
+                day: 'numeric',
+              })}
+              . Reverse changes the books only; a receipt, sale or bill behind an entry is not
+              undone by it.
+            </p>
+            <button
+              onClick={() => setReversedNotice(null)}
+              className="shrink-0 text-xs font-medium text-emerald-700 hover:underline"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
 
         {error && (
           <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">
@@ -223,6 +269,18 @@ export default function JournalEntriesList({ session }: { session: SessionUser |
                           >
                             {entry.status}
                           </span>
+                          {entry.reversedBy && (
+                            <div className="mt-1 text-xs text-amber-700">
+                              Reversed by{' '}
+                              <Link
+                                href={`/accounting/journal-entries/${entry.reversedBy.id}`}
+                                onClick={(e) => e.stopPropagation()}
+                                className="font-mono underline"
+                              >
+                                {entry.reversedBy.reference}
+                              </Link>
+                            </div>
+                          )}
                         </td>
                         <td className="px-3 py-2.5 text-right font-medium tabular-nums text-gray-900">
                           {formatMoney(entry.totalDebit || entry.totalCredit)}
@@ -256,9 +314,9 @@ export default function JournalEntriesList({ session }: { session: SessionUser |
                                 <Trash2 className="w-4 h-4" />
                               </button>
                             )}
-                            {isPosted && (
+                            {isPosted && !entry.reversedBy && (
                               <button
-                                onClick={() => handleReverse(entry.id)}
+                                onClick={() => handleReverse(entry)}
                                 title="Reverse posted entry"
                                 className="p-1.5 rounded hover:bg-amber-50 text-amber-600"
                               >

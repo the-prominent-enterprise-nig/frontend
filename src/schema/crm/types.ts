@@ -440,6 +440,61 @@ export interface InstallmentAccount {
   dueAmount?: number | null
 }
 
+/** One row of GET /crm/customers/:id/accounts — an active account for the
+ * customer profile's "Active accounts" card and its Statement of Account /
+ * Demand Letter prints, whatever the account's origin (aging sheet or POS
+ * sale). */
+export interface CustomerAccountSummary {
+  id: string
+  accountNumber: string
+  /** The invoice number the customer holds — the linked AR invoice's number
+   * when there is one, the account's own SI No. otherwise. */
+  invoiceNumber: string
+  unitDescription: string | null
+  unitType: string | null
+  /** What this account is for, for display — the aging sheet's own
+   * unitType/unitDescription combo for an imported account, else the linked
+   * sale's item name(s) (comma-separated) for a POS-originated one. "—"
+   * when an account has neither. */
+  unitLabel: string
+  branchName: string | null
+  /** The field/office collector assigned to this account, for the Demand
+   * Letter's signatory. Null when the account has none. */
+  collectorName: string | null
+  status: InstallmentAccountStatus
+  termMonths: number
+  monthsRun: number
+  monthlyInstallment: number
+  downPayment: number
+  /** The total selling price (contract total). */
+  totalPrice: number
+  /** What is still owed. */
+  currentBalance: number
+  /** What is currently demandable — distinct from currentBalance, the whole
+   * remaining contract. */
+  totalDue: number
+  nextDueDate: string | null
+  /** The account's current late penalty, already at the system's 5% rate. */
+  penalty: number
+  /** What has been paid so far against the total selling price, 0-100. */
+  percentPaid: number
+  /** When the contract was sold — the SOA's per-account row date. */
+  saleDate: string
+  /** The SOA's itemized "what's been paid" breakdown for this account. */
+  paymentLines: SoaPaymentLine[]
+}
+
+/** One row of CustomerAccountSummary.paymentLines. `kind` picks how the SOA
+ * labels it; `label` carries the raw ledger description, used only as a
+ * fallback for a kind the SOA has no dedicated wording for (e.g. a rebate). */
+export interface SoaPaymentLine {
+  kind: 'down_payment' | 'prior_unitemized' | 'payment' | 'other'
+  label: string
+  date: string | null
+  ref: string | null
+  amount: number
+}
+
 /** The Existing customer ledger's "W/tax received" tick box (Docket NIG #38
  * mockup) — a marker that the customer's withholding tax has been received.
  * It posts nothing and moves no figure. At/By are whoever last ticked or

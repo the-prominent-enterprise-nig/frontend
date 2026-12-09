@@ -155,6 +155,21 @@ export default function JournalEntryDetail({ id }: { id: string }) {
         <ArrowLeft className="h-4 w-4" /> Back to Journal Entries
       </Link>
 
+      {/* Reverse leaves this entry POSTED and books a separate REV- entry, so
+          this is the only place on the entry itself that says it was undone. */}
+      {entry.reversedBy && (
+        <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+          This entry was reversed by{' '}
+          <Link
+            href={`/accounting/journal-entries/${entry.reversedBy.id}`}
+            className="font-mono font-semibold underline"
+          >
+            {entry.reversedBy.reference}
+          </Link>
+          , dated {formatDate(entry.reversedBy.date)}. The two net to nothing on the books.
+        </div>
+      )}
+
       <header>
         {/* The description, not the reference. One sale raises two entries —
             "Installment Plan …" and "Installment Down Payment …" — and both

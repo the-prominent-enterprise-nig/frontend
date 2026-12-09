@@ -133,8 +133,6 @@ export function applyApplicationPrice<L extends ApplicationPricedLine>(
   options: {
     saleAmountOf: (line: L) => number
     listPriceOf: (line: L) => ListPrice | null | undefined
-    /** Whether this sale may take typed terms (its price uses allow them). */
-    typedAllowed: boolean
     /** yyyy-mm-dd — the application's first due date, '' if it has passed. */
     firstDueDate: string
   }
@@ -158,7 +156,7 @@ export function applyApplicationPrice<L extends ApplicationPricedLine>(
       ? null
       : splitDownPayment(rows, application.downPayment, { allowZero: true })
   const monthly =
-    options.typedAllowed && application.termMonths && application.manualMonthlyInstallment != null
+    application.termMonths && application.manualMonthlyInstallment != null
       ? shareByAmount(rows, application.manualMonthlyInstallment)
       : null
 
