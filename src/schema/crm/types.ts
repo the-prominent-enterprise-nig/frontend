@@ -587,9 +587,21 @@ export interface InstallmentLedgerRow {
   description: string
   debit: number
   credit: number
-  /** This row's own net effect (debit − credit). */
+  /** What is demandable as at this row. Never carries a penalty (Docket
+   * NIG #116). */
   due: number
+  /** The whole receivable still unpaid as at this row. Never carries a
+   * penalty (Docket NIG #116). */
   outstanding: number
+  /** Docket NIG #116 — the late penalty this row charged (a "Late Penalty" or
+   * "Sheet penalty" row): the Penalty column. */
+  penaltyCharge?: number
+  /** Docket NIG #116 — the part of this row's credit that paid penalty: a
+   * minus in the Penalty column. */
+  penaltyPaid?: number
+  /** Docket NIG #116 — the late penalty still owing as at this row: the
+   * Penalty Balance column. Optional only for a backend that predates it. */
+  penaltyBalance?: number
   /** True for a due's own "Bill" marker row — its debit is shown for
    * legibility but was never added into `outstanding`, since that amount is
    * already recognized via the schedule's upfront lump Sale debit. Any
@@ -755,7 +767,11 @@ export interface CustomerLedger {
     /** A repossession's credit memos — kept out of Total Paid. Optional for a
      * backend without it. */
     totalCreditMemos?: number
+    /** Never carries a penalty (Docket NIG #116). */
     outstanding: number
+    /** Docket NIG #116 — the late penalty still owing (the last row's Penalty
+     * Balance). Optional for a backend without it. */
+    penaltyBalance?: number
     /** Oct 29 UAT CL-03 — what is demandable now across these plans (the Due
      * column's rule as at today). Optional for a backend without it. */
     totalDue?: number

@@ -196,10 +196,15 @@ export default function CreditApplicationDetail({
         serialNumberId: i.serialNumberId ?? undefined,
         // Nov UAT — kept through an edit; it is what lets a ₱0 down payment stand.
         priceOverridden: i.priceOverridden === true ? true : undefined,
+        // Docket NIG #116 — the price typed on the application, kept unless
+        // changed or removed here.
+        overridePrice: i.overridePrice != null ? Number(i.overridePrice) : null,
         serialNumberLabel: i.serialNumber?.serialNumber,
         isSerialTracked: i.item?.isSerialTracked === true,
       })),
       itemDescription: application.itemDescription ?? '',
+      overrideReasonId: application.overrideReason?.id ?? '',
+      overrideNote: application.overrideNote ?? '',
       // Financing is editable after intake (2026-09-18) — a mistyped down
       // payment or the wrong term previously meant cancelling the whole
       // application and starting again. The backend's update() already
@@ -913,9 +918,17 @@ export default function CreditApplicationDetail({
                     <div key={i.id} className="flex items-center justify-between gap-3 py-0.5">
                       <span className="font-medium text-zinc-900">
                         {i.item?.name ?? '—'}
-                        {i.priceOverridden && (
+                        {/* One pill, however the price was overridden — at the
+                            till (Nov UAT) or on the application (Docket NIG
+                            #116). */}
+                        {(i.priceOverridden || i.overridePrice != null) && (
                           <span
                             data-testid="credit-application-detail-overridden"
+                            title={
+                              i.overridePrice != null
+                                ? 'The price was overridden for this application'
+                                : 'The price was overridden at the till'
+                            }
                             className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800"
                           >
                             Price overridden
@@ -981,9 +994,23 @@ export default function CreditApplicationDetail({
                   scheme's NAME, "default" only the note that it is
                   preselected, which is the whole point of the rename. */}
               <dd className="mt-0.5 text-zinc-900">
-                {application.priceUseType?.name ?? 'WIP (default)'}
+                {/* Docket NIG #116 — the default is CR-BR now, not WIP. */}
+                {application.priceUseType?.name ?? 'CR-BR (default)'}
               </dd>
             </div>
+            {/* Docket NIG #116 — why a price was typed on the application. */}
+            {application.items.some((i) => i.overridePrice != null) && (
+              <div
+                className="sm:col-span-2"
+                data-testid="credit-application-detail-override-reason"
+              >
+                <dt className="text-zinc-500">Price override</dt>
+                <dd className="mt-0.5 text-zinc-900">
+                  {application.overrideReason?.name ?? '—'}
+                  {application.overrideNote ? ` — ${application.overrideNote}` : ''}
+                </dd>
+              </div>
+            )}
             {application.itemDescription && (
               <div className="sm:col-span-2">
                 <dt className="text-zinc-500">Notes</dt>
@@ -1539,11 +1566,17 @@ export default function CreditApplicationDetail({
               {(editError || Object.keys(editErrors).length > 0) && (
                 <div className="shrink-0 border-t border-red-100 bg-red-50 px-6 py-3">
                   {editError && <p className="text-sm text-red-700">{editError}</p>}
-                  {flattenFieldErrors(editErrors).map(({ path, message }) => (
-                    <p key={path} className="text-sm text-red-700">
-                      {path}: {message}
-                    </p>
-                  ))}
+                  {/* The message alone, in plain words: the people using this
+                      are not technical, and a field's internal name (e.g.
+                      "overrideReasonId:") means nothing to them. Each message
+                      once, even when several rows share it. */}
+                  {[...new Set(flattenFieldErrors(editErrors).map((e) => e.message))].map(
+                    (message) => (
+                      <p key={message} className="text-sm text-red-700">
+                        {message}
+                      </p>
+                    )
+                  )}
                 </div>
               )}
 

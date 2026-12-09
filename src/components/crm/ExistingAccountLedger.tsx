@@ -22,6 +22,8 @@ import {
   LedgerEventBanners,
   LedgerNotePill,
   LedgerRef,
+  PenaltyBalanceCell,
+  PenaltyCell,
 } from '@/src/components/crm/LedgerParts'
 import type {
   ExistingLedgerSummary,
@@ -675,7 +677,7 @@ function LedgerRows({
 
   const marker = (
     <tr key="cutoff" data-testid="cutoff-marker">
-      <td colSpan={8} className="px-0 py-1.5">
+      <td colSpan={10} className="px-0 py-1.5">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-lg border border-dashed border-prominent-purple-300 bg-prominent-purple-50 px-3 py-1.5 text-[12px] text-prominent-purple-700">
           <span className="font-semibold">
             Beginning balance cut-off · {fmtDate(existing.asOf)}
@@ -747,6 +749,8 @@ function LedgerRows({
         <td className="whitespace-nowrap px-3 py-1.5 text-right font-semibold tabular-nums text-prominent-purple-900">
           {fmtMoney(row.outstanding)}
         </td>
+        <PenaltyCell row={row} />
+        <PenaltyBalanceCell row={row} />
       </tr>
     )
   })
@@ -766,6 +770,8 @@ function LedgerRows({
               <th className="px-3 py-2 text-right">Credit</th>
               <th className="px-3 py-2 text-right">Due</th>
               <th className="px-3 py-2 text-right">Outstanding</th>
+              <th className="px-3 py-2 text-right">Penalty</th>
+              <th className="px-3 py-2 text-right">Penalty Bal.</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100">{body}</tbody>
@@ -780,6 +786,8 @@ function LedgerRows({
               <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
                 {fmtMoney(sum((r) => r.credit))}
               </td>
+              <td className="px-3 py-2" />
+              <td className="px-3 py-2" />
               <td className="px-3 py-2" />
               <td className="px-3 py-2" />
             </tr>

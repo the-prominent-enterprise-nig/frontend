@@ -272,6 +272,10 @@ const CreateCreditApplicationBaseSchema = z.object({
          *  arrives with the cart and rides along on the row. One overridden
          *  item is the only thing that lets the down payment be 0. */
         priceOverridden: z.boolean().optional(),
+        /** Docket NIG #116 — a price typed over the price list on this form
+         *  itself (no approval, like checkout's override). Needs a reason and
+         *  a note on the application; null clears it on an edit. */
+        overridePrice: z.number().positive('Enter a price above ₱0').nullable().optional(),
         // Also client-only. The combobox shows a label, not an id, and it
         // has no way to look one up from an id alone — so without this a
         // restored draft kept its itemId but rendered an empty picker, and
@@ -302,6 +306,11 @@ const CreateCreditApplicationBaseSchema = z.object({
   // undefined before submit (an empty string would otherwise coerce to 0,
   // not "no down payment").
   downPayment: z.string().optional().or(z.literal('')),
+  // Docket NIG #116 — why an item's price was overridden on this form (the
+  // checkout's list of reasons) and the note with it. Asked only while an
+  // item carries an overridePrice.
+  overrideReasonId: z.string().optional().or(z.literal('')),
+  overrideNote: z.string().max(1000).optional(),
   // Client-only, like estimatedPrice above, and stripped the same way. The
   // item total as actually RESOLVED under the chosen Price Use — not the
   // flat catalog price — mirrored out of CreditApplicationFinancingFields
@@ -398,7 +407,7 @@ export function refineDownPayment(
     downPayment?: string
     resolvedItemTotal?: number
     downPaymentFixed?: number
-    items?: { priceOverridden?: boolean }[]
+    items?: { priceOverridden?: boolean; overridePrice?: number | null }[]
     applicantCustomerType?: string
   },
   ctx: z.RefinementCtx
@@ -412,7 +421,7 @@ export function refineDownPayment(
   // (private or government/institutional) gets the same without an override,
   // as at checkout. The server applies both.
   const zeroDownAllowed =
-    data.items?.some((i) => i?.priceOverridden === true) === true ||
+    data.items?.some((i) => i?.priceOverridden === true || i?.overridePrice != null) === true ||
     data.applicantCustomerType === 'business'
 
   const raw = data.downPayment?.trim()
@@ -600,6 +609,7 @@ export const CreateCreditApplicationFormSchema = CreateCreditApplicationBaseSche
 
     refineDownPayment(data, ctx)
     refinePurchaseAndPaperRecord(data, ctx)
+    refineOverrideReason(data, ctx)
   }
 )
 export type CreateCreditApplicationFormValues = z.infer<typeof CreateCreditApplicationBaseSchema>
@@ -613,7 +623,37 @@ export type CreateCreditApplicationFormValues = z.infer<typeof CreateCreditAppli
 // fields too, so a draft edited down to a 1% down payment would otherwise
 // sail past the form and be rejected by the server instead.
 export const UpdateCreditApplicationFormSchema =
-  CreateCreditApplicationBaseSchema.partial().superRefine(refineDownPayment)
+  CreateCreditApplicationBaseSchema.partial().superRefine((data, ctx) => {
+    refineDownPayment(data, ctx)
+    refineOverrideReason(data, ctx)
+  })
+
+/** Docket NIG #116 — a price typed on the application needs a reason and a
+ * note, as checkout's override does. The server asks the same. */
+export function refineOverrideReason(
+  data: {
+    items?: { overridePrice?: number | null }[]
+    overrideReasonId?: string
+    overrideNote?: string
+  },
+  ctx: z.RefinementCtx
+) {
+  if (!data.items?.some((i) => i?.overridePrice != null)) return
+  if (!data.overrideReasonId) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['overrideReasonId'],
+      message: 'Choose why the price was changed.',
+    })
+  }
+  if (!data.overrideNote?.trim()) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['overrideNote'],
+      message: 'Write a short note about the price change.',
+    })
+  }
+}
 export type UpdateCreditApplicationFormValues = z.infer<typeof UpdateCreditApplicationFormSchema>
 
 export const CancelCreditApplicationFormSchema = z.object({
@@ -697,6 +737,11 @@ export interface CreditApplicationItemLine {
   /** Nov UAT — the cart priced this item by override. One such item is what
    *  lets the application carry a ₱0 down payment. */
   priceOverridden?: boolean
+  /** Docket NIG #116 — the price typed on the application itself (a Decimal
+   *  string from the API), who typed it and when. */
+  overridePrice?: number | string | null
+  overrideById?: string | null
+  overriddenAt?: string | null
   serialNumber?: {
     id: string
     serialNumber: string
@@ -728,6 +773,9 @@ export interface CreditApplication {
   // CreditApplicationService.resolveFinancing() for how these are computed.
   priceUseTypeId?: string | null
   priceUseType?: { id: string; name: string } | null
+  /** Docket NIG #116 — why an item's price was overridden on the application. */
+  overrideReason?: { id: string; name: string } | null
+  overrideNote?: string | null
   financingTermId?: string | null
   financingTerm?: { id: string; termMonths: number; factorRate: number } | null
   downPayment?: number | null

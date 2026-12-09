@@ -300,6 +300,15 @@ export default function OverrideEntryRow({
           <Group title="Reason">
             <Field label="Reason">{entry.reason?.name ?? '—'}</Field>
             {entry.note && <Field label="Note">{entry.note}</Field>}
+            {/* Docket NIG #116 — typed on the credit application, not at the till. */}
+            {entry.creditAppPrice && (
+              <Field label="Price set on">
+                <span data-testid="entry-credit-app-price">
+                  {entry.creditAppPrice.applicationNumber}
+                  {entry.creditAppPrice.byName ? ` by ${entry.creditAppPrice.byName}` : ''}
+                </span>
+              </Field>
+            )}
             {entry.creditOverride && (
               <Field label="Credit app">
                 {creditOverrideLines(entry.creditOverride).map((line) => (

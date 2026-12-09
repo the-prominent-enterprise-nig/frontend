@@ -1382,6 +1382,7 @@ function buildPaperFormLedgerHtml(form: PaperFormLedger): string {
         <td class="right">${r.credit > 0 ? fmt(r.credit) : '—'}</td>
         <td class="right">${fmt(r.due)}</td>
         <td class="right"><strong>${fmt(r.outstanding)}</strong></td>
+        ${penaltyCellsHtml(r, fmt)}
       </tr>`
     )
     .join('')
@@ -1396,6 +1397,8 @@ function buildPaperFormLedgerHtml(form: PaperFormLedger): string {
         <td colspan="4"><strong>Total</strong></td>
         <td class="right"><strong>${fmt(billableRows.reduce((sum, r) => sum + r.debit, 0))}</strong></td>
         <td class="right"><strong>${fmt(billableRows.reduce((sum, r) => sum + r.credit, 0))}</strong></td>
+        <td></td>
+        <td></td>
         <td></td>
         <td></td>
       </tr>`
@@ -1519,10 +1522,10 @@ function buildPaperFormLedgerHtml(form: PaperFormLedger): string {
       <thead>
         <tr>
           <th>Date</th><th>Ref</th><th class="right">Inst.</th><th>Description</th>
-          <th class="right">Debit</th><th class="right">Credit</th><th class="right">Due</th><th class="right">Outstanding</th>
+          <th class="right">Debit</th><th class="right">Credit</th><th class="right">Due</th><th class="right">Outstanding</th><th class="right">Penalty</th><th class="right">Penalty Bal.</th>
         </tr>
       </thead>
-      <tbody>${ledgerRows || '<tr><td colspan="8" style="text-align:center;color:#999">No ledger activity yet.</td></tr>'}</tbody>
+      <tbody>${ledgerRows || '<tr><td colspan="10" style="text-align:center;color:#999">No ledger activity yet.</td></tr>'}</tbody>
       <tfoot>${ledgerTotalRow}</tfoot>
     </table>
 
@@ -1577,6 +1580,7 @@ export function buildUnifiedCustomerLedgerHtml(ledger: CustomerLedger): string {
         <td class="right">${r.credit > 0 ? fmt(r.credit) : '—'}</td>
         <td class="right">${fmt(r.due)}</td>
         <td class="right"><strong>${fmt(r.outstanding)}</strong></td>
+        ${penaltyCellsHtml(r, fmt)}
       </tr>`
     )
     .join('')
@@ -1591,6 +1595,8 @@ export function buildUnifiedCustomerLedgerHtml(ledger: CustomerLedger): string {
         <td colspan="${showScheme ? 5 : 4}"><strong>Total</strong></td>
         <td class="right"><strong>${fmt(billableRows.reduce((sum, r) => sum + r.debit, 0))}</strong></td>
         <td class="right"><strong>${fmt(billableRows.reduce((sum, r) => sum + r.credit, 0))}</strong></td>
+        <td></td>
+        <td></td>
         <td></td>
         <td></td>
       </tr>`
@@ -1665,15 +1671,25 @@ export function buildUnifiedCustomerLedgerHtml(ledger: CustomerLedger): string {
         <tr>
           <th>Date</th><th>Ref</th><th class="right">Inst.</th><th>Description</th>
           ${showScheme ? '<th>Scheme</th>' : ''}
-          <th class="right">Debit</th><th class="right">Credit</th><th class="right">Due</th><th class="right">Outstanding</th>
+          <th class="right">Debit</th><th class="right">Credit</th><th class="right">Due</th><th class="right">Outstanding</th><th class="right">Penalty</th><th class="right">Penalty Bal.</th>
         </tr>
       </thead>
-      <tbody>${ledgerRows || '<tr><td colspan="8" style="text-align:center;color:#999">No ledger activity yet.</td></tr>'}</tbody>
+      <tbody>${ledgerRows || '<tr><td colspan="10" style="text-align:center;color:#999">No ledger activity yet.</td></tr>'}</tbody>
       <tfoot>${ledgerTotalRow}</tfoot>
     </table>
 
     <button onclick="window.print()" style="margin:16px 0;padding:6px 16px;background:#6d28d9;color:white;border:none;border-radius:6px;cursor:pointer;font-size:13px">Print</button>
   </body></html>`
+}
+
+/** Docket NIG #116 — a printed ledger row's Penalty (charged, or a minus
+ * for penalty paid) and Penalty Bal. cells, as on screen. The penalty is
+ * never in Due or Outstanding. */
+function penaltyCellsHtml(r: InstallmentLedgerRow, fmt: (n: number) => string): string {
+  const charged = r.penaltyCharge ?? 0
+  const paid = r.penaltyPaid ?? 0
+  const penalty = charged > 0 ? fmt(charged) : paid > 0 ? `−${fmt(paid)}` : '—'
+  return `<td class="right">${penalty}</td><td class="right">${fmt(r.penaltyBalance ?? 0)}</td>`
 }
 
 function totalLineHtml(label: string, value: string): string {
