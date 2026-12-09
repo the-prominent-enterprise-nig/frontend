@@ -130,6 +130,9 @@ export interface SessionTenderSummary {
    *  Already in the expected drawer; banked with the session. */
   newReceipts?: SessionNewReceipt[]
   totalNewReceiptsCash?: number
+  /** Sales paid from customers' deposits (Docket #104): in the shift's sales,
+   *  but no money was taken for them, so in no total above. */
+  customerDeposits?: number
 }
 
 export interface SessionNewReceipt {
@@ -286,6 +289,10 @@ export type PosPaymentMethod =
   | 'tpf'
   | 'qr'
   | 'custom'
+  // Docket NIG #104 — the customer's unapplied deposit used as payment at
+  // Checkout. Only the server creates it (POST /pos/transactions/:id/customer-deposit);
+  // never a configurable method.
+  | 'customer_deposit'
 
 // Which financing an installment line runs on: NIG's own underwriting
 // (inhouse, the default) or an outside financing company that pays NIG in
