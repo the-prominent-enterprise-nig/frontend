@@ -54,6 +54,7 @@ import type { ApiResponse } from '@/src/libs/api/client'
 import { getTransferDocument } from '../_actions/get-transfer-document'
 import { printStockTransferDocument } from '@/src/libs/print/printInventoryDocument'
 import { QtyVarianceBadge } from '@/src/components/ui/QtyVarianceBadge'
+import { NotDeliveredChoice, NotDeliveredNote, ReceiveTally } from './ReceiveShortfall'
 import { StatusBadge } from '@/src/components/ui/StatusBadge'
 import { ConfirmDialog, Modal } from '@/src/components/ui/Modal'
 import {
@@ -87,6 +88,7 @@ import { LocationName } from './transferStatus'
 import SerialLink from '@/src/components/inventory/serial-history/SerialLink'
 import { formatAge } from '@/src/libs/format/date'
 import { manilaToday, formatManilaDate, formatManilaDateTime } from '@/src/libs/format/manila-date'
+import { NO_ST_NUMBER_YET, transferRef } from '@/src/libs/format/transfer-ref'
 
 /** A transfer line's unit, opening its history when the line has one. */
 /** Statuses in which a serial-tracked line has no unit yet because the
@@ -213,6 +215,15 @@ function editLockNote(opts: {
     return `${lead} Dispatch it as requested, or ask the requesting branch to cancel and raise a new one.`
   }
   return `${lead} Cancel it and raise a new request instead.`
+}
+
+/** Units on a line already settled: received, or marked not delivered and
+ * sent back to the source. */
+function settledQty(line: {
+  receivedQuantity?: number | null
+  returnedQuantity?: number | null
+}): number {
+  return Number(line.receivedQuantity ?? 0) + Number(line.returnedQuantity ?? 0)
 }
 
 function formatDate(iso?: string | null) {
@@ -1373,7 +1384,7 @@ export default function TransferDetailModal({
   })
   const {
     fields: extraLineFields,
-    append: appendExtraLine,
+    prepend: prependExtraLine,
     remove: removeExtraLine,
   } = useFieldArray({
     control: receiveForm.control,
@@ -1691,7 +1702,7 @@ export default function TransferDetailModal({
     // click. Quantity lines still default to the full remaining amount;
     // there is no per-unit sighting to confirm there.
     const outstanding = (current.lines ?? []).filter(
-      (line) => Number(line.receivedQuantity ?? 0) < Number(line.quantity)
+      (line) => settledQty(line) < Number(line.quantity)
     )
     // Someone else finished the receipt: nothing left to do here, and the
     // refreshed transfer above now shows it as received.
@@ -1714,15 +1725,15 @@ export default function TransferDetailModal({
       notes: '',
       lines: outstanding.map((line) => ({
         stockTransferLineId: line.id ?? '',
-        dispatchedQty: Number(line.quantity) - Number(line.receivedQuantity ?? 0),
+        dispatchedQty: Number(line.quantity) - settledQty(line),
         isSerial: !!line.serialNumberId,
         serialLabel: line.serialNumber?.serialNumber,
         itemLabel:
           (line.id && labelByLineId.get(line.id)) || line.item?.name || line.itemId || undefined,
         itemId: line.itemId ?? line.item?.id ?? '',
-        quantityReceived: line.serialNumberId
-          ? 0
-          : Number(line.quantity) - Number(line.receivedQuantity ?? 0),
+        quantityReceived: line.serialNumberId ? 0 : Number(line.quantity) - settledQty(line),
+        notDelivered: false,
+        repairUnit: !!line.repairUnit,
       })),
       extraLines: [],
     })
@@ -1736,12 +1747,13 @@ export default function TransferDetailModal({
     // A Wrong unit flag leaves its line unticked, so a receipt carrying only
     // flags is still worth saving — the note is what keeps the flag.
     const receivedAny =
-      data.lines.some((l) => Number(l.quantityReceived) > 0) ||
+      data.lines.some((l) => Number(l.quantityReceived) > 0 || l.notDelivered) ||
       (data.extraLines?.length ?? 0) > 0 ||
       hasWrongUnitNote(data.notes)
     if (!receivedAny) {
       receiveForm.setError('root', {
-        message: 'Tick at least one unit (or enter a quantity) to record a receipt.',
+        message:
+          'Tick at least one unit (or enter a quantity), or mark units not delivered, to record a receipt.',
       })
       return
     }
@@ -1873,13 +1885,14 @@ export default function TransferDetailModal({
         <div className="sticky top-0 z-40 flex flex-wrap items-start justify-between gap-4 border-b border-[#e4e4e9] bg-white px-5 py-3">
           <div className="flex min-w-0 flex-col gap-[3px]">
             <h2 className="sr-only">Request Details</h2>
+            {/* Before dispatch it is still a request — the ST number comes
+                with the dispatch. */}
             <div className={`${MONO} text-[10.5px] uppercase tracking-[.08em] text-ink-subtle`}>
-              Stock Transfer
+              {transfer && !transfer.transferNumber ? 'Stock Request' : 'Stock Transfer'}
             </div>
             <div className="flex flex-wrap items-center gap-2.5">
               <p className={`${MONO} wrap-break-word text-[17px] font-semibold tracking-[-.01em]`}>
-                {transfer?.transferNumber ??
-                  (transfer ? `#${transfer.id.slice(0, 8).toUpperCase()}` : '—')}
+                {transfer ? transferRef(transfer) : '—'}
               </p>
               {transfer && (
                 <StatusBadge
@@ -2000,7 +2013,11 @@ export default function TransferDetailModal({
 
               {/* Facts */}
               <div className="grid grid-cols-2 content-start gap-x-4 gap-y-3 rounded-xl border border-[#e4e4e9] bg-white p-4">
-                <Fact label="Transfer Ref" value={transfer.transferNumber} mono />
+                <Fact
+                  label="Transfer Ref"
+                  value={transfer.transferNumber ?? NO_ST_NUMBER_YET}
+                  mono={!!transfer.transferNumber}
+                />
                 <Fact label="Transfer Date" value={formatDateOnly(transfer.transferDate)} />
                 <Fact
                   label="Expected Arrival"
@@ -2063,6 +2080,11 @@ export default function TransferDetailModal({
                 )}
               </div>
             )}
+
+            <NotDeliveredNote
+              transfer={transfer}
+              sourceLabel={branchLabel(transfer.fromWarehouse)}
+            />
 
             {/* Receiving report (GRN) — issued when the transfer is received
                 (in full or in part) */}
@@ -2263,7 +2285,13 @@ export default function TransferDetailModal({
                               {isReceivedStatus && (
                                 <td className="px-3 py-2 text-right">
                                   {line.serialNumberId ? (
-                                    Number(line.receivedQuantity ?? 0) < 1 ? (
+                                    Number(line.returnedQuantity ?? 0) >= 1 ? (
+                                      // Never arrived; went back to the source
+                                      // when it was marked not delivered.
+                                      <span className="inline-flex items-center rounded-full bg-zinc-100 px-2 py-0.5 text-xs font-medium text-ink-muted">
+                                        Not delivered
+                                      </span>
+                                    ) : Number(line.receivedQuantity ?? 0) < 1 ? (
                                       // Scenario 71 — left unticked on a partial
                                       // receive: still on its way, not lost.
                                       <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-700">
@@ -2287,6 +2315,11 @@ export default function TransferDetailModal({
                                         ordered={line.quantity}
                                         received={line.receivedQuantity ?? 0}
                                       />
+                                      {Number(line.returnedQuantity ?? 0) > 0 && (
+                                        <span className="text-xs text-ink-muted">
+                                          {Number(line.returnedQuantity)} not delivered
+                                        </span>
+                                      )}
                                     </div>
                                   )}
                                 </td>
@@ -2884,6 +2917,7 @@ export default function TransferDetailModal({
                             )}
                           </div>
                         </div>
+                        <NotDeliveredChoice control={receiveForm.control} index={idx} />
                         {lineField.isSerial && (
                           <SerialReceiveCorrection
                             control={receiveForm.control}
@@ -2924,7 +2958,7 @@ export default function TransferDetailModal({
                     <button
                       type="button"
                       onClick={() =>
-                        appendExtraLine({
+                        prependExtraLine({
                           itemId: '',
                           quantity: 1,
                           notes: '',
@@ -3049,6 +3083,7 @@ export default function TransferDetailModal({
                     )}
                   />
                 </div>
+                <ReceiveTally control={receiveForm.control} />
                 {receiveForm.formState.errors.root && (
                   <p className="text-xs text-red-600">
                     {receiveForm.formState.errors.root.message}
@@ -3426,7 +3461,13 @@ function TransferStageTrail({ transfer, status }: { transfer: TransferSummary; s
   // A fully-received transfer is finished — the Receive step is DONE, not
   // still the active one. `partially_received` (or a short receipt booked as
   // `received`) genuinely is still in progress, so that one stays active.
-  const fullyReceived = status === 'received' && totalQty > 0 && receivedQty >= totalQty
+  // Units marked not delivered went back to the source — settled, too.
+  const returnedQty = (transfer.lines ?? []).reduce(
+    (sum, l) => sum + Number(l.returnedQuantity ?? 0),
+    0
+  )
+  const fullyReceived =
+    status === 'received' && totalQty > 0 && receivedQty + returnedQty >= totalQty
   const stageOf = fullyReceived
     ? 4
     : isReceivedStatus

@@ -7,6 +7,8 @@ import { coveringMonthly, dateInputFromToday, typedPlanProblem } from '../_utils
 type PlanFields = {
   manualTermInput?: string
   manualMonthlyInput?: string
+  /** The plan's rebate per month; undefined = the automatic one. */
+  manualRebateInput?: string
   firstDueDateInput?: string
   downPaymentInput?: string
 }
@@ -23,6 +25,10 @@ type Props = {
   lineIds: string[]
   /** What the line sells for, to the centavo. */
   saleAmount: number
+  /** Docket #92 — the typed months are over a price use's cap. */
+  capProblem?: string | null
+  /** What the rebate is when none is typed. */
+  autoRebate: number
   downPayment: number
   preview: Preview | null
   previewLoading: boolean
@@ -57,7 +63,7 @@ const linkClass =
   'text-xs font-medium text-prominent-purple-500 underline decoration-dotted underline-offset-2 hover:text-prominent-purple-700'
 
 /** The plan a cashier typed in for an in-house installment row (Scenario 71):
- * months, down payment, monthly installment and the first due date. No
+ * down payment, months, monthly installment, rebate and the first due date. No
  * Financing Term, rate card or 10% floor stands behind it — the sale then
  * needs a reason and a note in the order summary, and shows up in the
  * end-of-day review. */
@@ -65,6 +71,8 @@ export default function TypedPlanPanel({
   line,
   lineIds,
   saleAmount,
+  capProblem,
+  autoRebate,
   downPayment,
   preview,
   previewLoading,
@@ -72,13 +80,16 @@ export default function TypedPlanPanel({
   onSixtyDay,
   onRateCard,
 }: Props) {
-  const problem = typedPlanProblem({
-    months: line.manualTermInput,
-    monthly: line.manualMonthlyInput,
-    firstDueDate: line.firstDueDateInput,
-    downPayment,
-    saleAmount,
-  })
+  const problem =
+    capProblem ??
+    typedPlanProblem({
+      months: line.manualTermInput,
+      monthly: line.manualMonthlyInput,
+      firstDueDate: line.firstDueDateInput,
+      downPayment,
+      saleAmount,
+      rebate: line.manualRebateInput,
+    })
   const months = Number(line.manualTermInput)
   const covering =
     Number.isInteger(months) && months >= 1 ? coveringMonthly(saleAmount, downPayment, months) : 0
@@ -139,6 +150,25 @@ export default function TypedPlanPanel({
             aria-label="Typed monthly installment"
             value={line.manualMonthlyInput ?? ''}
             onChange={(e) => onPatch(lineIds, { manualMonthlyInput: e.target.value })}
+            className={moneyFieldClass}
+          />
+        </span>
+      </label>
+      <label className="flex items-center justify-between gap-3 text-xs text-gray-700">
+        <span>
+          Rebate <span className="text-gray-500">per month</span>
+        </span>
+        <span className="relative">
+          <PesoPrefix />
+          <input
+            type="number"
+            min={0}
+            step="0.01"
+            inputMode="decimal"
+            aria-label="Typed rebate"
+            placeholder={autoRebate.toFixed(2)}
+            value={line.manualRebateInput ?? autoRebate.toFixed(2)}
+            onChange={(e) => onPatch(lineIds, { manualRebateInput: e.target.value })}
             className={moneyFieldClass}
           />
         </span>

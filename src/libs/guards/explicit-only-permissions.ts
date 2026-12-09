@@ -1,7 +1,7 @@
 // Permissions that a module wildcard can never hand out. Mirrors the backend's
 // src/auth/explicit-only-permissions.ts.
 //
-// `accounting:*:*` and `pos:*:*` match every permission in their module, which
+// `accounting:*:*`, `pos:*:*` and `inventory:*` match every permission in their module, which
 // is how a "Business Owner only" permission ends up in the wrong hands. These
 // two let a person change an entry that is already recorded, so a role holds
 // them only through the row itself (the Business Owner holds every row), never
@@ -32,18 +32,41 @@ export const CRM_OWNER_ONLY_EDITS: readonly string[] = [
   'pos:customers:update',
 ]
 
+/** Amend a purchase order the supplier already has (sent or partially
+ * received), with a reason (NIG, 2026-12-02). */
+export const PO_AMEND = 'inventory:purchase-orders:amend'
+
 /** Apply a customer's unapplied deposit to an aging account (Docket #91). */
 export const DEPOSIT_APPLY = 'crm:installment-accounts:apply_deposit'
 
 /** Approve or reject such a request (Docket #91). */
 export const DEPOSIT_APPROVE = 'crm:installment-accounts:approve_deposit'
 
+/** The Withholding Log (Docket #122): marking a withholding sale's BIR 2307 as
+ * received and asking Head Office to undo it (the Branch cashier). */
+export const WITHHOLDING_LOG_RECEIVE = 'pos:withholding-log:receive'
+
+/** Ticking Verified and writing Remarks on a log line (Head Office AR). */
+export const WITHHOLDING_LOG_VERIFY = 'pos:withholding-log:verify'
+
+/** Deciding a request to take a 2307 back to Pending (Head Office AR). */
+export const WITHHOLDING_LOG_APPROVE = 'pos:withholding-log:approve'
+/** Correct a recorded collection on the Cash Receipts Journal (Docket #109):
+ * receipt number, stub owner, payor, a New Receipt's amount, with a reason
+ * (Head Office). */
+export const CASH_RECEIPTS_JOURNAL_EDIT = 'pos:cash-receipts-journal:edit'
+
 const EXPLICIT_ONLY: ReadonlySet<string> = new Set([
   RECORDED_ENTRIES_EDIT,
   NEW_RECEIPTS_EDIT,
   RECORDED_SALES_EDIT,
+  PO_AMEND,
   DEPOSIT_APPLY,
   DEPOSIT_APPROVE,
+  WITHHOLDING_LOG_RECEIVE,
+  WITHHOLDING_LOG_VERIFY,
+  WITHHOLDING_LOG_APPROVE,
+  CASH_RECEIPTS_JOURNAL_EDIT,
   ...CRM_OWNER_ONLY_EDITS,
 ])
 

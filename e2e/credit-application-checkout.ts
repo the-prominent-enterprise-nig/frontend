@@ -85,7 +85,7 @@ export async function ensureBagoSession(page: Page): Promise<void> {
  * Returns the figures. */
 export async function approvedApplication(
   page: Page,
-  opts: { percent: number; firstDueDate?: string }
+  opts: { percent: number; firstDueDate?: string; ppdRebate?: number }
 ) {
   const name = `${NAME_PREFIX} ${Date.now()}${Math.floor(Math.random() * 1000)}`
   const customerRes = await page.request.post('/api/crm/customers', {
@@ -145,7 +145,11 @@ export async function approvedApplication(
   expect(downPayment).toBeGreaterThan(0)
 
   const patched = await page.request.patch(`/api/credit/applications/${application.id}`, {
-    data: { financingTermId: term.id, downPayment },
+    data: {
+      financingTermId: term.id,
+      downPayment,
+      ...(opts.ppdRebate !== undefined ? { ppdRebate: opts.ppdRebate } : {}),
+    },
   })
   expect(patched.ok(), await patched.text()).toBeTruthy()
 

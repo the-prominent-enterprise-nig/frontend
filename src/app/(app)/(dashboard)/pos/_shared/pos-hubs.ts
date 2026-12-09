@@ -10,6 +10,8 @@ import {
   Clock,
   Coins,
   CreditCard,
+  FileCheck2,
+  FileClock,
   Gift,
   Key,
   LayoutDashboard,
@@ -210,6 +212,8 @@ export const PRICING_PROMOTION_HUB: PosHub = {
       href: '/pos/promo-codes',
       icon: Tag,
       permissions: [],
+      // The VIP coupon campaign pages (Docket NIG #123).
+      prefixes: ['/pos/promo-codes/'],
       subTabs: [
         {
           id: 'promo-codes',
@@ -312,6 +316,18 @@ export const CREDIT_COLLECTIONS_HUB: PosHub = {
       icon: Users,
       permissions: [POS_PERMISSIONS.CUSTOMERS_READ],
     },
+    {
+      // Docket #122 — one line per withholding of a completed cash sale (Docket
+      // #121), with the invoice's 2307 status, Head Office's Verified tick and
+      // Remarks. After Collections, Credit Applications and Customers, as the
+      // ticket asks. A branch user reads their own branch's; Head Office AR and
+      // the accountant read every branch's.
+      id: 'withholding-log',
+      label: 'Withholding Log',
+      href: '/pos/withholding-log',
+      icon: FileCheck2,
+      permissions: [POS_PERMISSIONS.WITHHOLDING_LOG_READ],
+    },
   ],
 }
 
@@ -359,6 +375,18 @@ export const CASH_RECEIPTS_HUB: PosHub = {
         POS_PERMISSIONS.COLLECTIONS_MANAGE,
         POS_PERMISSIONS.ACKNOWLEDGEMENT_RECEIPTS_CREATE,
       ],
+    },
+    {
+      // Docket NIG #109 — every collection of the day across branches in one
+      // list: POS sales, Cash Invoices, credit collections and other receipts.
+      // A branch user reads their own branch's; Head Office reads every branch
+      // and corrects a line. Its edit pages (under /pos/cash-receipts-journal/)
+      // show no strip.
+      id: 'cash-receipts-journal',
+      label: 'Cash Receipts Journal',
+      href: '/pos/cash-receipts-journal',
+      icon: BookOpen,
+      permissions: [POS_PERMISSIONS.CASH_RECEIPTS_JOURNAL_READ],
     },
     {
       // Collected Funds History (client, 2026-10-26), formerly Undeposited
@@ -435,6 +463,19 @@ export const APPROVALS_REVIEWS_HUB: PosHub = {
         CRM_PERMISSIONS.INSTALLMENT_ACCOUNTS_APPROVE_DEPOSIT,
       ],
     },
+    {
+      // Docket #122 — requests to take a received 2307 back to Pending. The
+      // Branch cashier (receive) sees their own branch's; Head Office AR
+      // (approve) decides. Neither permission comes through a wildcard.
+      id: 'withholding-edit-requests',
+      label: '2307 Edit Requests',
+      href: '/pos/withholding-edit-requests',
+      icon: FileClock,
+      permissions: [
+        POS_PERMISSIONS.WITHHOLDING_LOG_RECEIVE,
+        POS_PERMISSIONS.WITHHOLDING_LOG_APPROVE,
+      ],
+    },
   ],
 }
 
@@ -454,8 +495,9 @@ export const REPORTS_HUB: PosHub = {
     },
     {
       // Scenario 47 — gated like the page (pos:reports:read), deliberately not
-      // pos:transactions:read: these reports expose unit cost and margin, so a
-      // Cashier must not even see the tab.
+      // pos:transactions:read, so the tab follows the role's own reports access.
+      // Since NIG's UAT of 2026-11-09 branch staff hold it too: they read their
+      // own branch's figures with unit cost and margin dropped by the server.
       id: 'sales-reports',
       label: 'Sales Reports',
       href: '/pos/reports',

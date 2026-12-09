@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 import type { CustomerType } from '@/src/schema/crm/types'
-import { BUSINESS_CATEGORY_OPTIONS, CIVIL_STATUS_OPTIONS } from '@/src/schema/crm/customer'
+import { CIVIL_STATUS_OPTIONS, INCOME_SOURCE_OPTIONS } from '@/src/schema/crm/customer'
 import PhilippineAddressPicker from '@/src/components/common/PhilippineAddressPicker'
 import SearchableSelect from '@/src/components/ui/SearchableSelect'
 import { Select } from '@/src/components/ui/Select'
@@ -215,7 +215,7 @@ export interface CustomerExtraFieldsValues {
   /** Company name for a business, Employer for everyone else — one column,
    *  two labels. See the Customer type's comment for why. */
   companyName: string
-  businessCategory: string
+  incomeSources: string[]
   employeeNumber: string
   birthday: string
   // Scenario 64 item 27 — the credit application mockup's CUSTOMER PROFILE
@@ -245,30 +245,6 @@ export interface CustomerExtraFieldsValues {
   notes: string
 }
 
-const BUSINESS_CATEGORY_LABELS: Record<string, string> = {
-  private: 'Private',
-  government: 'Government',
-}
-
-const CUSTOMER_TYPE_OPTIONS = [
-  { value: 'individual', label: 'Individual' },
-  { value: 'self_employed', label: 'Self-employed' },
-  { value: 'business', label: 'Business' },
-  { value: 'employee', label: 'Employee' },
-]
-
-/** The same column under three names. A business has a company name, a
- *  self-employed customer has their own business, and everyone else has an
- *  employer — all of them "the organisation this customer is attached to",
- *  which is what `companyName` stores. Splitting them into three columns
- *  would leave two empty for every customer. */
-const COMPANY_NAME_LABEL: Record<string, string> = {
-  business: 'Company name',
-  self_employed: 'Business name',
-  individual: 'Employer',
-  employee: 'Employer',
-}
-
 const GENDER_OPTIONS = [
   { value: 'M', label: 'M' },
   { value: 'F', label: 'F' },
@@ -285,6 +261,9 @@ export default function CustomerExtraFields({
   values,
   onChange,
   showGroupId = true,
+  showEmployerAndTaxId = false,
+  tinRequired = false,
+  taxIdError,
 }: {
   values: CustomerExtraFieldsValues
   onChange: (patch: Partial<CustomerExtraFieldsValues>) => void
@@ -292,7 +271,13 @@ export default function CustomerExtraFields({
    * grouping elsewhere); POS's quick walk-in modal keeps it, so this
    * defaults to on and CRM opts out explicitly. */
   showGroupId?: boolean
+  /** A person's employer and tax ID: corrected on Edit, not asked when the
+   * customer is first registered (Docket #117). */
+  showEmployerAndTaxId?: boolean
+  tinRequired?: boolean
+  taxIdError?: string
 }) {
+  const isInstitution = values.customerType === 'business'
   // One shared set of control classes — the fields used to be split between
   // two hand-built columns that had drifted into slightly different widths.
   const labelClass = 'block text-[13px] font-medium text-gray-700'
@@ -315,48 +300,34 @@ export default function CustomerExtraFields({
      * worse than a list.
      */
     <div className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2">
-      <div>
-        <label className={labelClass}>Type</label>
-        <div className="mt-1">
-          <Select
-            value={values.customerType}
-            onChange={(v) => onChange({ customerType: v as CustomerType })}
-            options={CUSTOMER_TYPE_OPTIONS}
+      {!isInstitution && showEmployerAndTaxId && (
+        <div>
+          <label htmlFor="customer-employer" className={labelClass}>
+            {values.customerType === 'self_employed' ? 'Business name' : 'Employer'}
+          </label>
+          <input
+            id="customer-employer"
+            value={values.companyName}
+            maxLength={255}
+            onChange={(e) => onChange({ companyName: e.target.value })}
+            className={inputClass}
           />
         </div>
-      </div>
+      )}
 
-      <div>
-        <label className={labelClass}>
-          {COMPANY_NAME_LABEL[values.customerType] ?? 'Employer'}
-        </label>
-        <input
-          value={values.companyName}
-          maxLength={255}
-          placeholder={
-            values.customerType === 'individual' || values.customerType === 'employee'
-              ? 'Employer name, if employed'
-              : ''
-          }
-          onChange={(e) => onChange({ companyName: e.target.value })}
-          className={inputClass}
-        />
-      </div>
-
-      {values.customerType === 'business' && (
+      {(isInstitution || showEmployerAndTaxId) && (
         <div>
-          <label className={labelClass}>Business category</label>
-          <div className="mt-1">
-            <Select
-              value={values.businessCategory}
-              onChange={(v) => onChange({ businessCategory: v })}
-              options={BUSINESS_CATEGORY_OPTIONS.map((c) => ({
-                value: c,
-                label: BUSINESS_CATEGORY_LABELS[c],
-              }))}
-              placeholder="Select category"
-            />
-          </div>
+          <label htmlFor="customer-tax-id" className={labelClass}>
+            {isInstitution ? `TIN (Tax ID)${tinRequired ? ' *' : ''}` : 'Tax ID'}
+          </label>
+          <input
+            id="customer-tax-id"
+            value={values.taxId}
+            maxLength={50}
+            onChange={(e) => onChange({ taxId: e.target.value })}
+            className={inputClass}
+          />
+          {taxIdError && <p className="mt-1 text-[12px] text-red-600">{taxIdError}</p>}
         </div>
       )}
 
@@ -375,44 +346,48 @@ export default function CustomerExtraFields({
       {/* Share one cell: Gender holds two one-letter options and looked
           absurd at the same width as everything else, so it takes a fixed
           narrow column and Civil status keeps the rest. */}
-      <div className="grid grid-cols-[1fr_7rem] gap-3">
-        <div className="min-w-0">
-          <label className={labelClass}>Civil status</label>
-          <div className="mt-1">
-            <Select
-              value={values.civilStatus}
-              onChange={(v) => onChange({ civilStatus: v })}
-              options={CIVIL_STATUS_OPTIONS.map((c) => ({ value: c, label: c }))}
-              placeholder="Select"
-            />
+      {!isInstitution && (
+        <div className="grid grid-cols-[1fr_7rem] gap-3 sm:col-start-1">
+          <div className="min-w-0">
+            <label className={labelClass}>Civil status</label>
+            <div className="mt-1">
+              <Select
+                value={values.civilStatus}
+                onChange={(v) => onChange({ civilStatus: v })}
+                options={CIVIL_STATUS_OPTIONS.map((c) => ({ value: c, label: c }))}
+                placeholder="Select"
+              />
+            </div>
           </div>
-        </div>
 
-        <div className="min-w-0">
-          <label className={labelClass}>Gender</label>
-          <div className="mt-1">
-            <Select
-              value={values.gender}
-              onChange={(v) => onChange({ gender: v })}
-              options={GENDER_OPTIONS}
-              placeholder="—"
-            />
+          <div className="min-w-0">
+            <label className={labelClass}>Gender</label>
+            <div className="mt-1">
+              <Select
+                value={values.gender}
+                onChange={(v) => onChange({ gender: v })}
+                options={GENDER_OPTIONS}
+                placeholder="—"
+              />
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* Half width like every other field. It holds three selects, but a
           full-width row made Month/Day/Year enormous next to the controls
           above and below them — the row is short, not wide. */}
-      <div>
-        <label className={labelClass}>Birthday</label>
-        <BirthdayPicker
-          value={values.birthday}
-          onChange={(birthday, birthdayIncomplete) => onChange({ birthday, birthdayIncomplete })}
-        />
-      </div>
+      {!isInstitution && (
+        <div>
+          <label className={labelClass}>Birthday</label>
+          <BirthdayPicker
+            value={values.birthday}
+            onChange={(birthday, birthdayIncomplete) => onChange({ birthday, birthdayIncomplete })}
+          />
+        </div>
+      )}
 
-      <div>
+      <div className="sm:col-start-1">
         <label className={labelClass}>
           Facebook / Messenger name <span className="font-normal text-gray-400">(optional)</span>
         </label>
@@ -425,17 +400,41 @@ export default function CustomerExtraFields({
         />
       </div>
 
-      <div>
-        <label className={labelClass}>Tax ID</label>
-        <input
-          value={values.taxId}
-          maxLength={50}
-          onChange={(e) => onChange({ taxId: e.target.value })}
-          className={inputClass}
-        />
-      </div>
+      {values.customerType === 'individual' && (
+        <div role="group" aria-labelledby="income-sources-label">
+          <span id="income-sources-label" className={labelClass}>
+            Source of income <span className="font-normal text-gray-400">(optional)</span>
+          </span>
+          <div className="mt-1 flex flex-wrap gap-2">
+            {INCOME_SOURCE_OPTIONS.map(({ value, label }) => {
+              const selected = values.incomeSources.includes(value)
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() =>
+                    onChange({
+                      incomeSources: selected
+                        ? values.incomeSources.filter((s) => s !== value)
+                        : [...values.incomeSources, value],
+                    })
+                  }
+                  className={`rounded-lg border px-3 py-2 text-sm ${
+                    selected
+                      ? 'border-prominent-purple-700 bg-prominent-purple-50 font-medium text-prominent-purple-800'
+                      : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-50'
+                  }`}
+                >
+                  {label}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
 
-      <div className="flex items-end pb-2">
+      <div className="sm:col-span-2">
         <label className="flex items-center gap-2 text-[13px] font-medium text-gray-700">
           <input
             type="checkbox"

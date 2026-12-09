@@ -219,7 +219,10 @@ export default function ReceiveStockModal({
     defaultValues,
   })
 
-  const { fields, append, insert, remove, replace } = useFieldArray({ control, name: 'lines' })
+  const { fields, append, prepend, insert, remove, replace } = useFieldArray({
+    control,
+    name: 'lines',
+  })
 
   const [submitted, setSubmitted] = useState(false)
   // Scenario 55 (Stock-side Manual RR parity) — this and the maps below are
@@ -487,7 +490,16 @@ export default function ReceiveStockModal({
       key: `manual-model-${index}`,
       kind: 'error',
       lineIndex: index,
-      text: 'Pick the model of the hand-entered unit.',
+      text: 'Pick or type the model of the hand-entered unit.',
+    } satisfies Blocker)
+  })
+  lines.forEach((line, index) => {
+    if (!line.manualKey || line.customerId) return
+    blockers.push({
+      key: `manual-customer-${index}`,
+      kind: 'error',
+      lineIndex: index,
+      text: `${labelFor(index)}: pick or type the customer it came from.`,
     } satisfies Blocker)
   })
   if (customerReturn) {
@@ -890,10 +902,11 @@ export default function ReceiveStockModal({
     if (available.length === 1) addUnitLine(sale.id, available[0])
   }
 
-  function pickCustomer(key: string, id: string, label?: string): void {
-    patchBlock(key, { customerId: id, customerLabel: label ?? '', customerCode: undefined })
-    // A hand-entered unit is that customer's — clearing the customer drops it.
-    if (!id && returnBlocks.find((b) => b.key === key)?.manualUnit) cancelManualUnit(key)
+  function pickCustomer(key: string, id: string, label?: string, code?: string): void {
+    patchBlock(key, { customerId: id, customerLabel: label ?? '', customerCode: code })
+    // A hand-entered unit already typed in follows the customer.
+    const idx = manualUnitIndex(key)
+    if (idx >= 0) setValue(`lines.${idx}.customerId`, id || undefined, { shouldValidate: false })
   }
 
   // ─── Hand-entered repair unit (an existing customer, never sold here) ─────
@@ -916,7 +929,7 @@ export default function ReceiveStockModal({
    * carries over a brand change; the model is cleared. */
   function pickManualBrand(key: string, brandId: string): void {
     const block = returnBlocks.find((b) => b.key === key)
-    if (!block?.customerId) return
+    if (!block) return
     patchBlock(key, { manualBrandId: brandId || undefined })
     const idx = manualUnitIndex(key)
     if (!brandId) {
@@ -932,7 +945,7 @@ export default function ReceiveStockModal({
     }
     append({
       quantityReceived: 1,
-      customerId: block.customerId,
+      customerId: block.customerId || undefined,
       manualKey: key,
       manualBrandId: brandId,
     })
@@ -1104,7 +1117,7 @@ export default function ReceiveStockModal({
    * itself afterward — this screen no longer adds a line by scanning
    * straight into a header search box. */
   function addLine(): void {
-    append({
+    prepend({
       quantityReceived: 1,
       isFreebie: false,
       qualityHold: false,
@@ -1470,19 +1483,12 @@ export default function ReceiveStockModal({
           (reason === 'repossession' || (reason === 'repair_return' && !scReturn)) && line.manualKey
             ? line.customerId || undefined
             : undefined,
+        // The old receipt's number typed on a hand-entered unit — kept on the
+        // receipt line, printed as the RR's Invoice No.
         legacyInvoiceNumber:
-          reason === 'repair_return' && !scReturn && line.manualKey
+          (reason === 'repossession' || (reason === 'repair_return' && !scReturn)) && line.manualKey
             ? manualInvoiceOf(line.manualKey)
             : undefined,
-        // A repossession has no repair ticket to carry the old receipt's
-        // number, so it rides on the line's notes.
-        ...(reason === 'repossession' && line.manualKey && manualInvoiceOf(line.manualKey)
-          ? {
-              notes: [`Old invoice: ${manualInvoiceOf(line.manualKey)}`, line.notes?.trim()]
-                .filter(Boolean)
-                .join(' — '),
-            }
-          : {}),
         manualBrandId: line.manualKey ? line.manualBrandId : undefined,
         manualModel: line.manualKey ? line.manualModel?.trim() || undefined : undefined,
         manualKey: undefined,

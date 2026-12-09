@@ -12,6 +12,7 @@ export type ProcurementHubPermissions = {
   canCancel: boolean
   canClose: boolean
   canEdit: boolean
+  canAmend: boolean
   canReceive: boolean
   canViewCost: boolean
   canViewApBill: boolean
@@ -45,6 +46,9 @@ export function getProcurementHubPermissions(session: SessionUser): ProcurementH
     canClose,
     // Same PO_UPDATE gate as canClose: the edit and close PATCH are one endpoint.
     canEdit: canClose,
+    // Amending a sent PO is the Business Owner's (explicit-only — no wildcard
+    // reaches it), with a reason (NIG, 2026-12-02).
+    canAmend: can(session, PROCUREMENT_PERMISSIONS.PO_AMEND),
     // "Receive stock" uses the inventory:receive:create endpoint, so gate on that.
     canReceive:
       can(session, INVENTORY_PERMISSIONS.RECEIVE_CREATE) ||

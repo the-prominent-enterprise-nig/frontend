@@ -16,6 +16,7 @@ import { printCustomerLedgerDocument } from '@/src/libs/print/printInventoryDocu
 import { XDealBadge } from '@/src/components/pos/XDealBadge'
 import { showToast } from '@/src/components/ui/toast'
 import { installmentAccountsApi } from '@/src/libs/api/crm'
+import { vipCouponCredits } from '@/src/libs/data/VipCouponData'
 import {
   LEDGER_ACTION,
   LEDGER_CARD,
@@ -123,23 +124,22 @@ export default function ExistingAccountLedger({
   // drawer at Close Session — AR New Receipt takes no session, and a payment
   // recorded there never reached the drawer.
   //
+  // Another branch's account opens there too: Collections lists the linked plan
+  // whatever its branch, and the payment stays with the branch that takes it.
+  //
   // A loaded account goes to AR New Receipt (its one invoice picked, and back
-  // here afterwards) only where Collections can't take it, so the button never
-  // leads to a 403 or an empty list: someone who can pay an AR invoice but not
-  // collect in POS (Accounting), or a branch-tied user on another branch's
-  // account (Collections lists a branch user's own branch and the unbranched).
+  // here afterwards) only for someone who can pay an AR invoice but not collect
+  // in POS (Accounting), who would get a 403 from Collections.
   const here = `${pathname}${searchParams.toString() ? `?${searchParams}` : ''}`
   const canCollectAtPos = !!me && hasPermission(me, POS_PERMISSIONS.COLLECTIONS_MANAGE)
   const canPayArInvoice =
     !!me &&
     hasPermission(me, ACCOUNTING_PERMISSIONS.AR_INVOICES_READ) &&
     hasPermission(me, ACCOUNTING_PERMISSIONS.AR_INVOICES_PAY)
-  const listedInCollections = !me?.branchId || !account.branchId || account.branchId === me.branchId
   const collectionsScheduleId =
     account.installmentScheduleId ?? (account.arInvoiceId ? `aging:${accountId}` : null)
   const paymentAtPos =
-    !!collectionsScheduleId &&
-    (!!account.installmentScheduleId || (canCollectAtPos && listedInCollections))
+    !!collectionsScheduleId && (!!account.installmentScheduleId || canCollectAtPos)
   const paymentHref =
     paymentAtPos && collectionsScheduleId
       ? `/pos/collections?${new URLSearchParams({
@@ -177,7 +177,7 @@ export default function ExistingAccountLedger({
     !!me &&
     WITHHOLDING_BOX_ROLES.some((r) => me.primaryRole === r || me.roles.includes(r)) &&
     hasPermission(me, CRM_PERMISSIONS.INSTALLMENT_ACCOUNTS_RECORD_PAYMENT) &&
-    listedInCollections
+    (!me.branchId || !account.branchId || account.branchId === me.branchId)
 
   return (
     <div data-testid="existing-ledger">
@@ -258,7 +258,7 @@ export default function ExistingAccountLedger({
           scheme={scheme}
           showCommission={canViewCommission && !!account.installmentScheduleId}
         />
-        <Totals existing={existing} />
+        <Totals existing={existing} vipCoupons={vipCouponCredits(ledger.rows)} />
       </div>
 
       <LedgerRows rows={ledger.rows} existing={existing} matured={matured} />
@@ -557,7 +557,14 @@ function AccountInfo({
   )
 }
 
-function Totals({ existing }: { existing: ExistingLedgerSummary }) {
+function Totals({
+  existing,
+  vipCoupons,
+}: {
+  existing: ExistingLedgerSummary
+  /** Docket NIG #123 — what VIP coupons settled; the row shows only if any. */
+  vipCoupons: number
+}) {
   const c = existing.contract
   const penalty = existing.penalty
   // The part still owing — what Total amt due leaves out (or has inside it).
@@ -598,6 +605,7 @@ function Totals({ existing }: { existing: ExistingLedgerSummary }) {
         <Row label="Total penalty" value={fmtMoney(penalty)} />
         <Row label="Penalty balance" value={fmtMoney(penaltyOwing)} />
         <Row label="Total rebates" value={fmtMoney(existing.totalRebates)} />
+        {vipCoupons > 0 && <Row label="VIP coupons" value={fmtMoney(vipCoupons)} />}
         <Row label="Total billings" value={fmtMoney(existing.totalBilling)} />
         <Row label="Required DP" value={fmtMoney(c.downPayment)} />
         <Row label="DP balance" value={fmtMoney(c.dpBalance)} />

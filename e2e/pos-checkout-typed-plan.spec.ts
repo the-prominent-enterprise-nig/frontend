@@ -545,6 +545,70 @@ test.describe('POS Checkout — typed installment plan (Scenario 71 Part 2)', ()
     expect(String(account.nextDueDate).slice(0, 10)).toBe(fmi)
   })
 
+  // Docket NIG #118 — the typed terms take a rebate too.
+  test('PO2-F12: typed terms have a Rebate box, in the ticket’s order, and what is typed reaches the account', async ({
+    page,
+  }) => {
+    const { customer } = await startInstallmentSale(page)
+    const salesInvoiceNumber = `SI-PO2F12-${Date.now()}`
+
+    await page.getByTestId('type-terms').click()
+    const panel = typedPlan(page)
+    const labels = await panel.locator('label').allInnerTexts()
+    expect(labels.map((l) => l.replace(/[₱\s]+/g, ' ').trim())).toEqual([
+      'Down payment',
+      'Months',
+      'Monthly installment',
+      'Rebate per month',
+      'First due date',
+    ])
+
+    await panel.getByLabel('Typed down payment').fill('1200')
+    await panel.getByLabel('Typed months').fill('3')
+    await page.getByTestId('use-covering-monthly').click()
+    // No markup on this plan, so the automatic rebate is nothing.
+    const rebate = panel.getByLabel('Typed rebate')
+    await expect(rebate).toHaveValue('0.00')
+    await rebate.fill('4000')
+    await expect(page.getByTestId('typed-plan-problem')).toContainText(
+      'cannot be more than the monthly installment'
+    )
+    await rebate.fill('150')
+    await expect(page.getByTestId('typed-plan-problem')).toHaveCount(0)
+
+    const section = exceptionSection(page)
+    await openCustomSelect(section.getByRole('combobox', { name: 'Pick a reason…' }))
+    await page.getByRole('listbox').getByRole('option', { name: 'Management special' }).click()
+    await fillStable(
+      section.getByLabel('Note for the price override or typed terms'),
+      'Rebate agreed with the owner'
+    )
+    await fillStable(page.getByLabel('Sales Invoice No.'), salesInvoiceNumber)
+    await page
+      .getByTestId('dp-payment-mode-toggle')
+      .getByRole('button', { name: 'Cash', exact: true })
+      .click()
+    await fillStable(page.getByLabel('Amount received'), '1200')
+    await fillStable(page.getByPlaceholder('CR Number'), `CR-PO2F12-${Date.now()}`)
+    // Not clickStable — this submits a real sale.
+    await page.getByRole('button', { name: /Create Installment Plan/ }).click()
+    await expect(page.getByText('Installment Plan Created', { exact: true })).toBeVisible({
+      timeout: 25_000,
+    })
+
+    const accountsRes = await page.request.get('/api/crm/installment-accounts', {
+      params: { customerId: customer.id },
+    })
+    const accountsBody = await accountsRes.json()
+    const listed = (
+      (accountsBody.data ?? accountsBody) as { id: string; customerId: string }[]
+    ).find((a) => a.customerId === customer.id)!
+    const account = await (
+      await page.request.get(`/api/crm/installment-accounts/${listed.id}`)
+    ).json()
+    expect(Number(account.ppd)).toBe(150)
+  })
+
   // The live "lines.1.manualMonthlyInstallment must be a positive number" report
   // (Pandan, Mabini): INSTALLATION is rung up with no price, so while it is ₱0 the
   // typed monthly is shared out to it as 0.00; the override then prices it, but its

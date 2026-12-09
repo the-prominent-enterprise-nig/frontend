@@ -34,6 +34,8 @@ interface Props {
   /** The shift's transactions — what the total sales breakdown is built from. */
   transactions: ShiftTransaction[]
   cashRows: CashRow[]
+  /** Sales paid from customers' deposits — in Total sales, not taken in cash. */
+  customerDeposits: number
 }
 
 export function peso(amount: number): string {
@@ -59,6 +61,7 @@ function SummaryBody({
   invoiceNumbers,
   transactions,
   cashRows,
+  customerDeposits,
 }: Props): React.JSX.Element {
   if (loading) {
     return (
@@ -80,6 +83,13 @@ function SummaryBody({
   return (
     <>
       <TotalSales netSales={netSales} totalRefunds={totalRefunds} transactions={transactions} />
+      {customerDeposits > 0 && (
+        <Row
+          label="Paid from customer deposits"
+          note="part of total sales · received earlier, so not in this drawer"
+          amount={customerDeposits}
+        />
+      )}
       <InvoiceList numbers={invoiceNumbers} />
       <div className="border-t border-[#eeeef1]" aria-hidden />
       {cashRows.map(({ key, ...row }) => (

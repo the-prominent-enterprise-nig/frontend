@@ -35,6 +35,8 @@ type ItemScopedFormValues = FieldValues & {
     itemLabel?: string
     serialNumberId?: string
     priceOverridden?: boolean
+    overridePrice?: boolean
+    customPrice?: string
     isSerialTracked?: boolean
     serialNumberLabel?: string
   }[]
@@ -115,6 +117,75 @@ function CreditApplicationUnitField<T extends ItemScopedFormValues>({
   )
 }
 
+type PriceFieldProps<T extends ItemScopedFormValues> = {
+  control: Control<T>
+  setValue: UseFormSetValue<T>
+  index: number
+  error?: string
+}
+
+/** Docket NIG #105 — "Override price" and the price typed over the list. */
+function CreditApplicationPriceOverrideField<T extends ItemScopedFormValues>({
+  control,
+  setValue,
+  index,
+  error,
+}: PriceFieldProps<T>) {
+  const overridePath = `items.${index}.overridePrice` as Path<T>
+  const pricePath = `items.${index}.customPrice` as Path<T>
+  const flagPath = `items.${index}.priceOverridden` as Path<T>
+  const overridden = useWatch({ control, name: overridePath }) as boolean | undefined
+
+  return (
+    <div className="space-y-2">
+      <Controller
+        name={overridePath}
+        control={control}
+        render={({ field }) => (
+          <label className="flex items-center gap-2 text-sm text-zinc-700">
+            <input
+              type="checkbox"
+              data-testid="override-price-toggle"
+              checked={field.value === true}
+              onChange={(e) => {
+                field.onChange(e.target.checked)
+                // The flag is what allows ₱0 down; it goes with the price.
+                setValue(flagPath, (e.target.checked || undefined) as never)
+                if (!e.target.checked) setValue(pricePath, '' as never)
+              }}
+              className="h-4 w-4 rounded border-zinc-300"
+            />
+            Override price
+          </label>
+        )}
+      />
+      {overridden && (
+        <div>
+          <label className="mb-1 block text-xs font-medium text-zinc-600">
+            Custom price (₱) <span className="text-red-500">*</span>
+          </label>
+          <Controller
+            name={pricePath}
+            control={control}
+            render={({ field }) => (
+              <input
+                {...field}
+                value={(field.value as string | undefined) ?? ''}
+                data-testid="custom-price-input"
+                type="text"
+                inputMode="decimal"
+                placeholder="0.00"
+                className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm outline-none focus:border-prominent-purple-400 focus:ring-2 focus:ring-prominent-purple-100"
+              />
+            )}
+          />
+          {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function CreditApplicationItemRow<T extends ItemScopedFormValues>({
   control,
   setValue,
@@ -132,6 +203,9 @@ function CreditApplicationItemRow<T extends ItemScopedFormValues>({
   const isSerialTrackedPath = `items.${index}.isSerialTracked` as Path<T>
   const priceOverriddenPath = `items.${index}.priceOverridden` as Path<T>
   const priceOverridden = useWatch({ control, name: priceOverriddenPath }) as boolean | undefined
+  const overridePricePath = `items.${index}.overridePrice` as Path<T>
+  const customPricePath = `items.${index}.customPrice` as Path<T>
+  const overridePrice = useWatch({ control, name: overridePricePath }) as boolean | undefined
   const itemId = useWatch({ control, name: itemIdPath }) as string | undefined
   const isSerialTracked = useWatch({ control, name: isSerialTrackedPath }) as boolean | undefined
   const serialNumberId = useWatch({ control, name: serialNumberIdPath }) as string | undefined
@@ -176,7 +250,9 @@ function CreditApplicationItemRow<T extends ItemScopedFormValues>({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const itemsErrors = errors.items as { itemId?: { message?: string } }[] | undefined
+  const itemsErrors = errors.items as
+    | { itemId?: { message?: string }; customPrice?: { message?: string } }[]
+    | undefined
   const itemError = itemsErrors?.[index]?.itemId?.message
 
   return (
@@ -212,6 +288,8 @@ function CreditApplicationItemRow<T extends ItemScopedFormValues>({
                     // The override was made on the item the cart carried. A
                     // different item was not priced by it.
                     setValue(priceOverriddenPath, undefined as never)
+                    setValue(overridePricePath, false as never)
+                    setValue(customPricePath, '' as never)
                   }
                   field.onChange(id)
                 }}
@@ -234,7 +312,7 @@ function CreditApplicationItemRow<T extends ItemScopedFormValues>({
         )}
       </div>
 
-      {itemIdPath && itemMeta && (
+      {itemIdPath && itemMeta && !overridePrice && (
         <div className="rounded-lg bg-white px-3 py-2 text-sm text-zinc-600">
           Estimated amount:{' '}
           <span className="font-semibold text-zinc-900">
@@ -246,9 +324,18 @@ function CreditApplicationItemRow<T extends ItemScopedFormValues>({
         </div>
       )}
 
-      {/* Nov UAT — read-only: the override is made at the till and comes with
-          the cart, it is not something to tick here. It is what allows ₱0 down. */}
-      {itemId && priceOverridden && (
+      {itemId && (
+        <CreditApplicationPriceOverrideField
+          control={control}
+          setValue={setValue}
+          index={index}
+          error={itemsErrors?.[index]?.customPrice?.message}
+        />
+      )}
+
+      {/* Nov UAT — an application recorded from a cart's override with no price
+          of its own (before Docket NIG #105). It still allows ₱0 down. */}
+      {itemId && priceOverridden && !overridePrice && (
         <div
           data-testid="credit-application-item-overridden"
           className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800"

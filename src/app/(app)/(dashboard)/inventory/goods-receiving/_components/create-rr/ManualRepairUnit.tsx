@@ -1,8 +1,10 @@
 'use client'
 
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import SearchableSelect, { type SearchableSelectOption } from '@/src/components/ui/SearchableSelect'
+import { showToast } from '@/src/components/ui/toast'
 import { getBrands } from '../../../brands/_actions/get-brands'
+import { createReceivingBrand } from '../../_actions/receiving-brands'
 import { getItems } from '../../../items/_actions/get-items'
 import { MONO } from '../../../purchase-orders/_components/procurementTokens'
 
@@ -22,10 +24,10 @@ type Props = {
   invoice: string
   onInvoice: (value: string) => void
   onCancel: () => void
-  /** Repair only: a model missing from the catalog can still be typed (the
-   * server files it under the brand's Customer unit). A returned or
-   * repossessed unit goes back on the shelf, so it must be a catalog model. */
-  allowUnlisted?: boolean
+  /** A model missing from the catalog can always be typed. A repair unit is
+   * filed under the brand's Customer unit; a returned or repossessed one goes
+   * back on the shelf, so the server adds the typed model to Item Master. */
+  addsToCatalog?: boolean
   /** Extra fields for this kind of receipt — a return's price and what
    * happens to the unit, a repossession's Repo Cost. */
   children?: React.ReactNode
@@ -63,12 +65,42 @@ function useModelOptions(
   }
 }
 
+const BRANDS_KEY = ['inventory-item-brands']
+
+/** Brand options, plus adding a typed brand that isn't in the catalog. */
+function useBrandOptions(onBrand: (brandId: string) => void): {
+  options: SearchableSelectOption[]
+  loading: boolean
+  addBrand: (typed: string) => Promise<void>
+} {
+  const queryClient = useQueryClient()
+  const brands = useQuery({
+    queryKey: BRANDS_KEY,
+    queryFn: () => getBrands(),
+    staleTime: 30 * 1000,
+  })
+  async function addBrand(typed: string): Promise<void> {
+    const res = await createReceivingBrand(typed.trim().slice(0, 150))
+    if (!res.success || !res.data) {
+      showToast({ title: 'Could not add the brand', description: res.message, status: 'error' })
+      return
+    }
+    await queryClient.invalidateQueries({ queryKey: BRANDS_KEY })
+    onBrand(res.data.id)
+  }
+  return {
+    options: (brands.data?.data ?? []).map((b) => ({ value: b.id, label: b.name })),
+    loading: brands.isLoading,
+    addBrand,
+  }
+}
+
 /**
  * A customer's unit that was never sold through this system, so there is no
  * invoice to list it from — on a repair, return or repossession: Brand is
- * picked from the catalog; Model from that brand's models (a repair may type
- * one that isn't listed); Serial is typed off the unit. The server matches the
- * model to that brand's item.
+ * picked from the catalog or typed; Model picked from that brand's models or
+ * typed; Serial is typed off the unit. The server matches the model to that
+ * brand's item.
  */
 export function ManualRepairUnit({
   brandId,
@@ -81,15 +113,10 @@ export function ManualRepairUnit({
   invoice,
   onInvoice,
   onCancel,
-  allowUnlisted = true,
+  addsToCatalog = false,
   children,
 }: Props): React.ReactElement {
-  const brands = useQuery({
-    queryKey: ['inventory-item-brands'],
-    queryFn: () => getBrands(),
-    staleTime: 30 * 1000,
-  })
-  const brandOptions = (brands.data?.data ?? []).map((b) => ({ value: b.id, label: b.name }))
+  const brands = useBrandOptions(onBrand)
   const models = useModelOptions(brandId, model)
   const modelMissing = showErrors && !!brandId && !model.trim()
   const serialMissing = showErrors && !!brandId && !serial.trim()
@@ -98,7 +125,8 @@ export function ManualRepairUnit({
     <div className="mt-3 flex flex-col gap-2.5 rounded-[9px] border border-[#ddd0f7] bg-[#faf7ff] px-3 py-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-[11px] text-ink-muted">
-          Unit not in the system — pick its brand and model, then type the serial from the unit.
+          Unit not in the system — pick or type its brand and model, then type the serial from the
+          unit.
         </span>
         <button
           type="button"
@@ -116,9 +144,13 @@ export function ManualRepairUnit({
             ariaLabel="Brand"
             value={brandId ?? ''}
             onChange={(value) => onBrand(value)}
-            options={brandOptions}
-            loading={brands.isLoading}
-            placeholder="Pick the brand…"
+            options={brands.options}
+            loading={brands.loading}
+            placeholder="Pick or type the brand…"
+            emptyAction={{
+              label: (typed) => `Add "${typed}" as a new brand`,
+              onSelect: brands.addBrand,
+            }}
           />
         </div>
         <div className="min-w-0">
@@ -135,25 +167,18 @@ export function ManualRepairUnit({
               idle: modelMissing ? 'border-[#b42318]' : 'border-[#d3d3db]',
               focused: 'border-[#5b21b6] ring-1 ring-[#5b21b6]',
             }}
-            placeholder={brandId ? 'Pick the model…' : 'Pick the brand first'}
-            emptyAction={
-              allowUnlisted
-                ? {
-                    label: (typed) => `Use "${typed}" — not in the catalog`,
-                    onSelect: (typed) => onModel(typed.slice(0, 100)),
-                  }
-                : undefined
-            }
+            placeholder={brandId ? 'Pick or type the model…' : 'Pick the brand first'}
+            emptyAction={{
+              label: (typed) =>
+                addsToCatalog
+                  ? `Use "${typed}" — added to Item Master on save`
+                  : `Use "${typed}" — not in the catalog`,
+              onSelect: (typed) => onModel(typed.slice(0, 100)),
+            }}
           />
           {models.error && (
             <span className="mt-1 block text-[11px] text-[#b42318]">
-              Couldn&apos;t load this brand&apos;s models ({models.error})
-              {allowUnlisted ? ' — type the model instead.' : '.'}
-            </span>
-          )}
-          {!allowUnlisted && !models.error && !!brandId && !models.loading && (
-            <span className="mt-1 block text-[11px] text-ink-subtle">
-              Not listed? Add the model in Item Master first.
+              Couldn&apos;t load this brand&apos;s models ({models.error}) — type the model instead.
             </span>
           )}
         </div>

@@ -8,6 +8,7 @@ import { STALE } from '@/src/libs/query/stale-times'
 import { getPurchaseOrders } from '../_actions/get-purchase-orders'
 import { createPurchaseOrder } from '../_actions/create-purchase-order'
 import { updatePurchaseOrder } from '../_actions/update-purchase-order'
+import { amendPurchaseOrder } from '../_actions/amend-purchase-order'
 import { convertPrToPo } from '../_actions/convert-pr-to-po'
 import { approvePurchaseOrder } from '../_actions/approve-purchase-order'
 import { sendPurchaseOrder } from '../_actions/send-purchase-order'
@@ -50,11 +51,11 @@ export function usePurchaseOrders({ onConverted }: { onConverted?: () => void } 
   const [page, setPage] = useState(1)
   const [limit, setLimitState] = useState(25)
   const [search, setSearch] = useState('')
-  // Both are server-side filters (PoFilterDto: supplierId, branchId) — they
+  // Both are server-side filters (PoFilterDto: supplierId, warehouseId) — they
   // narrow the whole result set, not just the page on screen, so the
   // pagination footer's totals stay truthful.
   const [supplierId, setSupplierIdState] = useState<string | undefined>(undefined)
-  const [branchId, setBranchIdState] = useState<string | undefined>(undefined)
+  const [warehouseId, setWarehouseIdState] = useState<string | undefined>(undefined)
   // Newest first — the order this list has always used; the control just
   // makes the other direction reachable.
   const [sortDir, setSortDirState] = useState<'asc' | 'desc'>('desc')
@@ -66,10 +67,10 @@ export function usePurchaseOrders({ onConverted }: { onConverted?: () => void } 
       status: statusFilter,
       search: search || undefined,
       supplierId,
-      branchId,
+      warehouseId,
       sortDir,
     }),
-    [page, limit, statusFilter, search, supplierId, branchId, sortDir]
+    [page, limit, statusFilter, search, supplierId, warehouseId, sortDir]
   )
 
   const listQuery = useQuery({
@@ -145,6 +146,27 @@ export function usePurchaseOrders({ onConverted }: { onConverted?: () => void } 
       } else {
         showToast({
           title: 'Failed to update purchase order',
+          description: result.message,
+          status: 'error',
+        })
+      }
+    },
+  })
+
+  const amendMutation = useMutation({
+    mutationFn: ({ id, data }: { id: string; data: CreatePoFormValues }) =>
+      amendPurchaseOrder(id, data),
+    onSuccess: (result) => {
+      if (result.success) {
+        showToast({
+          title: 'Purchase order amended',
+          description: result.message,
+          status: 'success',
+        })
+        invalidatePurchaseOrders()
+      } else {
+        showToast({
+          title: 'Failed to amend purchase order',
           description: result.message,
           status: 'error',
         })
@@ -264,16 +286,16 @@ export function usePurchaseOrders({ onConverted }: { onConverted?: () => void } 
       setSupplierIdState(v)
       setPage(1)
     },
-    branchId,
-    setBranchId: (v: string | undefined) => {
-      setBranchIdState(v)
+    warehouseId,
+    setWarehouseId: (v: string | undefined) => {
+      setWarehouseIdState(v)
       setPage(1)
     },
     resetFilters: () => {
       setSearch('')
       setStatusFilter(undefined)
       setSupplierIdState(undefined)
-      setBranchIdState(undefined)
+      setWarehouseIdState(undefined)
       setPage(1)
     },
 
@@ -290,6 +312,8 @@ export function usePurchaseOrders({ onConverted }: { onConverted?: () => void } 
 
     updatePO: (id: string, data: CreatePoFormValues) => updateMutation.mutateAsync({ id, data }),
     isUpdating: updateMutation.isPending,
+    amendPO: (id: string, data: CreatePoFormValues) => amendMutation.mutateAsync({ id, data }),
+    isAmending: amendMutation.isPending,
 
     convertFromPr: (prId: string, data: ConvertPrToPoFormValues) =>
       convertMutation.mutateAsync({ prId, data }),

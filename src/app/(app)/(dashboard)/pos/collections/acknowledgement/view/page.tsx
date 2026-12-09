@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation'
 import { getSessionOrNull } from '@/src/libs/auth/actions'
 import { can, canAny } from '@/src/libs/guards/permission'
 import { POS_PERMISSIONS } from '@/src/libs/guards/pos-permissions'
+import { ACCOUNTING_PERMISSIONS } from '@/src/libs/guards/accounting-permissions'
 import AcknowledgementReceiptDetail from './_components/AcknowledgementReceiptDetail'
 
 export const metadata = { title: 'Acknowledgement Receipt' }
@@ -23,7 +24,10 @@ export default async function Page() {
   const restrictedBranchId = session.branchId ?? null
   return (
     <div className="min-h-screen bg-gray-50">
-      <AcknowledgementReceiptDetail restrictedBranchId={restrictedBranchId} />
+      <AcknowledgementReceiptDetail
+        restrictedBranchId={restrictedBranchId}
+        acknowledgementOnly={!can(session, ACCOUNTING_PERMISSIONS.AR_INVOICES_PAY)}
+      />
     </div>
   )
 }

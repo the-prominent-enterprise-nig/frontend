@@ -1,6 +1,12 @@
 import { test, expect, type Page } from '@playwright/test'
-import { fillStable, gotoReady, loginAs } from './utils'
-import { fillCrNumber, fillMoney, openCustomerOnCollections } from './collections-plan'
+import { fillStable, gotoReady, loginAs, pickFromSearchCombobox } from './utils'
+import {
+  ensureOpenSession,
+  fillCrNumber,
+  fillMoney,
+  openCustomerOnCollections,
+  PLAN_BRANCH,
+} from './collections-plan'
 import { AGING_TEMPLATE_HEADERS } from '../src/schema/crm/aging-load'
 
 // Customers loaded from the client's aging sheet were findable in CRM and had a
@@ -154,6 +160,10 @@ test.beforeAll(async ({ browser }, testInfo) => {
   })
   const page = await context.newPage()
   await loadSheet(page)
+  // Cash at a branch with a counter needs an open session there.
+  const branches = await (await context.request.get('/api/branches?limit=200')).json()
+  const branch = branches.data.find((b: { name: string }) => b.name === PLAN_BRANCH)
+  await ensureOpenSession(context.request, branch.id)
   await context.close()
 })
 
@@ -180,6 +190,10 @@ const agingPlan = (page: Page, siNo: string) =>
     .locator('div.rounded-xl')
     .filter({ has: page.getByTestId('aging-account-badge') })
     .filter({ hasText: siNo })
+// The Business Owner has no branch of their own, so Collect Payment asks for one.
+async function pickCollectionBranch(page: Page): Promise<void> {
+  await pickFromSearchCombobox(page, 'Search branch…', PLAN_BRANCH, PLAN_BRANCH, PLAN_BRANCH)
+}
 // A month already paid shows this pill instead of a tick box.
 const PAID_MONTH = /already fully paid/
 
@@ -233,6 +247,7 @@ test('a customer from the aging upload is listed in Collections and can be colle
   await expect(page.getByText('Total with penalty')).toBeVisible()
 
   // What is handed over is the month plus its penalty.
+  await pickCollectionBranch(page)
   // The payment method has to be picked (20 Nov).
   await page
     .getByTestId('collection-method-0')
@@ -459,6 +474,7 @@ test('two months collected together are one payment, and fill the months oldest 
   await expect(page.locator('table tbody tr')).toHaveCount(2)
 
   // ₱2,000 of dues and the 5% penalty on each late month: ₱100.
+  await pickCollectionBranch(page)
   // The payment method has to be picked (20 Nov).
   await page
     .getByTestId('collection-method-0')
@@ -498,9 +514,10 @@ test('a month can take its rebate when the payment clears it in full', async ({ 
   // still follows the part of the month being settled (₱1,000, rebate included).
   const previewRow = page.locator('table tbody tr').first()
   await previewRow.getByRole('checkbox').first().check()
-  await expect(previewRow).toContainText('−₱75.00')
+  await expect(previewRow.locator('input:not([type=checkbox])').first()).toHaveValue(/^75(\.00)?$/)
   await expect(previewRow).toContainText('+₱50.00')
   // ₱1,000 − ₱75 rebate + ₱50 penalty.
+  await pickCollectionBranch(page)
   // The payment method has to be picked (20 Nov).
   await page
     .getByTestId('collection-method-0')
@@ -520,4 +537,57 @@ test('a month can take its rebate when the payment clears it in full', async ({ 
     await page.request.get(`/api/crm/customers/${await fixtureCustomerId(page)}/ledger`)
   ).json()
   expect(ledger.totals.outstanding).toBe(9_000)
+})
+
+test("Record payment opens Collections on another branch's account, and it can be paid there", async ({
+  browser,
+}, testInfo) => {
+  // Last on purpose: it pays a month of the second account. A Bago manager used to
+  // be sent to Accounting's New Receipt for this Ajuy account.
+  const owner = await browser.newContext({
+    baseURL: testInfo.project.use.baseURL,
+    storageState: 'e2e/.auth/business-owner.json',
+  })
+  const customerId = await fixtureCustomerId(await owner.newPage())
+  const found = await owner.request.get(`/api/crm/installment-accounts?search=${SI_PREFIX}-2`)
+  const accountId: string = (await found.json()).data[0].id
+  await owner.close()
+
+  const context = await browser.newContext({
+    baseURL: testInfo.project.use.baseURL,
+    storageState: { cookies: [], origins: [] },
+  })
+  const page = await context.newPage()
+  await loginAs(page, BAGO_MANAGER, PASSWORD)
+  await gotoReady(page, `/crm/customers/${customerId}/ledger?transactionId=acct:${accountId}`)
+  await page
+    .getByTestId('existing-ledger')
+    .getByRole('link', { name: 'Record payment' })
+    .click({ timeout: 60_000 })
+  await expect(page).toHaveURL(/\/pos\/collections/, { timeout: 30_000 })
+
+  // Only the linked account is listed, its next month already ticked. The
+  // customer's other Ajuy account stays with Ajuy.
+  const plan2 = agingPlan(page, `${SI_PREFIX}-2`)
+  await expect(plan2.getByRole('checkbox').first()).toBeChecked({ timeout: 30_000 })
+  await expect(page.getByTestId('aging-account-badge')).toHaveCount(1)
+  const paidBefore = await plan2.getByTitle(PAID_MONTH).count()
+
+  await page
+    .getByTestId('collection-method-0')
+    .getByRole('button', { name: 'Cash on Hand', exact: true })
+    .click({ timeout: 15_000 })
+  // ₱1,000 and its 5% late penalty.
+  await fillMoney(page.getByTestId('collection-amount-0'), 1050)
+  await fillCrNumber(page, 'AGING')
+  const [payment] = await Promise.all([
+    page.waitForRequest((r) => r.method() === 'POST' && /\/payments$/.test(r.url())),
+    page.getByRole('button', { name: 'Collect payment' }).click(),
+  ])
+  // Filed under a branch: the one that took the money.
+  expect(payment.postDataJSON().branchId).toBeTruthy()
+
+  // The account is still listed after the reload, with that month paid.
+  await expect(plan2.getByTitle(PAID_MONTH)).toHaveCount(paidBefore + 1, { timeout: 20_000 })
+  await context.close()
 })

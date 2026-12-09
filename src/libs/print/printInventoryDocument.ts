@@ -6,6 +6,7 @@ import type {
   AgingReportResponse,
 } from '@/src/schema/crm/types'
 import { locationLabel } from '@/src/libs/format/locationLabel'
+import { layoutPages, whenReadyToMeasure } from '@/src/libs/print/paginateDocument'
 import { ledgerScheme } from '@/src/libs/format/ledgerScheme'
 import { ledgerNoteSuffix } from '@/src/libs/format/ledgerNote'
 import { MANILA_TZ, manilaDateOf, manilaMonthOf } from '@/src/libs/format/manila-date'
@@ -19,6 +20,7 @@ import {
   receivingReportRows,
 } from '@/src/libs/format/receiving-report'
 import { receivingReportDriverHelper } from '@/src/libs/format/receiving-driver-helper'
+import { transferRef } from '@/src/libs/format/transfer-ref'
 
 export interface PrintDocumentEnvelope {
   documentType: string
@@ -616,6 +618,8 @@ export function buildStockTransferHtml(data: unknown): string {
   // prepares the stock, no serials (none are assigned yet), and prepare/check
   // signatures instead of dispatch/receive.
   const sheet = awaitingDispatch ? STOCK_REQUEST_SHEET : STOCK_TRANSFER_SHEET
+  // The ST number is drawn at dispatch; a request prints its short ref.
+  const docNo = doc.documentNumber ?? transferRef({ id: String(transfer.id ?? '') })
   const lines = sheet.picking ? groupLinesByItem(rawLines) : rawLines
   // The transfer sheet shows the serial column for any serial-tracked line
   // (Scenario 71 item 19), not only once a serial is assigned.
@@ -682,7 +686,7 @@ export function buildStockTransferHtml(data: unknown): string {
     { label: 'Carrier', value: transfer.carrierName },
   ].filter((f) => f.value)
 
-  return `<!DOCTYPE html><html><head><title>${esc(doc.documentNumber)}</title><style>
+  return `<!DOCTYPE html><html><head><title>${esc(docNo)}</title><style>
     body { font-family: Arial, sans-serif; padding: 32px; color: #111; font-size: 13px; }
     h1 { font-size: 26px; margin: 0; }
     .top { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 24px; }
@@ -733,7 +737,7 @@ export function buildStockTransferHtml(data: unknown): string {
       </div>
       <div class="meta">
         <p class="meta-label">${sheet.noun} No.</p>
-        <p class="meta-value">${esc(doc.documentNumber)}</p>
+        <p class="meta-value">${esc(docNo)}</p>
         <p class="meta-label">${sheet.noun} Date</p>
         <p class="meta-value">${fmtDate(transfer.transferDate)}</p>
         ${
@@ -929,7 +933,17 @@ function buildPurchaseOrderHtml(
     .join('')
 
   return `<!DOCTYPE html><html><head><title>${esc(doc.documentNumber)}</title><style>
-    body { font-family: Arial, sans-serif; padding: 32px; color: #111; font-size: 13px; }
+    body { font-family: Arial, sans-serif; margin: 0; color: #111; font-size: 13px; }
+    /* Docket #108 — an A4 page wide, which is what the page layout measures. The
+       zero page margin is added only once the page boxes exist, so a document
+       still flowing keeps the printer's own margins. */
+    .po-doc { width: 794px; box-sizing: border-box; padding: 32px; margin: 0 auto; }
+    @media print { [data-doc-source] { width: auto; padding: 0; } }
+    [data-doc-page] { break-after: page; }
+    [data-doc-page]:last-child { break-after: auto; }
+    [data-doc-page] .signatures { margin-top: 24px; }
+    [data-doc-page] .sig-block:last-child { margin-bottom: 0; }
+    .po-button { display: block; margin: 12px auto; }
     h1 { font-size: 26px; margin: 0; }
     .top { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 24px; }
     .brand-logo { height: 160px; width: auto; object-fit: contain; }
@@ -967,8 +981,10 @@ function buildPurchaseOrderHtml(
     .discount-note { font-size: 11px; color: #555; margin-top: 2px; }
     .sn-table thead { display: table-header-group; }
     .sn-table tr { break-inside: avoid; }
-    @media print { body { padding: 0; } .page-break { padding-top: 0; } button { display: none; } }
+    @media print { .page-break { padding-top: 0; } .po-button { display: none; } }
   </style></head><body>
+    <div class="po-doc" data-doc-source>
+    <div data-doc-header>
     <div class="top">
       <h1>Purchase Order</h1>
       <img class="brand-logo" src="${window.location.origin}/nig-logo.png" alt="NIG logo" />
@@ -992,10 +1008,13 @@ function buildPurchaseOrderHtml(
         <p class="party-address">${esc(enterprise?.address) || '—'}</p>
       </div>
     </div>
+    </div>
+
+    <div data-doc-section>
 
     ${
       destinationName || destinationAddress || po.deliveryInstructions
-        ? `<div class="delivery">
+        ? `<div class="delivery" data-doc-intro>
       ${destinationName ? `<p class="delivery-label">${esc(destinationName)}</p>` : ''}
       ${destinationAddress ? `<p class="delivery-address">${esc(destinationAddress)}</p>` : ''}
       ${po.deliveryInstructions ? `<p class="${destinationName ? 'delivery-note' : 'delivery-label delivery-note'}">${esc(po.deliveryInstructions)}</p>` : ''}
@@ -1003,7 +1022,7 @@ function buildPurchaseOrderHtml(
         : ''
     }
 
-    <table>
+    <table data-doc-table>
       <thead>
         <tr>
           <th class="num">#</th>
@@ -1017,7 +1036,7 @@ function buildPurchaseOrderHtml(
 
     ${
       showPrices
-        ? `<div class="total-wrap">
+        ? `<div class="total-wrap" data-doc-closing>
       <table>
         <tr><td class="label">Total</td><td class="value">${fmt(Number(po.totalAmount ?? 0))}</td></tr>
       </table>
@@ -1025,7 +1044,9 @@ function buildPurchaseOrderHtml(
         : ''
     }
 
-    <div class="signatures">
+    </div>
+
+    <div class="signatures" data-doc-footer>
       <div class="sig-block">
         <p class="sig-label">Prepared By:</p>
         <div class="sig-line"></div>
@@ -1038,10 +1059,12 @@ function buildPurchaseOrderHtml(
 
     ${
       serialRows
-        ? `<div class="page-break">
-      <h1>Serial Numbers Received</h1>
-      <p class="party-address" style="margin: 4px 0 16px">${esc(po.code)} — check off each unit against the physical delivery.</p>
-      <table class="sn-table">
+        ? `<div class="page-break" data-doc-section>
+      <div data-doc-intro>
+        <h1>Serial Numbers Received</h1>
+        <p class="party-address" style="margin: 4px 0 16px">${esc(po.code)} — check off each unit against the physical delivery.</p>
+      </div>
+      <table class="sn-table" data-doc-table>
         <thead>
           <tr>
             <th class="num">#</th>
@@ -1053,9 +1076,36 @@ function buildPurchaseOrderHtml(
     </div>`
         : ''
     }
+    </div>
 
-    <button onclick="window.print()" style="margin:12px 0;padding:6px 16px;background:#6d28d9;color:white;border:none;border-radius:6px;cursor:pointer;font-size:13px">Print</button>
+    <button class="po-button" onclick="window.print()" style="padding:6px 16px;background:#6d28d9;color:white;border:none;border-radius:6px;cursor:pointer;font-size:13px">Print</button>
   </body></html>`
+}
+
+/** An A4 page at 96 dpi, a little short so rounding never spills one over. */
+const PO_PAGE_HEIGHT = 1120
+
+/** The page boxes carry their own padding, so the paper adds none. */
+const PO_PAGE_RULE = '@page { size: A4 portrait; margin: 0; }'
+
+/** Docket #108 — swaps the flowing document for page boxes that each carry the
+ * header and footer. If that fails, the flowing document stays and still prints. */
+async function paginatePrintWindow(win: Window): Promise<void> {
+  const source = win.document.querySelector<HTMLElement>('[data-doc-source]')
+  if (!source) return
+  const target = win.document.createElement('div')
+  try {
+    await whenReadyToMeasure(source)
+    source.before(target)
+    layoutPages(source, target, PO_PAGE_HEIGHT)
+    source.remove()
+    const pageRule = win.document.createElement('style')
+    pageRule.textContent = PO_PAGE_RULE
+    win.document.head.appendChild(pageRule)
+  } catch (error) {
+    target.remove()
+    console.error('purchase_order_pagination_failed', error)
+  }
 }
 
 export function printPurchaseOrderDocument(
@@ -1067,6 +1117,7 @@ export function printPurchaseOrderDocument(
   if (!win) return
   win.document.write(buildPurchaseOrderHtml(data, serialsByLineId, showPrices))
   win.document.close()
+  void paginatePrintWindow(win)
 }
 
 /**
@@ -1592,6 +1643,11 @@ export function buildUnifiedCustomerLedgerHtml(ledger: CustomerLedger): string {
       <div class="totals-col">${totalLineHtml('Total Billed', fmt(totals.totalBilled))}</div>
       <div class="totals-col">${totalLineHtml('Total Paid', fmt(totals.totalPaid))}</div>
       <div class="totals-col">${totalLineHtml('Total Rebates', fmt(totals.totalRebates))}</div>
+      ${
+        (totals.totalVipCoupons ?? 0) > 0
+          ? `<div class="totals-col">${totalLineHtml('VIP Coupons', fmt(totals.totalVipCoupons ?? 0))}</div>`
+          : ''
+      }
       <div class="totals-col">${totalLineHtml('Outstanding', fmt(totals.outstanding))}</div>
       ${
         // Oct 29 UAT CL-03 — Total Amount Due on this printout too.
@@ -3561,6 +3617,9 @@ export function buildCollectionReceiptHtml(data: unknown): string {
       ? row('Withholding (2307)', fmt(Number(r.withholdingAmount)))
       : '',
     Number(r.rebateAmount ?? 0) > 0 ? row('Rebate applied', fmt(Number(r.rebateAmount))) : '',
+    Number(r.vipCouponAmount ?? 0) > 0
+      ? row('VIP Coupon applied', fmt(Number(r.vipCouponAmount)))
+      : '',
     Number(r.penaltyAmount ?? 0) > 0 ? row('Late Payment', fmt(Number(r.penaltyAmount))) : '',
   ].join('')
 

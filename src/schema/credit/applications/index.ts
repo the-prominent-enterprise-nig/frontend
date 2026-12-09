@@ -272,6 +272,10 @@ const CreateCreditApplicationBaseSchema = z.object({
          *  arrives with the cart and rides along on the row. One overridden
          *  item is the only thing that lets the down payment be 0. */
         priceOverridden: z.boolean().optional(),
+        /** Docket NIG #105 — "Override price" ticked on this row, and the
+         *  price typed. The price list is then not used for this item. */
+        overridePrice: z.boolean().optional(),
+        customPrice: z.string().optional().or(z.literal('')),
         // Also client-only. The combobox shows a label, not an id, and it
         // has no way to look one up from an id alone — so without this a
         // restored draft kept its itemId but rendered an empty picker, and
@@ -315,6 +319,14 @@ const CreateCreditApplicationBaseSchema = z.object({
   // fixed (PR #199 review — the card's monthly is calculated from exactly
   // that amount). Checked instead of the usual any-amount-above-0 rule while set.
   downPaymentFixed: z.number().optional(),
+  // Docket NIG #105 — the monthly installment typed on an application with an
+  // override price.
+  manualMonthlyInstallment: z.string().optional().or(z.literal('')),
+  // Client-only, like resolvedItemTotal: whether the monthly box is offered
+  // (a price is overridden, a term is chosen, the Price Use allows typed
+  // terms) and the chosen term's months, for refineOverridePrice below.
+  typedMonthlyOffered: z.boolean().optional(),
+  termMonths: z.number().optional(),
 })
 
 /**
@@ -454,7 +466,7 @@ export function refineDownPayment(
       path: ['downPayment'],
       message: zeroDownAllowed
         ? 'Down payment cannot be negative'
-        : 'Down payment must be more than 0 — it can only be 0 when an item has a price override, or the applicant is a business customer',
+        : 'Down payment must be more than 0 — it can only be 0 when an item has a price override, or the applicant is an institution',
     })
     return
   }
@@ -470,6 +482,61 @@ export function refineDownPayment(
       path: ['downPayment'],
       message: `Down payment cannot exceed the item total (${pesos(total)})`,
     })
+  }
+}
+
+/** Docket NIG #105 — the override price and the typed monthly. Mirrors
+ * CreditApplicationService.resolveTypedFinancing(), which has the final say. */
+export function refineOverridePrice(
+  data: {
+    items?: { overridePrice?: boolean; customPrice?: string }[]
+    downPayment?: string
+    manualMonthlyInstallment?: string
+    typedMonthlyOffered?: boolean
+    termMonths?: number
+    resolvedItemTotal?: number
+  },
+  ctx: z.RefinementCtx
+) {
+  const money = /^\d+(\.\d{1,2})?$/
+  ;(data.items ?? []).forEach((item, index) => {
+    if (!item?.overridePrice) return
+    const raw = (item.customPrice ?? '').trim()
+    if (!money.test(raw)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['items', index, 'customPrice'],
+        message: raw ? 'Enter a valid amount, to the centavo at most' : 'Enter the price',
+      })
+    }
+  })
+
+  if (!data.typedMonthlyOffered) return
+  const raw = (data.manualMonthlyInstallment ?? '').trim()
+  const monthlyIssue = (message: string) =>
+    ctx.addIssue({ code: 'custom', path: ['manualMonthlyInstallment'], message })
+  if (!money.test(raw) || Number(raw) <= 0) {
+    monthlyIssue(raw ? 'Enter an amount above 0' : 'Enter the monthly installment')
+    return
+  }
+
+  const total = data.resolvedItemTotal ?? 0
+  const downPayment = Number((data.downPayment ?? '').trim() || 0)
+  if (total <= 0 || !data.termMonths) return
+  if (downPayment >= total) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['downPayment'],
+      message: `Down payment must be less than the total price (${pesos(total)})`,
+    })
+    return
+  }
+  const cents = (n: number) => Math.round(n * 100)
+  const collected = cents(downPayment) + cents(Number(raw)) * data.termMonths
+  if (collected < cents(total)) {
+    monthlyIssue(
+      `Down payment plus ${data.termMonths} months is ${pesos(collected / 100)}, less than the ${pesos(total)} price`
+    )
   }
 }
 
@@ -599,6 +666,7 @@ export const CreateCreditApplicationFormSchema = CreateCreditApplicationBaseSche
     })
 
     refineDownPayment(data, ctx)
+    refineOverridePrice(data, ctx)
     refinePurchaseAndPaperRecord(data, ctx)
   }
 )
@@ -613,7 +681,10 @@ export type CreateCreditApplicationFormValues = z.infer<typeof CreateCreditAppli
 // fields too, so a draft edited down to a 1% down payment would otherwise
 // sail past the form and be rejected by the server instead.
 export const UpdateCreditApplicationFormSchema =
-  CreateCreditApplicationBaseSchema.partial().superRefine(refineDownPayment)
+  CreateCreditApplicationBaseSchema.partial().superRefine((data, ctx) => {
+    refineDownPayment(data, ctx)
+    refineOverridePrice(data, ctx)
+  })
 export type UpdateCreditApplicationFormValues = z.infer<typeof UpdateCreditApplicationFormSchema>
 
 export const CancelCreditApplicationFormSchema = z.object({
@@ -697,6 +768,9 @@ export interface CreditApplicationItemLine {
   /** Nov UAT — the cart priced this item by override. One such item is what
    *  lets the application carry a ₱0 down payment. */
   priceOverridden?: boolean
+  /** Docket NIG #105 — the price typed on the application; null when it was
+   *  priced from the list. Prisma Decimal, so a string on the wire. */
+  customPrice?: number | string | null
   serialNumber?: {
     id: string
     serialNumber: string
@@ -733,6 +807,8 @@ export interface CreditApplication {
   downPayment?: number | null
   amountFinanced?: number | null
   monthlyInstallment?: number | null
+  /** Docket NIG #105 — set when the monthly above was typed, not calculated. */
+  manualMonthlyInstallment?: number | string | null
   totalPayable?: number | null
   status: CreditApplicationStatus
   /** Scenario 64 item 27 — character references transcribed from the paper

@@ -14,6 +14,27 @@ import { can } from '@/src/libs/guards/permission'
 // type and only enforces MAX_FILE_SIZE_BYTES (10MB by default).
 const ACCEPT = 'image/*,application/pdf,.doc,.docx,.xls,.xlsx,.csv'
 
+/** The live site (Vercel) refuses a request over 4.5 MB. */
+const MAX_UPLOAD_BYTES = 4 * 1024 * 1024
+
+/** A phone photo over the limit is made smaller; anything else is left as is. */
+async function shrinkPhoto(file: File): Promise<File> {
+  if (file.size <= MAX_UPLOAD_BYTES || !/^image\/(jpeg|png|webp)$/.test(file.type)) return file
+  const photo = await createImageBitmap(file)
+  const scale = Math.min(1, 2400 / Math.max(photo.width, photo.height))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(photo.width * scale)
+  canvas.height = Math.round(photo.height * scale)
+  const ctx = canvas.getContext('2d')!
+  ctx.fillStyle = '#fff'
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+  ctx.drawImage(photo, 0, 0, canvas.width, canvas.height)
+  const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/jpeg', 0.85))
+  return blob
+    ? new File([blob], file.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' })
+    : file
+}
+
 interface Props {
   /** FileAttachment is polymorphic on (entityType, entityId): the record's
    * Prisma model name, e.g. 'PosDeposit'. */
@@ -29,6 +50,9 @@ interface Props {
   canRemove?: boolean
   staged?: File[]
   onStagedChange?: (files: File[]) => void
+  /** Files the record holds elsewhere, listed first and never removable here
+   * — a customer's scanned ID. */
+  otherFiles?: { fileId: string; name: string }[]
   /** After a file is attached or removed — lets the parent refresh counts. */
   onChanged?: () => void
 }
@@ -47,6 +71,7 @@ export default function AttachmentsPanel({
   canRemove = true,
   staged = [],
   onStagedChange,
+  otherFiles = [],
   onChanged,
 }: Props): React.JSX.Element {
   const { data: me } = useMe()
@@ -76,7 +101,11 @@ export default function AttachmentsPanel({
     setUploading(false)
     showToast(
       failed
-        ? { title: `${failed} file(s) failed to attach`, status: 'error' }
+        ? {
+            title: `${failed} file(s) failed to attach`,
+            description: 'A file can be up to 4 MB.',
+            status: 'error',
+          }
         : { title: 'Attached', status: 'success' }
     )
     await query.refetch()
@@ -108,14 +137,23 @@ export default function AttachmentsPanel({
         onRemove: () => onStagedChange?.(staged.filter((_, j) => j !== i)),
         removable: true,
       }))
-    : attachments.map((a) => ({
-        key: a.id,
-        name: a.file.originalName,
-        href: `/api/files/${a.file.id}/download`,
-        onRemove: () => setDetaching({ id: a.id, name: a.file.originalName }),
-        // Removing a saved attachment takes files:attachments:delete.
-        removable: canDetach,
-      }))
+    : [
+        ...otherFiles.map((f) => ({
+          key: f.fileId,
+          name: f.name,
+          href: `/api/files/${f.fileId}/download`,
+          onRemove: () => undefined,
+          removable: false,
+        })),
+        ...attachments.map((a) => ({
+          key: a.id,
+          name: a.file.originalName,
+          href: `/api/files/${a.file.id}/download`,
+          onRemove: () => setDetaching({ id: a.id, name: a.file.originalName }),
+          // Removing a saved attachment takes files:attachments:delete.
+          removable: canDetach,
+        })),
+      ]
 
   return (
     <div className="rounded-lg border border-zinc-200 bg-white p-4">
@@ -240,16 +278,20 @@ export async function uploadAndAttach(
   files: File[]
 ): Promise<number> {
   let failed = 0
-  for (const file of files) {
-    const form = new FormData()
-    form.set('file', file)
-    const uploaded = await uploadFile(form)
-    if (!uploaded.success || !uploaded.data) {
+  for (const original of files) {
+    try {
+      const file = await shrinkPhoto(original)
+      if (file.size > MAX_UPLOAD_BYTES) throw new Error('too large')
+      const form = new FormData()
+      form.set('file', file)
+      const uploaded = await uploadFile(form)
+      if (!uploaded.success || !uploaded.data) throw new Error('not uploaded')
+      const linked = await FileAttachments.attach(uploaded.data.id, entityType, entityId)
+      if (!linked.success) throw new Error('not linked')
+    } catch {
+      // One bad file (or a dropped connection) does not stop the others.
       failed++
-      continue
     }
-    const linked = await FileAttachments.attach(uploaded.data.id, entityType, entityId)
-    if (!linked.success) failed++
   }
   return failed
 }

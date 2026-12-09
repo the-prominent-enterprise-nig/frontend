@@ -130,6 +130,9 @@ export interface SessionTenderSummary {
    *  Already in the expected drawer; banked with the session. */
   newReceipts?: SessionNewReceipt[]
   totalNewReceiptsCash?: number
+  /** Sales paid from customers' deposits (Docket #104): in the shift's sales,
+   *  but no money was taken for them, so in no total above. */
+  customerDeposits?: number
 }
 
 export interface SessionNewReceipt {
@@ -286,6 +289,10 @@ export type PosPaymentMethod =
   | 'tpf'
   | 'qr'
   | 'custom'
+  // Docket NIG #104 — the customer's unapplied deposit used as payment at
+  // Checkout. Only the server creates it (POST /pos/transactions/:id/customer-deposit);
+  // never a configurable method.
+  | 'customer_deposit'
 
 // Which financing an installment line runs on: NIG's own underwriting
 // (inhouse, the default) or an outside financing company that pays NIG in
@@ -392,6 +399,18 @@ export interface PosExceptionSummary {
   lines: PosExceptionLine[]
 }
 
+/** Docket NIG #121 — the two kinds of tax a customer can withhold at the register. */
+export type SaleWithholdingType = 'income_tax' | 'vat'
+
+/** One tax the customer withheld, as the server kept it. */
+export interface SaleWithholdingEntry {
+  type: SaleWithholdingType
+  /** Percent, e.g. 2 for 2%. */
+  rate: number
+  taxBase: number
+  amount: number
+}
+
 export interface PosTransaction {
   id: string
   transactionNumber: string
@@ -428,6 +447,12 @@ export interface PosTransaction {
    * VAT-OUT-0ZR or VAT-OUT-EXEMPT). Null on a sale from before classification
    * existed: read it as VAT-OUT-12, or VAT-OUT-EXEMPT when isTaxExempt. */
   outputVatCode?: string | null
+  /** Docket NIG #121 — tax the customer withheld from this sale (BIR 2307):
+   * up to two {type, rate, taxBase, amount}. totalAmount stays gross; the
+   * customer pays totalAmount − withholdingTotal. Absent / empty = none. */
+  withholdings?: SaleWithholdingEntry[] | null
+  /** Sum of withholdings. Arrives as a string (Prisma Decimal) — Number() it. */
+  withholdingTotal?: number | string | null
   /** The certificate / reference a zero-rated or exempt sale rests on. */
   taxExemptionRef?: string | null
   /** The manager who approved a zero-rated or exempt sale, and their name. */
@@ -497,6 +522,11 @@ export interface PosTransaction {
    * the cart. Used to split the down payment's tendered rows across
    * schedules via addPayment's installmentScheduleId. */
   installmentSchedules?: { id: string; downPayment: number }[]
+  /** Docket NIG #123 — the VIP coupon on this sale. The amount arrives as a
+   * string (Prisma Decimal) — Number() it. */
+  vipCouponAmount?: number | string
+  vipCouponScheduleId?: string | null
+  vipCouponSerial?: { serial: string } | null
   /** Set by GET /pos/transactions/:id only: the installment account figures
    * printed beside the receipt. Null for a sale that opened no account
    * (cash, charge, partner financing). */
@@ -673,6 +703,9 @@ export interface CreateTransactionLineInput {
   manualPlan?: boolean
   manualTermMonths?: number
   manualMonthlyInstallment?: number
+  /** This line's share of the rebate (per month) typed with typed terms
+   * (Docket NIG #118). Left out = the automatic rebate. */
+  manualRebate?: number
   /** yyyy-mm-dd. */
   firstDueDate?: string
 }
@@ -770,6 +803,12 @@ export interface CreateTransactionInput {
    * out, or VAT-OUT-0ZR / VAT-OUT-EXEMPT, which need taxExemptionRef and a
    * manager's approval (managerOverride + managerUserId). */
   outputVatCode?: string
+  /** Docket NIG #121 — tax the customer withholds: up to two entries, one per
+   * type. The server works the amount out; taxBase defaults to the total net
+   * of VAT. Only a plain cash sale to a business customer takes one. */
+  withholdings?: { type: SaleWithholdingType; rate: number; taxBase?: number }[]
+  /** Docket NIG #123 — the VIP coupon serial applied to this sale. */
+  vipCouponSerial?: string
   /** Older shorthand for outputVatCode VAT-OUT-EXEMPT. */
   isTaxExempt?: boolean
   taxExemptionRef?: string
@@ -1809,7 +1848,11 @@ export type OverrideFlag =
   | 'dp_waived'
   | 'credit_waived'
   | 'credit_overridden'
+  | 'institution_no_credit'
   | 'credit_warning'
+  // Docket #92 — an in-house installment that collects no more than the cash price, on a
+  // price use that asks a reason for that (SPLIT REGULAR, SPLIT OUT OF TOWN)
+  | 'zero_percent'
 
 export type OverridePlanKind = 'cash' | 'installment_term' | 'installment_typed' | 'tpf'
 
@@ -1845,6 +1888,8 @@ export interface PriceOverrideLogEntry {
   downPayment: number | null
   termMonths: number | null
   monthlyInstallment: number | null
+  /** A typed plan's rebate per month, this line's share (Docket NIG #118). */
+  rebate: number | null
   firstDueDate: string | null
   reason: { id: string; name: string } | null
   note: string | null

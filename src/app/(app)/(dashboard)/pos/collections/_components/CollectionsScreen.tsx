@@ -51,6 +51,8 @@ import {
   penaltyOn,
   tendersToPrincipal,
 } from '../_utils/collection-allocation'
+import VipCouponBox from '@/src/components/pos/VipCouponBox'
+import type { VipCouponCheck } from '@/src/libs/data/VipCouponData'
 import { ARInvoices, fmtMoney, fmtDate, type PaymentMethod } from '@/src/libs/data/AccountingV2Data'
 import type {
   PosCustomer,
@@ -371,6 +373,8 @@ function allocateBulkPayment(
     rebateAmount: number
     /** The due is 15+ days late and its penalty checkbox is on. */
     penaltyApplies: boolean
+    /** Docket NIG #123 — the VIP coupon, on the one due it comes off. */
+    couponAmount: number
   }[],
   totalCash: number,
   withholding = 0
@@ -469,6 +473,9 @@ export default function CollectionsScreen({ canCollect = true }: { canCollect?: 
   // checked and still counts toward the payment.
   const [collapsedPlanIds, setCollapsedPlanIds] = useState<Set<string>>(new Set())
   const [pendingScheduleId, setPendingScheduleId] = useState<string | null>(null)
+  // The plan a Record payment link opened. Kept while this customer is open, so
+  // another branch's plan stays listed here after a payment reloads the plans.
+  const [linkedPlanId, setLinkedPlanId] = useState<string | null>(null)
 
   const debouncedQuery = useDebounced(query, 300)
   const customersQuery = useCollectionsCustomers(branchId || undefined, debouncedQuery || undefined)
@@ -477,6 +484,7 @@ export default function CollectionsScreen({ canCollect = true }: { canCollect?: 
   // "No installment plans" here, though the ledger and CRM both had them.
   const schedulesQuery = useCustomerInstallmentSchedules(customer?.id, {
     withAgingAccounts: true,
+    linkedPlanId: linkedPlanId ?? undefined,
   })
 
   const customers = customersQuery.data?.success ? (customersQuery.data.data ?? []) : []
@@ -502,6 +510,7 @@ export default function CollectionsScreen({ canCollect = true }: { canCollect?: 
 
   function selectCustomer(next: PosCustomer | null) {
     setCustomer(next)
+    setLinkedPlanId(null)
     setSelectedLineIds(new Set())
     setCollapsedPlanIds(new Set())
   }
@@ -519,27 +528,31 @@ export default function CollectionsScreen({ canCollect = true }: { canCollect?: 
   // Account Detail) — arrives as ?customerId&customerName&scheduleId. It
   // pre-selects the customer and, once schedules load, checks that
   // schedule's next open due and opens the pay modal on it, which is the
-  // "Pay Selected" equivalent of landing straight on that due. The query
-  // string is cleared right after so a refresh doesn't re-trigger it.
+  // "Pay Selected" equivalent of landing straight on that due.
   useEffect(() => {
     if (deepLinkHandled.current) return
     const dlCustomerId = searchParams.get('customerId')
     if (!dlCustomerId) return
     deepLinkHandled.current = true
     selectCustomer({ id: dlCustomerId, name: searchParams.get('customerName') || 'Customer' })
-    setPendingScheduleId(searchParams.get('scheduleId'))
-    router.replace('/pos/collections')
-  }, [searchParams, router])
+    setLinkedPlanId(searchParams.get('scheduleId'))
+    setPendingScheduleId(searchParams.get('scheduleId') ?? '')
+  }, [searchParams])
 
+  // The query string is cleared so a refresh doesn't re-trigger the link, but
+  // only once the lists have loaded: a navigation drops the server actions still
+  // in flight, which left this screen on "Loading installment plans…" for good.
+  const listsLoading = schedulesQuery.isFetching || customersQuery.isFetching
   useEffect(() => {
-    if (!pendingScheduleId || schedulesQuery.isLoading) return
+    if (pendingScheduleId === null || listsLoading) return
+    router.replace('/pos/collections')
     const match = schedules.find((s) => s.id === pendingScheduleId)
     const nextDue = match?.lines.filter(isEligibleForBulkPay)[0]
     if (match && nextDue) {
       setSelectedLineIds(toggleLineSelection(match.lines, nextDue, new Set()))
     }
     setPendingScheduleId(null)
-  }, [pendingScheduleId, schedules, schedulesQuery.isLoading])
+  }, [pendingScheduleId, schedules, listsLoading, router])
 
   return (
     <div className="min-h-full w-full bg-zinc-50 p-4 md:p-6 lg:p-8">
@@ -851,6 +864,7 @@ export default function CollectionsScreen({ canCollect = true }: { canCollect?: 
                       openSchedules.every((sc) => sc.lines[0]?.arInvoice.isEmployeeApplianceLoan)
                     }
                     customerName={customer?.name}
+                    customerId={customer?.id}
                     defaultBranchId={branchId || undefined}
                     onClearSelection={() => setSelectedLineIds(new Set())}
                     onCollected={async () => {
@@ -909,6 +923,7 @@ function PaymentPanel({
   lines,
   payrollOnly,
   customerName,
+  customerId,
   defaultBranchId,
   onClearSelection,
   onCollected,
@@ -928,6 +943,8 @@ function PaymentPanel({
     ppd: number | null
   }[]
   customerName?: string
+  /** Whose VIP coupon may be applied. */
+  customerId?: string
   /** Falls back to the Collections list's own branch filter, if the cashier
    * had one set — used only until the session's own branch resolves below. */
   defaultBranchId?: string
@@ -946,6 +963,9 @@ function PaymentPanel({
   const [payments, setPayments] = useState<CollectionPaymentRow[]>(() => [
     newCollectionPaymentRow(),
   ])
+  // Docket NIG #123 — the VIP coupon applied to this selection. The panel
+  // remounts when the ticked dues change, so it never carries to another due.
+  const [vipCoupon, setVipCoupon] = useState<VipCouponCheck | null>(null)
   // Set when Collect payment is pressed with something missing, so the list
   // (and the red fields) only appear then, and shrink live as each gap fills.
   const [showIssues, setShowIssues] = useState(false)
@@ -1133,10 +1153,22 @@ function PaymentPanel({
   // is NOT resolved here: it is 5% of the part of each late due the payment
   // settles, so it can only be worked out once the typed amount has been
   // allocated across the dues (bulkAllocated below).
-  const resolvedLines = liveLines.map(({ line, penaltyEligible }) => ({
+  // Docket NIG #123 — "off one due": the first ticked, and only while that due
+  // still takes money beside the coupon (the server holds the same line).
+  const firstDue = liveLines[0]?.line
+  const couponProblem =
+    vipCoupon &&
+    firstDue &&
+    dueOutstanding(firstDue) - rebateAmountFor(firstDue.id, dueOutstanding(firstDue)) <=
+      vipCoupon.discountAmount
+      ? `The due must still be more than the ${fmtMoney(vipCoupon.discountAmount)} VIP coupon.`
+      : null
+  const couponTotal = vipCoupon && !couponProblem ? vipCoupon.discountAmount : 0
+  const resolvedLines = liveLines.map(({ line, penaltyEligible }, index) => ({
     line,
     rebateAmount: rebateAmountFor(line.id, dueOutstanding(line)),
     penaltyApplies: penaltyEligible && (penaltyChecked[line.id] ?? false),
+    couponAmount: index === 0 ? couponTotal : 0,
   }))
   const rebateTotal = resolvedLines.reduce((sum, r) => sum + r.rebateAmount, 0)
   // The penalty on paying every selected due in full — drives the "Total with
@@ -1165,8 +1197,9 @@ function PaymentPanel({
   // dues' balance plus their penalty.
   const previewAmount = !anyAmountTyped
     ? Math.max(
-        Math.round((outstandingSum - rebateTotal - typedWithholding + fullPenaltyTotal) * 100) /
-          100,
+        Math.round(
+          (outstandingSum - rebateTotal - couponTotal - typedWithholding + fullPenaltyTotal) * 100
+        ) / 100,
         0
       )
     : typedAmount
@@ -1183,7 +1216,8 @@ function PaymentPanel({
   // allocateWithEarnedRebates) — the server would refuse it.
   const earnedRebateTotal = bulkAllocated.reduce((sum, p) => sum + p.rebateAmount, 0)
   const rebateDropped = anyAmountTyped && bulkAllocated.some((p) => p.rebateDropped)
-  const totalApplied = typedPrincipal + (Number(form.withholdingAmount) || 0) + earnedRebateTotal
+  const totalApplied =
+    typedPrincipal + (Number(form.withholdingAmount) || 0) + earnedRebateTotal + couponTotal
   const wouldOverpay = totalApplied > outstandingTotal + 0.01
 
   /**
@@ -1315,7 +1349,9 @@ function PaymentPanel({
   // The next payment opens on a method none uses yet, with what is still
   // unpaid of the dues already in it (nothing once they are covered).
   const dueTarget = Math.max(
-    Math.round((outstandingTotal - rebateTotal - typedWithholding + fullPenaltyTotal) * 100) / 100,
+    Math.round(
+      (outstandingTotal - rebateTotal - couponTotal - typedWithholding + fullPenaltyTotal) * 100
+    ) / 100,
     0
   )
   function addAnotherPayment() {
@@ -1358,6 +1394,10 @@ function PaymentPanel({
       setShowIssues(true)
       return
     }
+    if (couponProblem) {
+      setError(couponProblem)
+      return
+    }
     setSubmitting(true)
     setError(null)
 
@@ -1379,6 +1419,7 @@ function PaymentPanel({
         withholdingAmount: typedWithholding,
         rebateAmount: sumOf((a) => a.rebateAmount),
         penaltyAmount: sumOf((a) => a.penaltyAmount),
+        vipCouponSerial: vipCoupon?.serial,
         method: firstPayment.method,
         paymentMethodConfigId: firstPayment.option?.configId,
         paymentMethodOptionId: firstPayment.optionId,
@@ -1406,6 +1447,7 @@ function PaymentPanel({
       }
     } else {
       const res = await ARInvoices.recordBulkPayment({
+        vipCouponSerial: vipCoupon?.serial,
         lines: bulkAllocated.map((p) => ({
           invoiceId: p.line.arInvoice.id,
           amount: p.amount,
@@ -1585,8 +1627,10 @@ function PaymentPanel({
               gets collected/submitted is whatever's typed into
               Total/Rebate below (see bulkAllocated). Same table for a
               single selected due as for multiple — it just renders one row. */}
-          <div className="overflow-hidden rounded-lg border border-zinc-200">
-            <table className="w-full text-[13px]">
+          {/* With the coupon column it no longer fits a narrow panel: it scrolls
+              sideways rather than breaking figures across lines. */}
+          <div className="overflow-x-auto rounded-lg border border-zinc-200">
+            <table className={`w-full text-[13px] ${couponTotal > 0 ? 'whitespace-nowrap' : ''}`}>
               <thead>
                 <tr className="bg-zinc-50 text-left text-[11px] font-medium uppercase tracking-wide text-zinc-500">
                   <th className="px-3 py-2 font-medium">Due</th>
@@ -1594,6 +1638,9 @@ function PaymentPanel({
                   <th className="px-3 py-2 text-right font-medium">Due</th>
                   <th className="px-3 py-2 text-right font-medium">Rebate</th>
                   <th className="px-3 py-2 text-right font-medium">Penalty</th>
+                  {couponTotal > 0 && (
+                    <th className="px-3 py-2 text-right font-medium text-purple-700">VIP Coupon</th>
+                  )}
                   <th className="px-3 py-2 text-right font-medium">Net</th>
                 </tr>
               </thead>
@@ -1618,7 +1665,11 @@ function PaymentPanel({
                     bulkAllocated[rowIndex]?.rebateAmount ?? rebateAmountFor(line.id, remaining)
                   // 5% of the part of this due the typed amount settles.
                   const rowPenalty = bulkAllocated[rowIndex]?.penaltyAmount ?? 0
-                  const net = Math.max(Math.round((remaining - rowRebate) * 100) / 100, 0)
+                  const rowCoupon = rowIndex === 0 ? couponTotal : 0
+                  const net = Math.max(
+                    Math.round((remaining - rowRebate - rowCoupon) * 100) / 100,
+                    0
+                  )
                   return (
                     <tr key={line.id}>
                       <td className="px-3 py-2 text-zinc-700">
@@ -1694,6 +1745,14 @@ function PaymentPanel({
                           <span className="text-zinc-400">{fmtMoney(0)}</span>
                         )}
                       </td>
+                      {couponTotal > 0 && (
+                        <td
+                          className="px-3 py-2 text-right font-medium text-emerald-700"
+                          data-testid={`collection-coupon-${line.lineNumber}`}
+                        >
+                          {rowCoupon > 0 ? `−${fmtMoney(rowCoupon)}` : '–'}
+                        </td>
+                      )}
                       <td className="px-3 py-2 text-right font-medium text-zinc-900">
                         {fmtMoney(net)}
                       </td>
@@ -1726,6 +1785,23 @@ function PaymentPanel({
               {penaltyCapSum > 0 ? ` — ${fmtMoney(penaltyCapSum)} if paid in full` : ''}.
             </p>
           )}
+          {customerId && firstDue && (
+            <VipCouponBox
+              customerId={customerId}
+              channel="collections"
+              applied={vipCoupon}
+              appliedTo={`Payment ${firstDue.lineNumber} (monthly installment)`}
+              problem={couponProblem}
+              onApply={(c) => {
+                setVipCoupon(c)
+                setError(null)
+              }}
+              onRemove={() => {
+                setVipCoupon(null)
+                setError(null)
+              }}
+            />
+          )}
           {/* Always visible, single or multiple dues — one at-a-glance
               figure for what's about to be collected before typing Amount
               received. Net of whatever rebates are currently checked in the
@@ -1745,13 +1821,13 @@ function PaymentPanel({
                 received — the same Copy the checkout Total has. */}
             <span className="flex items-center gap-3">
               <CopyAmountButton
-                amount={outstandingSum - rebateTotal + fullPenaltyTotal}
+                amount={outstandingSum - rebateTotal - couponTotal + fullPenaltyTotal}
                 testId="collection-total-copy"
               />
               <span
                 className={`text-[13px] font-semibold ${fullPenaltyTotal > 0 ? 'text-red-800' : 'text-zinc-900'}`}
               >
-                {fmtMoney(outstandingSum - rebateTotal + fullPenaltyTotal)}
+                {fmtMoney(outstandingSum - rebateTotal - couponTotal + fullPenaltyTotal)}
               </span>
             </span>
           </div>

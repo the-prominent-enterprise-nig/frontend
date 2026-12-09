@@ -310,6 +310,8 @@ export async function getSalesSummary(filters?: {
 export async function getTransactions(filters?: {
   sessionId?: string
   branchId?: string
+  /** Only one caravan's sales — ended and closed caravans included. */
+  caravanId?: string
   transactionType?: string
   /** Ticket #24 follow-up — cash · installment · installment_inhouse ·
    * installment_tpf · charge · mixed (see INVOICE_TYPE_FILTER_OPTIONS). */
@@ -389,6 +391,59 @@ export async function addPayment(
     return { success: true, data: result.data }
   } catch {
     return { success: false, error: 'Failed to add payment' }
+  }
+}
+
+/** Docket NIG #104 — a customer's unapplied deposits for the Checkout's
+ * "Customer deposit available" box, by the branch that received them, oldest
+ * first. A branch user gets only their own branch's; Head Office gets every
+ * branch's and may choose between them. */
+export interface CustomerDepositBalance {
+  canChooseBranch: boolean
+  branches: {
+    branchId: string | null
+    branchName: string | null
+    available: number
+    /** The date of its oldest deposit with some left: the one drawn first. */
+    oldestDate: string
+  }[]
+}
+
+export async function getCustomerDepositBalance(
+  customerId: string
+): Promise<ApiResponse<CustomerDepositBalance>> {
+  try {
+    const result = await api.get<CustomerDepositBalance>(
+      `/pos/customers/${customerId}/deposit-balance`
+    )
+    if (!result.success || !result.data) {
+      return { success: false, error: result.error || 'Failed to load the customer deposit' }
+    }
+    return { success: true, data: result.data }
+  } catch {
+    return { success: false, error: 'Failed to load the customer deposit' }
+  }
+}
+
+/** Docket NIG #104 — pay part or all of a sale from the customer's deposit:
+ * its cash lines, or (with installmentScheduleId) one in-house plan's down
+ * payment. The backend caps it at what is due and what the customer has. */
+export async function applyCustomerDeposit(
+  transactionId: string,
+  input: { amount: number; installmentScheduleId?: string; depositBranchId?: string }
+): Promise<ApiResponse<unknown>> {
+  try {
+    const result = await api.post<unknown>(
+      `/pos/transactions/${transactionId}/customer-deposit`,
+      input
+    )
+    if (!result.success) {
+      return { success: false, error: result.error || 'Failed to apply the customer deposit' }
+    }
+    revalidateTag(TAGS.transaction(transactionId), 'max')
+    return { success: true, data: result.data }
+  } catch {
+    return { success: false, error: 'Failed to apply the customer deposit' }
   }
 }
 
@@ -1143,14 +1198,16 @@ export async function listCollectionsCustomers(
 export async function getCustomerInstallmentSchedules(
   customerId: string,
   /** POS Collections only — also returns the customer's loaded (aging-sheet)
-   * accounts, each as a one-due plan, so they can be collected there. */
-  options: { withAgingAccounts?: boolean } = {}
+   * accounts, each as a plan, so they can be collected there. `linkedPlanId`
+   * adds the plan a Record payment link opened, whatever its branch. */
+  options: { withAgingAccounts?: boolean; linkedPlanId?: string } = {}
 ): Promise<ApiResponse<InstallmentSchedule[]>> {
   try {
+    const params = new URLSearchParams()
+    if (options.withAgingAccounts) params.set('withAgingAccounts', 'true')
+    if (options.linkedPlanId) params.set('linkedPlanId', options.linkedPlanId)
     const result = await api.get<InstallmentSchedule[]>(
-      `/pos/customers/${customerId}/installment-schedules${
-        options.withAgingAccounts ? '?withAgingAccounts=true' : ''
-      }`
+      `/pos/customers/${customerId}/installment-schedules${params.size ? `?${params}` : ''}`
     )
     if (!result.success || !result.data) {
       return { success: false, error: result.error || 'Failed to fetch installment schedules' }
@@ -1410,19 +1467,37 @@ export async function cancelParkedSale(id: string): Promise<ApiResponse<ParkedSa
 export interface Branch {
   id: string
   name: string
+  code?: string | null
   isMainBranch?: boolean
   isTemporary?: boolean
   /** Scenario 60 — the branch hosting a caravan; null for an ordinary branch. */
   hostBranchId?: string | null
   eventName?: string | null
   addressLine1?: string | null
+  /** A caravan's first and last day (YYYY-MM-DD…) and when head office closed it. */
+  startDate?: string | null
+  endDate?: string | null
+  closedAt?: string | null
 }
 
 export async function getBranches(): Promise<ApiResponse<Branch[]>> {
+  return fetchBranches(false)
+}
+
+/**
+ * Every branch, plus caravans whose end date has passed or that head office
+ * has closed — the plain list drops those. For a picker over history: the
+ * Transactions list, where a clerk checks a caravan's late paper invoices.
+ */
+export async function getBranchesIncludingEnded(): Promise<ApiResponse<Branch[]>> {
+  return fetchBranches(true)
+}
+
+async function fetchBranches(includeEnded: boolean): Promise<ApiResponse<Branch[]>> {
   try {
     const result = await api.get<{ data: Branch[] } | Branch[]>(
       '/branches',
-      { limit: '200' },
+      { limit: '200', ...(includeEnded && { includeEnded: 'true' }) },
       {
         tags: ['branches'],
       }
@@ -1993,9 +2068,24 @@ export async function getPriceOverrideLog(
 
 // ─── Price Use (Price List integration) ────────────────────────────────────────
 
+/** How a sale line is paid, as a price use limits it (Docket #92). `inhouse` is
+ * NIG's own installment; `tpf` is an outside financier paying NIG at the sale. */
+export type PriceUsePaymentType = 'cash' | 'inhouse' | 'tpf'
+
 export interface PosPriceUseType {
   id: string
   name: string
+  /** Docket #92 — the payment types a sale on this price use may take. Empty =
+   * no restriction. */
+  allowedPaymentTypes: PriceUsePaymentType[]
+  /** The terms (months) an in-house installment may take. Empty = any active term. */
+  allowedTermMonths: number[]
+  /** Cap on the term in months; null = no cap. */
+  maxTermMonths: number | null
+  /** Whether the cashier may type the plan ("Type the terms yourself"). */
+  allowTypedPlan: boolean
+  /** A 0% in-house installment on this price use needs a reason and a note. */
+  zeroPercentNeedsReason: boolean
 }
 
 export async function getPosPriceUseTypes(): Promise<ApiResponse<PosPriceUseType[]>> {
@@ -2004,7 +2094,18 @@ export async function getPosPriceUseTypes(): Promise<ApiResponse<PosPriceUseType
     if (!result.success || !result.data) {
       return { success: false, error: result.error || 'Failed to load price use types' }
     }
-    return { success: true, data: result.data }
+    // Docket #92 — a backend that predates the rule columns sends none of them:
+    // fill in "no limits" so a price use without rules never restricts a sale
+    // (and nothing downstream reads a missing array).
+    const data = result.data.map((use) => ({
+      ...use,
+      allowedPaymentTypes: use.allowedPaymentTypes ?? [],
+      allowedTermMonths: use.allowedTermMonths ?? [],
+      maxTermMonths: use.maxTermMonths ?? null,
+      allowTypedPlan: use.allowTypedPlan ?? true,
+      zeroPercentNeedsReason: use.zeroPercentNeedsReason ?? false,
+    }))
+    return { success: true, data }
   } catch {
     return { success: false, error: 'Failed to load price use types' }
   }
@@ -2564,7 +2665,7 @@ export interface SerialNumberRecord {
   /** Set when this unit already has an open transfer (requested, awaiting
    * approval, or in transit). The serial stays in_stock until dispatch, so
    * this is the only way the POS picker knows not to offer Request again. */
-  openTransfer?: { transferNumber: string } | null
+  openTransfer?: { transferNumber: string | null } | null
 }
 
 // `forSale` (Scenario 60): only units sellable at this terminal — a caravan's

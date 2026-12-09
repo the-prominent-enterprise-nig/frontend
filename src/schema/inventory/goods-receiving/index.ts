@@ -463,6 +463,10 @@ const ReceivingReportLineSchema = z.object({
   qualityHold: z.boolean().optional(),
   isFreebie: z.boolean().optional(),
   notes: z.string().optional().nullable(),
+  // A hand-entered Repair/Repo unit: the old receipt number and (on a
+  // Customer unit line) the model, as the custodian typed them.
+  legacyInvoiceNumber: z.string().optional().nullable(),
+  manualModel: z.string().optional().nullable(),
   discrepancy: DiscrepancySchema.nullable().optional(),
 })
 

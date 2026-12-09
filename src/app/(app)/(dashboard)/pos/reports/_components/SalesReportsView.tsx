@@ -5,6 +5,7 @@ import ExportButton from '@/src/components/common/ExportButton'
 import type { SalesFilterOptions, SalesReportsParams } from '@/src/schema/pos/sales-reports'
 import { getSalesFilterOptions, getSalesSummary } from '../_actions/get-sales-reports'
 import {
+  appliesInvoiceType,
   useSalesReportFilters,
   type SalesReportFilters as Filters,
   type SalesReportsTab,
@@ -73,7 +74,12 @@ export default function SalesReportsView(): React.JSX.Element {
   const branchLocked = Boolean(options.data?.branchLocked)
   const params = branchLocked ? withoutScope(report.apiParams) : report.apiParams
   const hasFilters = branchLocked
-    ? Boolean(report.filters.type || report.filters.group || report.filters.brand)
+    ? Boolean(
+        report.filters.type ||
+        report.filters.group ||
+        report.filters.brand ||
+        (appliesInvoiceType(report.filters) && report.filters.invoiceType)
+      )
     : report.hasFilters
 
   const summary = useQuery({

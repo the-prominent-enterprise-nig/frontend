@@ -10,9 +10,10 @@ import { gotoReady, loginAs } from './utils'
 //                        account, in the client's order (Customers kept in POS on purpose)
 //   Pricing & Promotion  Promotions → second row: Promo Codes | Gift Cards | Loyalty
 //   Cash & Receipts      Management → second row: Sessions | Cash Drawer,
-//                        New Receipts | Collected Funds History
+//                        New Receipts | Cash Receipts Journal | Collected Funds History
 //   Approvals & Reviews  Price Override Log | Unit Release Approvals | Refund Approvals |
-//                        Void Requests | Cancellations
+//                        Void Requests | Cancellations | Deposit Applications | 2307 Edit
+//                        Requests (the last two for Head Office AR and the Approver only)
 //   Reports              Daily Collection | Sales Reports | Sales Quotas
 //   Operations & Admin   Service Jobs | POS PIN | Price Lists (Head Office and Business
 //                        Owner only) | Settings
@@ -168,14 +169,20 @@ test.describe('POS sidebar — Business Owner', () => {
     await expect(subStrip(page)).toHaveCount(0)
   })
 
-  test('Credit & Collections: Collections, Credit Applications and Customers, in that order', async ({
+  test('Credit & Collections: Collections, Credit Applications, Customers and the Withholding Log, in that order', async ({
     page,
   }) => {
     const lit = /bg-prominent-orange-200\/20/
 
     await gotoReady(page, '/pos/catalog')
     await clickRow(page, 'Credit & Collections', '/pos/collections')
-    expect(await tabOrder(page)).toEqual(['Collections', 'Credit Applications', 'Customers'])
+    // The Withholding Log (Docket #122) follows Customers, as its ticket asks.
+    expect(await tabOrder(page)).toEqual([
+      'Collections',
+      'Credit Applications',
+      'Customers',
+      'Withholding Log',
+    ])
     await expect(row(page, 'Credit & Collections')).toHaveClass(lit)
 
     await clickTab(page, 'Credit Applications', '/pos/credit-applications')
@@ -194,13 +201,18 @@ test.describe('POS sidebar — Business Owner', () => {
     await expect(row(page, 'Credit & Collections')).not.toHaveClass(lit)
   })
 
-  test('Cash & Receipts: Management fronts Sessions and Cash Drawer, with New Receipts and Collected Funds History', async ({
+  test('Cash & Receipts: Management fronts Sessions and Cash Drawer, with New Receipts, the Cash Receipts Journal and Collected Funds History', async ({
     page,
   }) => {
     await gotoReady(page, '/pos/catalog')
     await clickRow(page, 'Cash & Receipts', '/pos/sessions')
 
-    expect(await tabOrder(page)).toEqual(['Management', 'New Receipts', 'Collected Funds History'])
+    expect(await tabOrder(page)).toEqual([
+      'Management',
+      'New Receipts',
+      'Cash Receipts Journal',
+      'Collected Funds History',
+    ])
     await expect(subStrip(page).getByRole('link')).toHaveText(['Sessions', 'Cash Drawer'])
     await expect(page.getByTestId('pos-branch-switcher')).toBeVisible()
 
@@ -228,6 +240,10 @@ test.describe('POS sidebar — Business Owner', () => {
       'Refund Approvals',
       'Void Requests',
       'Cancellations',
+      // Docket #91 and #122: neither comes through a wildcard, but the Business
+      // Owner holds every row.
+      'Deposit Applications',
+      '2307 Edit Requests',
     ])
     await clickTab(page, 'Unit Release Approvals', '/pos/release-approvals')
     await clickTab(page, 'Refund Approvals', '/pos/return-refund-approvals')
@@ -298,7 +314,9 @@ test.describe('POS sidebar — Cashier', () => {
     )
   })
 
-  test('has Sales Counter and Product Catalog, and never Sales Reports', async ({ page }) => {
+  test('has Sales Counter and Product Catalog, and Sales Reports for their own branch, but never Sales Quotas', async ({
+    page,
+  }) => {
     await loginAs(page, CASHIER_EMAIL, PASSWORD)
     await gotoReady(page, '/pos/checkout')
     for (const label of [
@@ -310,11 +328,15 @@ test.describe('POS sidebar — Cashier', () => {
       await expect(row(page, label)).toHaveCount(1)
     }
 
-    // Sales Reports is Branch-Manager tier (pos:reports:read). Whatever else the
-    // cashier's Reports group holds (Daily Collection, when the role has it), the
-    // Sales Reports tab is never among it.
+    // Since NIG's UAT of 2026-11-09 ("branch must have access, but unit cost is
+    // hidden in branch POV") branch staff read the Sales Reports (pos:reports:read),
+    // held to their own branch with unit cost dropped by the server. The monthly
+    // Sales Quotas stay the Business Owner's alone.
     await gotoReady(page, '/pos/daily-collection')
-    await expectTabs(page, [], ['Sales Reports'])
+    await expectTabs(page, ['Sales Reports'], ['Sales Quotas'])
+    await gotoReady(page, '/pos/reports')
+    await expect(page).toHaveURL(/\/pos\/reports/, NAVIGATED)
+    await expect(page.getByText('Access Forbidden')).toHaveCount(0)
   })
 
   test('Credit & Collections and Cash & Receipts open without a 403', async ({ page }) => {

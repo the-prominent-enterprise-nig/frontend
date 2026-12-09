@@ -5,6 +5,7 @@ import {
   fillAllStable,
   fillPhoneStable,
   gotoReady,
+  pickFromCustomSelect,
   sweepE2ECustomers,
 } from './utils'
 
@@ -72,14 +73,9 @@ test.describe('CRM — Customer ID & Consent', () => {
       .getByLabel('Customer has given consent to store their ID information on file.')
       .check()
 
-    // ID Type is a <select> — fillAllStable's .fill() doesn't apply to
-    // selects, so it gets its own stable-retry pick, still positioned late
-    // (right before the final text-field pass) for the same anti-race reason.
-    const idTypeSelect = page.getByText('ID Type', { exact: true }).locator('..').locator('select')
-    await expect(async () => {
-      await idTypeSelect.selectOption("Driver's License")
-      await expect(idTypeSelect).toHaveValue("Driver's License")
-    }).toPass({ timeout: 10_000 })
+    // Picked late (right before the final text-field pass) for the same
+    // anti-race reason.
+    await pickFromCustomSelect(page, 'Select ID type', "Driver's License")
 
     // ID Number has no placeholder — scope by the nearby label text instead,
     // same pattern already used for the RFS file input in
@@ -95,7 +91,7 @@ test.describe('CRM — Customer ID & Consent', () => {
       { locator: idNumberInput, value: 'N01-23-456789' },
     ])
     await fillPhoneStable(
-      page.locator('.phone-input-field'),
+      page.locator('.phone-input-field').first(),
       `9${uniqueSuffix.toString().slice(-9)}`
     )
 
@@ -107,6 +103,9 @@ test.describe('CRM — Customer ID & Consent', () => {
     await expect(page.getByRole('heading', { name: fullName })).toBeVisible()
     const customerId = page.url().match(/\/crm\/customers\/([a-f0-9-]+)$/)?.[1]
     if (customerId) createdIds.push(customerId)
+
+    // The scan is listed with the customer's attachments (Docket #117).
+    await expect(page.getByRole('link', { name: /Scanned ID — rfs-form-sample/ })).toBeVisible()
 
     // The profile page no longer has an ID & Consent section (client asked for
     // it off) — capture still works, so prove it saved through the API rather

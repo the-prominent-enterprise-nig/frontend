@@ -14,7 +14,7 @@ import {
   FileText,
   Loader2,
 } from 'lucide-react'
-import type { PurchaseOrderSummary } from '@/src/schema/inventory/purchase-orders'
+import { isAmendable, type PurchaseOrderSummary } from '@/src/schema/inventory/purchase-orders'
 import { getPurchaseOrderReceipts } from '../_actions/get-purchase-order-receipts'
 import { discountChainLabel } from '@/src/libs/format/discount-chain'
 import { locationLabel } from '@/src/libs/format/locationLabel'
@@ -46,6 +46,8 @@ type Props = {
   canReceive?: boolean
   canClose?: boolean
   canEdit?: boolean
+  /** Business Owner — amend a sent / partially received PO. */
+  canAmend?: boolean
   /** Unit price, line totals and the PO total: roles that may see item cost
    * (see canSeeSupplierPrices) only. Everyone else sees quantities. */
   showPrices?: boolean
@@ -57,6 +59,7 @@ type Props = {
    * closes the purchase order itself, settling it. */
   onCloseOrder?: (po: PurchaseOrderSummary) => void
   onEdit?: (po: PurchaseOrderSummary) => void
+  onAmend?: (po: PurchaseOrderSummary) => void
   onViewReceipts?: (po: PurchaseOrderSummary) => void
   onViewPo?: (po: PurchaseOrderSummary) => void
   onDownload?: (po: PurchaseOrderSummary) => void
@@ -182,6 +185,7 @@ export function PoDetailModal({
   canReceive,
   canClose,
   canEdit,
+  canAmend,
   showPrices = false,
   onApprove,
   onCancel,
@@ -189,6 +193,7 @@ export function PoDetailModal({
   onReceive,
   onCloseOrder,
   onEdit,
+  onAmend,
   onViewReceipts,
   onViewPo,
   onDownload,
@@ -620,6 +625,14 @@ export function PoDetailModal({
             icon={<Pencil className={icon} />}
             label="Edit"
             onClick={() => onEdit?.(po)}
+          />
+        )}
+
+        {canAmend && isAmendable(po.status) && (
+          <OutlineBtn
+            icon={<Pencil className={icon} />}
+            label="Amend"
+            onClick={() => onAmend?.(po)}
           />
         )}
 

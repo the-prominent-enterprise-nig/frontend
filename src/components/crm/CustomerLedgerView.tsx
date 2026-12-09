@@ -21,6 +21,7 @@ import {
 } from '@/src/components/crm/LedgerParts'
 import SearchableSelect from '@/src/components/ui/SearchableSelect'
 import LedgerTransactionActions from './LedgerTransactionActions'
+import WithholdingTaxPanel from './WithholdingTaxPanel'
 import {
   buildCashSaleLedgerHtml,
   buildCustomerLedgerHtml,
@@ -328,6 +329,16 @@ export default function CustomerLedgerView({
           />
         )}
 
+        {/* Docket #122 — a cash sale the customer withheld tax from: what was
+            withheld and the BIR 2307, with the Branch cashier's "2307 received".
+            Nothing shows for a sale that carried no withholding. */}
+        {selectedTransaction?.kind === 'cash' && selectedTransaction.saleId && (
+          <WithholdingTaxPanel
+            key={selectedTransaction.saleId}
+            saleId={selectedTransaction.saleId}
+          />
+        )}
+
         {loading || accountPending ? (
           <div className="mt-6 text-center text-gray-500">Loading…</div>
         ) : error || !ledger ? (
@@ -366,6 +377,10 @@ export default function CustomerLedgerView({
                 { label: 'Total Billed', value: fmtMoney(ledger.totals.totalBilled) },
                 { label: 'Total Paid', value: fmtMoney(ledger.totals.totalPaid) },
                 { label: 'Total Rebates', value: fmtMoney(ledger.totals.totalRebates) },
+                // Shown only when a coupon was used, like Financed (TPF) below.
+                ...((ledger.totals.totalVipCoupons ?? 0) > 0
+                  ? [{ label: 'VIP Coupons', value: fmtMoney(ledger.totals.totalVipCoupons ?? 0) }]
+                  : []),
                 // Settled by a TPF partner, not by the customer — shown only
                 // when there is any, so a customer with no TPF purchase keeps
                 // the original four figures.

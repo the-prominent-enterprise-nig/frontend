@@ -96,7 +96,7 @@ export default function CreateUdsModal({
     defaultValues,
   })
 
-  const { fields, append, remove } = useFieldArray({ control, name: 'lines' })
+  const { fields, prepend, remove } = useFieldArray({ control, name: 'lines' })
   const reason = watch('reason')
   const providerId = watch('repairProviderId')
   const providerOptions = toProviderOptions(supplierOptions)
@@ -300,7 +300,7 @@ export default function CreateUdsModal({
               <h3 className="text-sm font-semibold text-zinc-800">Units</h3>
               <button
                 type="button"
-                onClick={() => append({ serialNumberId: '', issueReason: '', notes: '' })}
+                onClick={() => prepend({ serialNumberId: '', issueReason: '', notes: '' })}
                 className="flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium text-prominent-purple-700 hover:bg-prominent-purple-50"
               >
                 <Plus className="h-3.5 w-3.5" />
