@@ -54,6 +54,8 @@ export async function receiveTransfer(
       correctedSerialNumber: line.correctedSerialNumber || undefined,
       replacementSerialNumberId: line.replacementSerialNumberId || undefined,
       correctionReason: line.correctionReason || undefined,
+      notDelivered:
+        line.notDelivered && line.quantityReceived < line.dispatchedQty ? true : undefined,
     })),
     extraLines: [
       ...(parsed.data.extraLines ?? []).map((line) => ({
@@ -85,10 +87,16 @@ export async function receiveTransfer(
 
   revalidatePath('/inventory/transfers')
 
+  const notDelivered = parsed.data.lines.reduce(
+    (sum, l) => sum + (l.notDelivered ? l.dispatchedQty - l.quantityReceived : 0),
+    0
+  )
   const message =
     result.data?.status === 'partially_received'
-      ? 'Transfer partially received — discrepancy recorded, stock added only for received quantities'
-      : 'Transfer received — stock added to destination branch'
+      ? 'Transfer partially received — the units still coming stay open to receive later'
+      : notDelivered > 0
+        ? `Transfer received — ${notDelivered} not-delivered ${notDelivered === 1 ? 'unit is' : 'units are'} back at the source`
+        : 'Transfer received — stock added to destination branch'
 
   // Scenario 50 — the RR this call just issued, so the receiver can jump
   // straight to it without a second lookup.
