@@ -377,6 +377,10 @@ export default function CustomerLedgerView({
                 { label: 'Total Billed', value: fmtMoney(ledger.totals.totalBilled) },
                 { label: 'Total Paid', value: fmtMoney(ledger.totals.totalPaid) },
                 { label: 'Total Rebates', value: fmtMoney(ledger.totals.totalRebates) },
+                // Shown only when a coupon was used, like Financed (TPF) below.
+                ...((ledger.totals.totalVipCoupons ?? 0) > 0
+                  ? [{ label: 'VIP Coupons', value: fmtMoney(ledger.totals.totalVipCoupons ?? 0) }]
+                  : []),
                 // Settled by a TPF partner, not by the customer — shown only
                 // when there is any, so a customer with no TPF purchase keeps
                 // the original four figures.

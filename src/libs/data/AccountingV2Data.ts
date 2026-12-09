@@ -440,6 +440,8 @@ export interface ArTenderInput {
 
 export interface RecordArPaymentInput {
   amount: number
+  /** Docket NIG #123 — a VIP coupon taken off one monthly due. */
+  vipCouponSerial?: string
   paymentDate: string
   /** Collections override: judge rebate/penalty as of this earlier day; the receipt keeps paymentDate. */
   assessedAsOf?: string
@@ -622,6 +624,8 @@ export interface BulkPayInstallmentLineInput {
 
 export interface BulkRecordArPaymentInput {
   lines: BulkPayInstallmentLineInput[]
+  /** Docket NIG #123 — comes off the due in lines[0]. */
+  vipCouponSerial?: string
   paymentDate: string
   /** Collections override: judge rebate/penalty as of this earlier day; the receipt keeps paymentDate. */
   assessedAsOf?: string

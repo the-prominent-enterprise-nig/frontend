@@ -86,6 +86,44 @@ type Props<T extends FinancingScopedFormValues> = {
 // shown here can never drift from what an actual sale would compute — see
 // CreditApplicationService.resolveFinancing() for the equivalent
 // server-side snapshot taken at submit time.
+/** Docket NIG #105 — the figures of a typed plan, as typed: nothing here is
+ * priced from the term's factor rate or the rate card. */
+function TypedPlanBreakdown({
+  total,
+  downPayment,
+  monthly,
+  termMonths,
+}: {
+  total: number
+  downPayment: number
+  monthly: number
+  termMonths?: number
+}) {
+  if (!termMonths || monthly <= 0) {
+    return <p className="mt-2 text-xs text-zinc-400">Enter the monthly installment.</p>
+  }
+  const pnv = Math.round(monthly * termMonths * 100) / 100
+  const rows: [string, number][] = [
+    ['Amount financed', Math.max(total - downPayment, 0)],
+    [`Monthly installment × ${termMonths} mo.`, monthly],
+    ['PNV (monthly x term)', pnv],
+  ]
+  return (
+    <div className="mt-2 space-y-1 border-t border-zinc-100 pt-2">
+      {rows.map(([label, value]) => (
+        <div key={label} className="flex items-center justify-between text-xs">
+          <span className="text-zinc-500">{label}</span>
+          <span className="text-zinc-700">{formatPeso(value)}</span>
+        </div>
+      ))}
+      <div className="flex items-center justify-between text-sm font-semibold">
+        <span className="text-zinc-700">Total price</span>
+        <span className="text-prominent-purple-700">{formatPeso(pnv + downPayment)}</span>
+      </div>
+    </div>
+  )
+}
+
 export function CreditApplicationFinancingFields<T extends FinancingScopedFormValues>({
   control,
   setValue,
@@ -95,8 +133,16 @@ export function CreditApplicationFinancingFields<T extends FinancingScopedFormVa
   branchId,
 }: Props<T>) {
   const items = useWatch({ control, name: 'items' as Path<T> }) as
-    | { itemId?: string; estimatedPrice?: number; priceOverridden?: boolean }[]
+    | {
+        itemId?: string
+        estimatedPrice?: number
+        priceOverridden?: boolean
+        overridePrice?: boolean
+        customPrice?: string
+      }[]
     | undefined
+  // Docket NIG #105 — a price typed on the application stands in for the list's.
+  const anyCustomPrice = (items ?? []).some((i) => i?.overridePrice === true)
   // Nov UAT — an item priced by override at the till (one is enough, of any
   // number). It lets the down payment be 0, and it frees the amount from the
   // rate card's own figure: the price was negotiated, so the card no longer
@@ -206,17 +252,21 @@ export function CreditApplicationFinancingFields<T extends FinancingScopedFormVa
   // they had never been priced from a list at all. Worse, it showed a figure
   // the server now refuses outright (Scenario 64 item 21), so the form
   // promised a price the submit could not honour.
-  const estimatedTotal = (items ?? []).reduce((sum, i) => {
-    const resolved = i.itemId ? resolvedItems[i.itemId] : undefined
-    return sum + (resolved ? Number(resolved.price) : 0)
-  }, 0)
+  const estimatedTotal =
+    Math.round(
+      (items ?? []).reduce((sum, i) => {
+        if (i.overridePrice) return sum + (i.itemId ? Number(i.customPrice) || 0 : 0)
+        const resolved = i.itemId ? resolvedItems[i.itemId] : undefined
+        return sum + (resolved ? Number(resolved.price) : 0)
+      }, 0) * 100
+    ) / 100
 
   // Counted, not named — the row's own label lives in the item field above,
   // and widening this component's generic just to read it is not worth it.
   // Only meaningful once resolution has settled.
   const unpricedCount = isResolvingPrices
     ? 0
-    : (items ?? []).filter((i) => i.itemId && !resolvedItems[i.itemId]).length
+    : (items ?? []).filter((i) => i.itemId && !i.overridePrice && !resolvedItems[i.itemId]).length
 
   // The curated per-SKU down payment, summed, when every item in the bundle
   // resolved to one — a partial mix (some items curated, some not) falls
@@ -226,7 +276,10 @@ export function CreditApplicationFinancingFields<T extends FinancingScopedFormVa
   // Reversed 2026-10-02 (PR #199 review): the card's monthly installment is
   // calculated from the card's own down payment, so 30% down with the card's
   // monthly overcharged the customer by the difference.
-  const resolvedItemsList = itemIds.map((id) => resolvedItems[id])
+  // An item with a typed price has no rate-card row, as on the server.
+  const resolvedItemsList = (items ?? [])
+    .filter((i) => !!i.itemId)
+    .map((i) => (i.overridePrice ? null : resolvedItems[i.itemId!]))
   const allItemsCurated =
     resolvedItemsList.length > 0 &&
     resolvedItemsList.every((r) => r && r.priceListItemId && r.downPayment != null)
@@ -245,6 +298,14 @@ export function CreditApplicationFinancingFields<T extends FinancingScopedFormVa
   // Not held to the card once an item's price was overridden, or for a
   // business applicant (see above).
   const fixedDownPayment = zeroDownAllowed ? null : cardFixedDownPayment
+  // The monthly can be typed once a price is overridden, on every Price Use, as
+  // at the till. Otherwise it is calculated.
+  const typedMonthlyOffered = anyCustomPrice && !!financingTermId
+  const monthlyInput = useWatch({ control, name: 'manualMonthlyInstallment' as Path<T> }) as
+    | string
+    | undefined
+  const monthlyError = (errors.manualMonthlyInstallment as { message?: string } | undefined)
+    ?.message
   // A single item is previewed from its own rate-card row. A bundle sends
   // every item's row and the server sums their monthly installments and PPD
   // rebates (FinancingTermsService.preview), the same all-or-nothing rule
@@ -282,6 +343,22 @@ export function CreditApplicationFinancingFields<T extends FinancingScopedFormVa
       shouldDirty: false,
     })
   }, [estimatedTotal, fixedDownPayment, setValue])
+  useEffect(() => {
+    setValue('typedMonthlyOffered' as Path<T>, typedMonthlyOffered as never, { shouldDirty: false })
+    setValue(
+      'termMonths' as Path<T>,
+      financingTerms.find((t) => t.id === financingTermId)?.termMonths as never,
+      { shouldDirty: false }
+    )
+  }, [typedMonthlyOffered, financingTerms, financingTermId, setValue])
+  // Checked as typed, like the down payment below — once something is there.
+  useEffect(() => {
+    if (!typedMonthlyOffered || !monthlyInput?.trim()) return
+    const timer = setTimeout(() => {
+      void trigger('manualMonthlyInstallment' as Path<T>)
+    }, 400)
+    return () => clearTimeout(timer)
+  }, [monthlyInput, downPaymentInput, estimatedTotal, typedMonthlyOffered, trigger])
 
   // Seed Down Payment with the curated rate-card down payment when the
   // whole bundle resolved to one (real NIG rate card figure, e.g. ₱3,590 —
@@ -601,6 +678,30 @@ export function CreditApplicationFinancingFields<T extends FinancingScopedFormVa
         </div>
       )}
 
+      {typedMonthlyOffered && (
+        <div>
+          <label className="mb-1 block text-xs font-medium text-zinc-600">
+            Monthly Installment <span className="text-red-500">*</span>
+          </label>
+          <Controller
+            name={'manualMonthlyInstallment' as Path<T>}
+            control={control}
+            render={({ field }) => (
+              <input
+                {...field}
+                value={(field.value as string | undefined) ?? ''}
+                data-testid="manual-monthly-input"
+                type="text"
+                inputMode="decimal"
+                placeholder="0.00"
+                className={fieldClass}
+              />
+            )}
+          />
+          {monthlyError && <p className="mt-1 text-xs text-red-600">{monthlyError}</p>}
+        </div>
+      )}
+
       {/* Live value breakdown — the "both customer and collector are aware
           of the value" requirement: visible before anything is submitted,
           not just recoverable later from the detail page. */}
@@ -622,11 +723,19 @@ export function CreditApplicationFinancingFields<T extends FinancingScopedFormVa
             {unpricedCount === 1 ? 'An item is' : `${unpricedCount} items are`} not on an active
             price list for{' '}
             {selectedPriceUse ? `“${selectedPriceUse.name}”` : 'the default price list'} — price
-            {unpricedCount === 1 ? ' it' : ' them'} in Inventory, or choose a different Price Use.
-            Submitting will be rejected until then.
+            {unpricedCount === 1 ? ' it' : ' them'} in Inventory, choose a different Price Use, or
+            tick Override price. Submitting will be rejected until then.
           </p>
         )}
-        {financingTermId &&
+        {typedMonthlyOffered ? (
+          <TypedPlanBreakdown
+            total={estimatedTotal}
+            downPayment={parseFloat(downPaymentInput ?? '') || 0}
+            monthly={parseFloat(monthlyInput ?? '') || 0}
+            termMonths={selectedTerm?.termMonths}
+          />
+        ) : (
+          financingTermId &&
           (previewLoading ? (
             <div className="mt-2 flex items-center gap-2 text-xs text-zinc-400">
               <Loader2 className="h-3 w-3 animate-spin" /> Computing…
@@ -667,7 +776,8 @@ export function CreditApplicationFinancingFields<T extends FinancingScopedFormVa
             </div>
           ) : (
             <p className="mt-2 text-xs text-zinc-400">Enter a down payment to see the schedule.</p>
-          ))}
+          ))
+        )}
       </div>
     </div>
   )

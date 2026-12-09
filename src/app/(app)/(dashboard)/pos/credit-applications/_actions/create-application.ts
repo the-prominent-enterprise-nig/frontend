@@ -45,14 +45,25 @@ export async function createCreditApplication(
     // number AND lost its priceListItemId, which is what the curated down
     // payment and the rate-card instalment figures hang off. estimatedPrice
     // stays in the form for the on-screen financing preview only.
-    items: parsed.data.items.map(({ itemId, serialNumberId, priceOverridden }) => ({
-      itemId,
-      // Scenario 64 item 28 — remembered, not reserved. See the DTO.
-      ...(serialNumberId ? { serialNumberId } : {}),
-      // Nov UAT — the cart said this item's price was overridden. Only a true
-      // is sent; it is what lets the down payment be 0.
-      ...(priceOverridden ? { priceOverridden: true } : {}),
-    })),
+    items: parsed.data.items.map(
+      ({ itemId, serialNumberId, priceOverridden, overridePrice, customPrice }) => ({
+        itemId,
+        // Scenario 64 item 28 — remembered, not reserved. See the DTO.
+        ...(serialNumberId ? { serialNumberId } : {}),
+        // Nov UAT — the cart said this item's price was overridden. Only a true
+        // is sent; it is what lets the down payment be 0.
+        ...(priceOverridden ? { priceOverridden: true } : {}),
+        // Docket NIG #105 — the override price replaces the price list's.
+        ...(overridePrice && customPrice ? { customPrice: Number(customPrice) } : {}),
+      })
+    ),
+    manualMonthlyInstallment:
+      parsed.data.manualMonthlyInstallment && parsed.data.items.some((i) => i.overridePrice)
+        ? Number(parsed.data.manualMonthlyInstallment)
+        : undefined,
+    // Form-only figures behind the checks — not API fields.
+    typedMonthlyOffered: undefined,
+    termMonths: undefined,
     // Scenario 64 item 27. Rows are added as needed rather than being three
     // fixed slots, so `position` is renumbered over the FILLED rows: blanks
     // are dropped first, then 1..n. Numbering over the form's own indices

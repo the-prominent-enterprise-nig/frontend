@@ -43,6 +43,7 @@ import {
   isDueOpen,
   sumDuesPaid,
 } from '@/src/libs/pos/installment-dues'
+import CrmLogSection from './CrmLogSection'
 
 // One row per SALE — one Sales Invoice No. — however many items are on it
 // (client request, 2026-10-11). The earlier one-row-per-item list split a
@@ -600,6 +601,10 @@ export default function Customer360({
             </>
           )}
         </section>
+      </div>
+
+      <div className="mt-4">
+        <CrmLogSection customerId={id} />
       </div>
 
       <div className="mt-4">

@@ -14,6 +14,7 @@ import {
 import { useMe } from '@/src/hooks/useMe'
 import { hasPermission } from '@/src/hooks/usePermission'
 import { installmentAccountsApi } from '@/src/libs/api/crm'
+import { vipCouponCredits } from '@/src/libs/data/VipCouponData'
 import { fmtDate, fmtMoney } from '@/src/libs/data/AccountingV2Data'
 import { ledgerScheme } from '@/src/libs/format/ledgerScheme'
 import { CRM_PERMISSIONS } from '@/src/libs/guards/crm-permissions'
@@ -210,6 +211,9 @@ export function InstallmentLedgerBody({
           { label: 'Total Payments', value: fmtMoney(ledger.account.totalPayments) },
           { label: 'Total Billing', value: fmtMoney(ledger.account.totalBilling) },
           { label: 'Total Rebates', value: fmtMoney(ledger.account.totalRebates) },
+          ...(vipCouponCredits(ledger.rows) > 0
+            ? [{ label: 'VIP Coupons', value: fmtMoney(vipCouponCredits(ledger.rows)) }]
+            : []),
         ]}
       />
 

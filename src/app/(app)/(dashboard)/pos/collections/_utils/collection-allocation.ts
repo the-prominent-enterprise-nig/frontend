@@ -29,6 +29,9 @@ export interface AllocationLine {
   rebateAmount: number
   /** The due is 15+ days late and its penalty checkbox is on. */
   penaltyApplies: boolean
+  /** Docket NIG #123 — a VIP coupon on this due: like the rebate, it settles
+   * part of it without being cash. */
+  couponAmount?: number
 }
 
 /**
@@ -50,11 +53,13 @@ export function allocateCash<T extends AllocationLine>(
 ): (T & { amount: number; penaltyAmount: number })[] {
   let remaining = Math.max(r2(totalCash), 0)
   return lines.map((entry, i) => {
-    const { outstanding, rebateAmount, penaltyApplies } = entry
+    const { outstanding, rebateAmount, penaltyApplies, couponAmount = 0 } = entry
     const isLast = i === lines.length - 1
-    const needed = Math.max(r2(outstanding - rebateAmount), 0)
+    const needed = Math.max(r2(outstanding - rebateAmount - couponAmount), 0)
     const penaltyFor = (amount: number) =>
-      penaltyApplies ? penaltyOn(Math.min(outstanding, amount + rebateAmount + withholding)) : 0
+      penaltyApplies
+        ? penaltyOn(Math.min(outstanding, amount + rebateAmount + couponAmount + withholding))
+        : 0
 
     let amount: number
     if (remaining <= 0) {
@@ -89,10 +94,13 @@ export function allocateCash<T extends AllocationLine>(
   })
 }
 
-/** The allocation settles this due in full: its cash, rebate and any tax
- * withheld reach what it still owes. */
+/** The allocation settles this due in full: its cash, rebate, coupon and any
+ * tax withheld reach what it still owes. */
 function clears(line: AllocationLine & { amount: number }, withholding: number): boolean {
-  return line.amount + line.rebateAmount + withholding >= line.outstanding - 0.004
+  return (
+    line.amount + line.rebateAmount + (line.couponAmount ?? 0) + withholding >=
+    line.outstanding - 0.004
+  )
 }
 
 /**

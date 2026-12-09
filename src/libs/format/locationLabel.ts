@@ -84,6 +84,22 @@ export function terminalPlaceId(terminal?: TerminalPlace | null): string | undef
   return terminal?.caravanBranchId ?? terminal?.branchId ?? terminal?.branch?.id ?? undefined
 }
 
+/**
+ * A sale's terminal, with the caravan it sold for. A caravan selling units
+ * out of its own stock on the host's counter (Maasin Caravan on Mabini's
+ * "Counter 1") only says so on its lines — so a line's caravan fills in when
+ * the register has none, and the sale reads as the caravan's, not the host's.
+ */
+export function saleTerminal<T extends TerminalPlace>(sale: {
+  session?: { terminal?: T | null } | null
+  lines?: { caravanBranch?: TerminalPlace['caravanBranch'] }[] | null
+}): T | undefined {
+  const terminal = sale.session?.terminal ?? undefined
+  if (!terminal || terminal.caravanBranch) return terminal
+  const lineCaravan = (sale.lines ?? []).find((l) => l.caravanBranch)?.caravanBranch
+  return lineCaravan ? { ...terminal, caravanBranch: lineCaravan } : terminal
+}
+
 /** That place's name — "Caravan · Lemery" for a caravan's terminal. */
 export function terminalPlaceName(terminal?: TerminalPlace | null): string | undefined {
   if (terminal?.caravanBranch) {

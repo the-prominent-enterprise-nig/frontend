@@ -348,6 +348,13 @@ export interface PosTransactionLine {
    * findOne only. */
   priceUseName?: string | null
   priceUseTypeId?: string | null
+  /** A freebie or tie-up — a ₱0 line given with a sold item. */
+  promoTag?: 'freebie' | 'tie_up' | null
+  /** The caravan this line's unit was sold out of. A caravan sale rung on its
+   * host's own counter is a caravan sale by this alone. The caravan's details
+   * come with the Transactions list. */
+  caravanBranchId?: string | null
+  caravanBranch?: PosTerminal['caravanBranch']
 }
 
 export interface PosPayment {
@@ -522,6 +529,11 @@ export interface PosTransaction {
    * the cart. Used to split the down payment's tendered rows across
    * schedules via addPayment's installmentScheduleId. */
   installmentSchedules?: { id: string; downPayment: number }[]
+  /** Docket NIG #123 — the VIP coupon on this sale. The amount arrives as a
+   * string (Prisma Decimal) — Number() it. */
+  vipCouponAmount?: number | string
+  vipCouponScheduleId?: string | null
+  vipCouponSerial?: { serial: string } | null
   /** Set by GET /pos/transactions/:id only: the installment account figures
    * printed beside the receipt. Null for a sale that opened no account
    * (cash, charge, partner financing). */
@@ -698,6 +710,9 @@ export interface CreateTransactionLineInput {
   manualPlan?: boolean
   manualTermMonths?: number
   manualMonthlyInstallment?: number
+  /** This line's share of the rebate (per month) typed with typed terms
+   * (Docket NIG #118). Left out = the automatic rebate. */
+  manualRebate?: number
   /** yyyy-mm-dd. */
   firstDueDate?: string
 }
@@ -799,6 +814,8 @@ export interface CreateTransactionInput {
    * type. The server works the amount out; taxBase defaults to the total net
    * of VAT. Only a plain cash sale to a business customer takes one. */
   withholdings?: { type: SaleWithholdingType; rate: number; taxBase?: number }[]
+  /** Docket NIG #123 — the VIP coupon serial applied to this sale. */
+  vipCouponSerial?: string
   /** Older shorthand for outputVatCode VAT-OUT-EXEMPT. */
   isTaxExempt?: boolean
   taxExemptionRef?: string
@@ -1878,6 +1895,8 @@ export interface PriceOverrideLogEntry {
   downPayment: number | null
   termMonths: number | null
   monthlyInstallment: number | null
+  /** A typed plan's rebate per month, this line's share (Docket NIG #118). */
+  rebate: number | null
   firstDueDate: string | null
   reason: { id: string; name: string } | null
   note: string | null

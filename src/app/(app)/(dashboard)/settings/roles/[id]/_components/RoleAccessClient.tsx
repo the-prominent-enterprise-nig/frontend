@@ -14,6 +14,7 @@ import { ensureOwnBranchPettyCashLimit } from '@/src/app/(app)/(dashboard)/setti
 import ModuleAccessList from '@/src/components/settings/ModuleAccessList'
 import { type AccessMap } from '@/src/components/settings/module-map'
 import AdvancedPermissionsSection from '@/src/components/settings/AdvancedPermissionsSection'
+import PermissionSearch from '@/src/components/settings/PermissionSearch'
 import UnsavedChangesModal from '@/src/components/settings/UnsavedChangesModal'
 import HomePageField from '@/src/components/settings/HomePageField'
 import { showToast } from '@/src/components/ui/toast'
@@ -320,6 +321,12 @@ export default function RoleAccessClient({
               />
             </div>
           </section>
+
+          <PermissionSearch
+            availablePermissions={availablePermissions}
+            selected={selected}
+            onChange={setSelected}
+          />
 
           <section className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-[0_1px_2px_0_rgba(0,0,0,0.03),0_2px_8px_-2px_rgba(0,0,0,0.06)]">
             <div className="border-b border-zinc-100 px-6 py-4">

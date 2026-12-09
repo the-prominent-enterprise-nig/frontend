@@ -196,6 +196,9 @@ export default function CreditApplicationDetail({
         serialNumberId: i.serialNumberId ?? undefined,
         // Nov UAT — kept through an edit; it is what lets a ₱0 down payment stand.
         priceOverridden: i.priceOverridden === true ? true : undefined,
+        // Docket NIG #105 — a typed override price comes back ticked.
+        overridePrice: i.customPrice != null,
+        customPrice: i.customPrice != null ? String(Number(i.customPrice)) : '',
         serialNumberLabel: i.serialNumber?.serialNumber,
         isSerialTracked: i.item?.isSerialTracked === true,
       })),
@@ -207,6 +210,10 @@ export default function CreditApplicationDetail({
       priceUseTypeId: application.priceUseTypeId ?? '',
       financingTermId: application.financingTermId ?? '',
       downPayment: application.downPayment != null ? String(application.downPayment) : '',
+      manualMonthlyInstallment:
+        application.manualMonthlyInstallment != null
+          ? String(Number(application.manualMonthlyInstallment))
+          : '',
       // The two paper-record figures the client wants correctable after
       // intake. A date column comes back as a full timestamp; the date input
       // wants its yyyy-mm-dd.
@@ -234,6 +241,7 @@ export default function CreditApplicationDetail({
       priceUseTypeId: data.priceUseTypeId || undefined,
       financingTermId: data.financingTermId || undefined,
       downPayment: data.downPayment || undefined,
+      manualMonthlyInstallment: data.typedMonthlyOffered ? data.manualMonthlyInstallment : '',
       // applicantCustomerType (seeded above) goes along: the action re-runs
       // the ₱0 down check (Docket #48) and drops it before the API call — the
       // applicant's type is the customer's, not the application's.
@@ -1028,7 +1036,12 @@ export default function CreditApplicationDetail({
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-zinc-500">Monthly Installment</dt>
+                  <dt className="text-zinc-500">
+                    Monthly Installment
+                    {application.manualMonthlyInstallment != null && (
+                      <span className="text-zinc-400"> (typed)</span>
+                    )}
+                  </dt>
                   <dd className="mt-0.5 text-zinc-900">
                     ₱
                     {Number(application.monthlyInstallment ?? 0).toLocaleString('en-PH', {
