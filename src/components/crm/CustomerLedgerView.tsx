@@ -329,15 +329,16 @@ export default function CustomerLedgerView({
           />
         )}
 
-        {/* Docket #122 — a cash sale the customer withheld tax from: what was
-            withheld and the BIR 2307, with the Branch cashier's "2307 received".
-            Nothing shows for a sale that carried no withholding. */}
-        {selectedTransaction?.kind === 'cash' && selectedTransaction.saleId && (
-          <WithholdingTaxPanel
-            key={selectedTransaction.saleId}
-            saleId={selectedTransaction.saleId}
-          />
-        )}
+        {/* Docket #122 — a cash or installment sale the customer withheld tax
+            from: what was withheld and the BIR 2307, with the Branch cashier's
+            "2307 received". Nothing shows for a sale that carried none. */}
+        {(selectedTransaction?.kind === 'cash' || selectedTransaction?.kind === 'inhouse') &&
+          selectedTransaction.saleId && (
+            <WithholdingTaxPanel
+              key={selectedTransaction.saleId}
+              saleId={selectedTransaction.saleId}
+            />
+          )}
 
         {loading || accountPending ? (
           <div className="mt-6 text-center text-gray-500">Loading…</div>

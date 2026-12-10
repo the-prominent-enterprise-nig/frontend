@@ -42,6 +42,8 @@ type Fixtures = {
   priceListId: string
   branchId: string
   termId: string
+  /** Docket NIG #116 — a typed price needs a reason (and a note). */
+  reasonId: string
 }
 
 let fx: Fixtures
@@ -132,8 +134,30 @@ async function createFixtures(request: APIRequestContext): Promise<Fixtures> {
     priceListId: priceList.id as string,
     branchId,
     termId: terms.find((t) => t.termMonths === 12)!.id,
+    reasonId: (
+      (await (
+        await request.get('/api/pos/override-reasons', { params: { activeOnly: 'true' } })
+      ).json()) as { id: string }[]
+    )[0].id,
   }
 }
+
+/** Docket NIG #116 — the item row's "Override price": type the price, Apply. */
+async function overrideTo(page: Page, price: number): Promise<void> {
+  const button = page.getByTestId('credit-application-override-button-0')
+  if (await button.count()) await button.click()
+  else
+    await page
+      .getByTestId('credit-application-override-price-0')
+      .getByRole('button', { name: 'Change' })
+      .click()
+  const editor = page.getByTestId('credit-application-override-editor-0')
+  await editor.getByLabel('Override price').fill(String(price))
+  await editor.getByRole('button', { name: 'Apply' }).click()
+}
+
+/** The item row once overridden reads the typed price. */
+const overriddenRow = (page: Page) => page.getByTestId('credit-application-override-price-0')
 
 async function ensureOpenSession(request: APIRequestContext, branchId: string): Promise<void> {
   const terminals = (await (
@@ -179,6 +203,7 @@ async function approvedApplication(
         applicantCustomerId: customerId,
         priceUseTypeId: custom ? fx.unlistedUseId : fx.listedUseId,
         items: [{ itemId: fx.itemId, ...(custom ? { customPrice: CUSTOM_PRICE } : {}) }],
+        ...(custom ? { overrideReasonId: fx.reasonId, overrideNote: 'E2E override' } : {}),
         financingTermId: fx.termId,
         downPayment: custom ? DOWN : 2000,
         ...(custom ? { manualMonthlyInstallment: MONTHLY, firstDueDate: inDays(30) } : {}),
@@ -293,14 +318,18 @@ test.describe('Docket NIG #105 — override price on a credit application', () =
       fx.itemName
     )
 
-    await openCustomSelect(page.getByRole('combobox', { name: 'WIP' }))
+    // Docket NIG #116 — a new application no longer starts on WIP (CR-BR, else
+    // the item's lowest in-house price), so the box is found by its test id.
+    await openCustomSelect(page.getByTestId('price-use-select'))
     await page.getByRole('option', { name: fx.unlistedUseName }).click()
     await openCustomSelect(page.getByRole('combobox', { name: 'Select a term' }))
     await page.getByRole('option', { name: '12 months' }).first().click()
     await expect(page.getByText(/not on an active\s+price list/)).toBeVisible()
 
-    await page.getByTestId('override-price-toggle').check()
-    await page.getByTestId('custom-price-input').fill(String(CUSTOM_PRICE))
+    await overrideTo(page, CUSTOM_PRICE)
+    // Docket NIG #116 — and say why.
+    await page.locator('#override-reason').selectOption(fx.reasonId)
+    await page.locator('#override-note').fill('E2E override')
     await expect(page.getByText(/not on an active\s+price list/)).toHaveCount(0)
     await page.locator('input[name="downPayment"]').fill(String(DOWN))
 
@@ -402,8 +431,7 @@ test.describe('Docket NIG #105 — override price on a credit application', () =
 
     await page.getByRole('button', { name: 'New credit application' }).click()
     await expect(page).toHaveURL(/\/pos\/credit-applications\/new/, { timeout: 30_000 })
-    await expect(page.getByTestId('override-price-toggle')).toBeChecked({ timeout: 15_000 })
-    await expect(page.getByTestId('custom-price-input')).toHaveValue(String(CUSTOM_PRICE))
+    await expect(overriddenRow(page)).toContainText(peso(CUSTOM_PRICE), { timeout: 15_000 })
   })
 
   test('CAP-F05: "Continue to sale" builds the cart at the override price', async ({ page }) => {
@@ -433,6 +461,8 @@ test.describe('Docket NIG #105 — override price on a credit application', () =
           applicantCustomerId: customer.id,
           priceUseTypeId: fx.unlistedUseId,
           items: [{ itemId: fx.itemId, customPrice: CUSTOM_PRICE }],
+          overrideReasonId: fx.reasonId,
+          overrideNote: 'E2E override',
           financingTermId: fx.termId,
           downPayment: DOWN,
           manualMonthlyInstallment: MONTHLY,
@@ -441,14 +471,15 @@ test.describe('Docket NIG #105 — override price on a credit application', () =
     )
     await gotoReady(page, `/pos/credit-applications/${draft.id}`)
     await page.getByRole('button', { name: 'Edit', exact: true }).click()
-    await expect(page.getByTestId('override-price-toggle')).toBeChecked({ timeout: 10_000 })
-    await expect(page.getByTestId('custom-price-input')).toHaveValue(String(CUSTOM_PRICE))
+    await expect(overriddenRow(page)).toContainText(peso(CUSTOM_PRICE), { timeout: 10_000 })
     await expect(page.getByTestId('manual-monthly-input')).toHaveValue(String(MONTHLY))
 
-    await page.getByTestId('custom-price-input').fill('26000')
+    await overrideTo(page, 26000)
     await page.getByTestId('manual-monthly-input').fill('1500')
     await page.getByRole('button', { name: /^Save/ }).click()
-    await expect(page.getByTestId('override-price-toggle')).toHaveCount(0, { timeout: 20_000 })
+    await expect(page.getByRole('button', { name: 'Save Changes' })).toHaveCount(0, {
+      timeout: 20_000,
+    })
 
     const saved = await (await page.request.get(`/api/credit/applications/${draft.id}`)).json()
     expect(Number(saved.requestedAmount)).toBe(26000)

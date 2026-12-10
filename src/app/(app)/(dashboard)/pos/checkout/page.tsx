@@ -174,6 +174,7 @@ import {
   withholdingEligible,
   withholdingLineLabel,
   withholdingPayload,
+  placeWithholding,
   type ResolvedWithholding,
   type WithholdingRow,
 } from './_utils/withholding'
@@ -289,6 +290,10 @@ interface LookupItem {
   /** The item's Type, from GET /pos/catalog (Nov UAT #28 — an override names it). */
   itemType?: { id: string; name: string } | null
   modelNumber?: string | null
+  /** Docket NIG #116 — from GET /pos/catalog: the Price Use a new line on this
+   * item starts on (CR-BR, else its lowest in-house price). null: no price
+   * list prices it. */
+  defaultPriceUseTypeId?: string | null
 }
 
 interface CartLine {
@@ -1363,6 +1368,11 @@ export default function CheckoutPage() {
     /** itemId -> the unit this application remembered, when that serial is
      *  still in stock. Empty when there is nothing reusable. */
     rememberedSerials?: Map<string, { id: string; label: string }>
+    /** Docket NIG #116 — the application carries a typed price (Docket NIG
+     *  #105 puts it on the line); its reason and note go to the sale. */
+    hasTypedPrice?: boolean
+    overrideReasonId?: string | null
+    overrideNote?: string | null
   } | null>(null)
   /** The application whose lines have already been put in the cart. Survives
    *  re-renders, unlike the state above, which is what makes it the guard. */
@@ -2633,15 +2643,17 @@ export default function CheckoutPage() {
   // Number, one payment method, one balance. It's split back out only when
   // posting against each installment schedule at submit time (see
   // regularTenderTarget in handleConfirm), not in the UI.
-  // Docket NIG #121 — withholding is for a plain cash sale to a business
-  // customer, made online (the same cases the server accepts). What the
-  // customer withholds is not handed over, so it comes off what is collected
-  // here; the invoice total (totalAmount) stays gross. withheldTotal is 0
-  // while the card is off, ineligible, or has a problem to fix.
+  // Docket NIG #121 — withholding is for a cash or in-house installment sale to
+  // a business customer, made online (the same cases the server accepts). What
+  // the customer withholds is not handed over, so it comes off what is
+  // collected here — the down payment on an installment sale; the invoice total
+  // (totalAmount) stays gross. withheldTotal is 0 while the card is off,
+  // ineligible, or has a problem to fix.
   const whtEligible = withholdingEligible({
     saleMode,
     customerType: selectedCustomer?.customerType,
     cartLineModes: cart.map((l) => l.invoiceType),
+    hasTpfLine: tpfInstallmentCartLines.length > 0,
     xDeal: xDealActive,
     employeeApplianceLoan: employeeApplianceLoanActive,
     alreadyCreated: !!fromTab?.posTransactionId,
@@ -2650,13 +2662,13 @@ export default function CheckoutPage() {
   const whtVatInTotal = subtotal > 0 ? round2Wht((taxTotal * totalAmount) / subtotal) : 0
   const whtDefaultBase = defaultWithholdingBase(totalAmount, whtVatInTotal, isTaxExempt)
   const whtActive = whtEligible && hasWht
-  const whtResult = whtActive
+  const whtResolved = whtActive
     ? resolveWithholdings(whtRows, totalAmount, whtDefaultBase)
     : { entries: [], withheld: 0, issues: [] as string[] }
-  const withheldTotal = whtResult.withheld
   // The card is cleared the moment the sale stops qualifying — the customer
-  // switched to a non-business one, a line went installment, an X-Deal was
-  // ticked — so nothing withheld is carried onto a sale that cannot take it.
+  // switched to a non-business one, a line went to charge or a financing
+  // partner, an X-Deal was ticked — so nothing withheld is carried onto a sale
+  // that cannot take it.
   useEffect(() => {
     if (!whtEligible && (hasWht || whtRows.length > 0)) {
       setHasWht(false)
@@ -2682,7 +2694,12 @@ export default function CheckoutPage() {
   const couponTarget = appliedCoupon
     ? checkoutCouponTarget(appliedCoupon, {
         total: totalAmount,
-        cashDue: Math.round((cashLinesTotal - withheldTotal) * 100) / 100,
+        // Withholding only comes off the cash lines when they cover it (see
+        // placeWithholding); otherwise they are all there for the coupon.
+        cashDue:
+          inhouseInstallmentCartLines.length === 0 || cashLinesTotal > whtResolved.withheld
+            ? Math.round((cashLinesTotal - whtResolved.withheld) * 100) / 100
+            : cashLinesTotal,
         downPayment: installmentDownPaymentsTotal,
       })
     : null
@@ -2691,11 +2708,29 @@ export default function CheckoutPage() {
   const couponOnCash = couponUse?.usage === 'cash_sale' ? couponUse.amount : 0
   const couponOnDownPayment = couponUse?.usage === 'down_payment' ? couponUse.amount : 0
   const couponTotal = couponOnCash + couponOnDownPayment
+  // Docket NIG #121 — after the coupon, which takes its share first.
+  const whtPlacement = placeWithholding({
+    withheld: whtResolved.withheld,
+    cashDue: cashLinesTotal - couponOnCash,
+    downPayment: installmentDownPaymentsTotal - couponOnDownPayment,
+    hasInstallment: inhouseInstallmentCartLines.length > 0,
+  })
+  const whtResult = whtPlacement.issue
+    ? { entries: [], withheld: 0, issues: [whtPlacement.issue] }
+    : whtResolved
+  const withheldTotal = whtResult.withheld
   const regularTenderTarget =
-    Math.round((cashLinesTotal - withheldTotal - couponOnCash + tpfCollectedAtRegister) * 100) / 100
+    Math.round(
+      (cashLinesTotal - whtPlacement.onCash - couponOnCash + tpfCollectedAtRegister) * 100
+    ) / 100
   const tenderTarget =
-    Math.round((regularTenderTarget + installmentDownPaymentsTotal - couponOnDownPayment) * 100) /
-    100
+    Math.round(
+      (regularTenderTarget +
+        installmentDownPaymentsTotal -
+        couponOnDownPayment -
+        whtPlacement.onDownPayment) *
+        100
+    ) / 100
 
   // Docket NIG #104 — the customer's deposit, applied, pays what is due now
   // (a cash sale's total, an in-house plan's down payment) up to that and no
@@ -4059,6 +4094,14 @@ export default function CheckoutPage() {
           serialNumberLabel: l.serialNumberLabel,
           isSerialTracked: l.isSerialTracked,
         })),
+        // Docket NIG #116 — the sale's override reason and note explain the
+        // price carried above.
+        ...(inhouseInstallmentCartLines.some((l) => l.priceOverridden)
+          ? {
+              overrideReasonId: exceptionReasonId || undefined,
+              overrideNote: exceptionNote.trim() || undefined,
+            }
+          : {}),
       })
     )
     const params = new URLSearchParams({
@@ -4134,6 +4177,9 @@ export default function CheckoutPage() {
         // when that serial is STILL in stock, since nothing reserved it and it
         // may have been sold, transferred or written off while the application
         // waited for approval.
+        // Docket NIG #116 — a price typed on the application (Docket NIG #105
+        // puts it on the line when the application is picked).
+        const hasTypedPrice = approved.some((line) => line.customPrice != null)
         const rememberedSerials = new Map<string, { id: string; label: string }>()
         for (const line of approved) {
           const sn = line.serialNumber
@@ -4199,6 +4245,9 @@ export default function CheckoutPage() {
           expectedLines: found.length,
           priceUseTypeId: approvedPriceUseTypeId,
           rememberedSerials,
+          hasTypedPrice,
+          overrideReasonId: application?.overrideReason?.id ?? null,
+          overrideNote: application?.overrideNote ?? null,
         })
       } catch (e) {
         // Without this the arrival died silently. An unhandled rejection in a
@@ -4257,6 +4306,18 @@ export default function CheckoutPage() {
       setLinePriceUseTypeId(lineIds, arrivingCreditApplication.priceUseTypeId)
     }
     setLineInvoiceType(lineIds, 'installment')
+    // Docket NIG #116 — the price typed on the application is an override on
+    // the line (Docket NIG #105 puts it there); its reason and note go to the
+    // sale unless the cashier already gave one. The Price Override Log shows
+    // it as set on the application.
+    if (arrivingCreditApplication.hasTypedPrice) {
+      if (!exceptionReasonId && arrivingCreditApplication.overrideReasonId) {
+        setExceptionReasonId(arrivingCreditApplication.overrideReasonId)
+      }
+      if (!exceptionNote.trim() && arrivingCreditApplication.overrideNote) {
+        setExceptionNote(arrivingCreditApplication.overrideNote)
+      }
+    }
     // The Cash/Installment toggle is its own state, separate
     // from the lines' invoice type — without this the lines read installment
     // while the toggle still highlights Cash.
@@ -4387,11 +4448,18 @@ export default function CheckoutPage() {
     // page's no-toast convention of just updating the visible state).
     const isReserveMode = saleMode === 'reserve'
     const lineId = crypto.randomUUID()
-    // Every new sale-mode line defaults to WIP — the cashier can switch it
-    // per line afterward. Reserve mode never resolves Price Use at all.
+    // Docket NIG #116 — every new sale-mode line starts on CR-BR, or on the
+    // item's lowest in-house price when CR-BR does not price it (the catalog
+    // says which); the cashier can switch it per line afterward. An item the
+    // catalog had no default for still starts on CR-BR, which then shows it
+    // as unpriced. Reserve mode never resolves Price Use at all.
+    const crbrTypeId = priceUseTypes.find((t) => t.name.trim().toUpperCase() === 'CR-BR')?.id
+    const catalogDefault = item.defaultPriceUseTypeId
     const defaultPriceUseTypeId = isReserveMode
       ? undefined
-      : priceUseTypes.find((t) => t.name === 'WIP')?.id
+      : catalogDefault && priceUseTypes.some((t) => t.id === catalogDefault)
+        ? catalogDefault
+        : crbrTypeId
     setCart((prev) => {
       const existing = prev.find((l) => l.itemId === item.id)
       if (existing && !isReserveMode) {
@@ -6351,10 +6419,14 @@ export default function CheckoutPage() {
         const depositBySchedule = new Map<string, number>()
         let depositToRegular = 0
         // Docket NIG #123 — the server says which down payment the coupon came
-        // off; that one takes that much less, from the deposit and from cash.
+        // off, and #121 which one any withheld tax did; that one takes that
+        // much less, from the deposit and from cash.
         const downPaymentDue = (schedule: { id: string; downPayment: number | string }) =>
           Number(schedule.downPayment) -
-          (schedule.id === txData?.vipCouponScheduleId ? Number(txData?.vipCouponAmount ?? 0) : 0)
+          (schedule.id === txData?.vipCouponScheduleId ? Number(txData?.vipCouponAmount ?? 0) : 0) -
+          (txData?.withholdings ?? [])
+            .filter((w) => w.installmentScheduleId === schedule.id)
+            .reduce((sum, w) => sum + Number(w.amount), 0)
         if (depositUsed > 0.009) {
           depositToRegular = Math.round(Math.min(depositUsed, regularTenderTarget) * 100) / 100
           let depositLeft = Math.round((depositUsed - depositToRegular) * 100) / 100
@@ -8634,15 +8706,21 @@ export default function CheckoutPage() {
                         <span>−{fmt(e.amount)}</span>
                       </div>
                     ))}
-                    <div className="flex items-baseline justify-between pt-1">
-                      <span className="text-sm font-semibold text-gray-700">Amount to collect</span>
-                      <span
-                        className="text-xl font-bold text-gray-900"
-                        data-testid="order-summary-amount-to-collect"
-                      >
-                        {fmt(round2Wht(totalWithDeliveryFee - withheldTotal))}
-                      </span>
-                    </div>
+                    {/* An installment sale collects only the down payment
+                        today, so the payment box below carries the figure. */}
+                    {inhouseInstallmentCartLines.length === 0 && (
+                      <div className="flex items-baseline justify-between pt-1">
+                        <span className="text-sm font-semibold text-gray-700">
+                          Amount to collect
+                        </span>
+                        <span
+                          className="text-xl font-bold text-gray-900"
+                          data-testid="order-summary-amount-to-collect"
+                        >
+                          {fmt(round2Wht(totalWithDeliveryFee - withheldTotal))}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -8937,8 +9015,9 @@ export default function CheckoutPage() {
                         </div>
                       )}
                       <p className="text-xs text-gray-700">
-                        The tax base starts at the total net of VAT. The customer pays the total
-                        less what is withheld; the invoice stays the full amount.
+                        {inhouseInstallmentCartLines.length === 0
+                          ? 'The tax base starts at the total net of VAT. The customer pays the total less what is withheld; the invoice stays the full amount.'
+                          : 'The tax base starts at the total net of VAT. The tax comes off the down payment; the monthly dues stay the same.'}
                       </p>
                     </div>
                   )}
@@ -9736,9 +9815,25 @@ export default function CheckoutPage() {
                       className="mb-2 space-y-0.5 border-b border-purple-200 pb-2"
                       data-testid="checkout-withholding"
                     >
-                      <div className="flex justify-between text-base text-gray-700">
-                        <span>Total</span>
-                        <span className="font-medium">{fmt(totalAmount)}</span>
+                      {/* What the "Less:" lines come off: the sale, or on an
+                          installment one what is due today. */}
+                      <div
+                        className="flex justify-between text-base text-gray-700"
+                        data-testid="checkout-withholding-gross"
+                      >
+                        {inhouseInstallmentCartLines.length === 0 ? (
+                          <>
+                            <span>Total</span>
+                            <span className="font-medium">{fmt(totalAmount)}</span>
+                          </>
+                        ) : (
+                          <>
+                            <span>{cashLinesTotal > 0 ? 'Due today' : 'Down payment'}</span>
+                            <span className="font-medium">
+                              {fmt(round2Wht(cashLinesTotal + installmentDownPaymentsTotal))}
+                            </span>
+                          </>
+                        )}
                       </div>
                       {whtResult.entries.map((e) => (
                         <div

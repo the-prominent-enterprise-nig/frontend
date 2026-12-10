@@ -35,6 +35,8 @@ export type Blocker = LineIssue & {
  * full form type: these are pure functions used by both the live checks card
  * and the submit guard, and neither should be able to reach past this. */
 export type IssueLine = {
+  /** A serial is unique per model, so duplicates are counted per item. */
+  itemId?: string
   selected: boolean
   quantityReceived: number
   isSerialTracked?: boolean
@@ -64,23 +66,24 @@ export const remainingOf = (poLine: PurchaseOrderSummary['lines'][number]): numb
   Math.max(Number(poLine.quantity) - Number(poLine.receivedQuantity ?? 0), 0)
 
 /**
- * Every serial typed anywhere on this receipt except one box, upper-cased for
- * comparison.
+ * Every serial typed for this item anywhere on the receipt except one box,
+ * upper-cased for comparison.
  *
  * Scoped to the whole receipt rather than the line, because that is the scope
  * the backend rejects on: `stock.service.ts` throws a 400 for a serial listed
- * more than once *in the request*, not merely more than once on a line. Two
- * units of different items sharing a typo'd serial was a round-trip failure
- * with nothing on screen to explain it.
+ * more than once for the same item *in the request* — two lines of one item
+ * included. A serial is unique per model, so another item's same serial is
+ * another unit and doesn't count.
  */
 export function serialsElsewhere(
   lines: IssueLine[],
   exceptLine: number,
   exceptUnit: number
 ): Set<string> {
+  const itemId = lines[exceptLine]?.itemId
   const seen = new Set<string>()
   lines.forEach((line, lineIdx) => {
-    if (!line.selected) return
+    if (!line.selected || line.itemId !== itemId) return
     ;(line.serialNumbers ?? []).forEach((serial, unitIdx) => {
       if (lineIdx === exceptLine && unitIdx === exceptUnit) return
       const value = norm(serial ?? '')
