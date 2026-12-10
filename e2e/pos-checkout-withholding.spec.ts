@@ -258,4 +258,124 @@ test.describe('POS checkout — withholding tax (Docket NIG #121)', () => {
     await expect(page.getByText('Down payment (Withholding tax)')).toBeVisible({ timeout: 45_000 })
     await page.screenshot({ path: 'test-results/wht04-ledger.png', fullPage: true })
   })
+
+  /** Institutional buyer, fan on installment with ₱500 down, 2% and 5% withheld. */
+  async function readyWithheldPlan(page: Page, customerName: string, si: string) {
+    await readyCart(page, customerName)
+    await clickStable(
+      page.getByRole('button', { name: 'Installment', exact: true }),
+      page.getByRole('button', { name: 'Inhouse Installment' })
+    )
+    await openCustomSelect(page.getByRole('combobox', { name: 'Select a term…' }))
+    await page.getByRole('listbox').getByRole('option').first().click()
+    const downPaymentInput = page.getByTestId('down-payment-input').first()
+    await fillStable(downPaymentInput, '500')
+    await downPaymentInput.blur()
+    await fillStable(page.getByLabel('Sales Invoice No.'), si)
+    await page.getByTestId('withholding-has-wht').check()
+    await page.getByTestId('withholding-1-rate-2').click()
+    await page.getByTestId('withholding-add').click()
+    await page.getByTestId('withholding-2-rate-5').click()
+    await page
+      .getByTestId('dp-payment-mode-toggle')
+      .getByRole('button', { name: 'Cash', exact: true })
+      .click()
+  }
+
+  const completePlan = async (page: Page) => {
+    await page.getByRole('button', { name: /^(Checkout|Create Installment Plan)$/ }).click()
+    await expect(page.getByText('Installment Plan Created', { exact: true })).toBeVisible({
+      timeout: 30_000,
+    })
+  }
+
+  async function saleDetail(page: Page, si: string) {
+    const [sale] = await salesBySalesInvoice(page.request, si)
+    const detail = await (await page.request.get(`/api/pos/transactions/${sale.id}`)).json()
+    return detail.data ?? detail
+  }
+
+  test('WHT-05: a down payment split between cash and bank transfer collects it less the tax', async ({
+    page,
+  }) => {
+    const business = await makeCustomer(page, 'business')
+    const si = `SI-WHT05-${Date.now()}`
+    await readyWithheldPlan(page, business.name, si)
+
+    await fillStable(page.getByLabel('Amount received'), '200')
+    await fillStable(page.getByPlaceholder('CR Number'), `CR-WHT05-${Date.now()}`)
+    await page.getByRole('button', { name: 'Add another payment method' }).first().click()
+    const second = page.getByTestId('payment-panel-1')
+    await second.getByRole('button', { name: 'Bank Transfer', exact: true }).click()
+    await page.screenshot({ path: 'test-results/wht05-split.png', fullPage: true })
+    await completePlan(page)
+    await page.screenshot({ path: 'test-results/wht05-done.png', fullPage: true })
+
+    const tx = await saleDetail(page, si)
+    const amounts = (tx.payments as { paymentMethod: string; amount: string }[]).map((x) => [
+      x.paymentMethod,
+      Number(x.amount),
+    ])
+    // 500 down less 65.63 withheld = 434.37, as 200 + 234.37.
+    expect(amounts).toEqual(
+      expect.arrayContaining([
+        ['cash', 200],
+        ['bank_transfer', 234.37],
+      ])
+    )
+    expect(Number(tx.withholdingTotal)).toBeCloseTo(65.63, 2)
+    expect(tx.journalEntryId).toBeTruthy()
+  })
+
+  test('WHT-06: with a VIP coupon the down payment is less the coupon and the tax', async ({
+    page,
+  }) => {
+    const business = await makeCustomer(page, 'business')
+    const branches = await (await page.request.get('/api/branches?limit=200')).json()
+    const bago = (branches.data as { id: string; name: string }[]).find((b) => b.name === 'Bago')!
+    const patched = await page.request.patch(`/api/crm/customers/${business.id}`, {
+      data: { branchId: bago.id },
+    })
+    expect(patched.ok(), await patched.text()).toBe(true)
+    const day = (offset: number) =>
+      new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10)
+    const created = await page.request.post('/api/pos/vip-coupons/campaigns', {
+      data: {
+        name: `E2E NIG121 coupon ${Date.now()}`,
+        discountAmount: 100,
+        validFrom: day(-5),
+        validUntil: day(25),
+        minPurchaseAmount: 1000,
+        usesPerSerial: 1,
+        maxSerials: 1,
+        budgetCap: 100,
+        allowCashSale: true,
+        allowDownPayment: true,
+        allowMonthlyInstallment: true,
+        customerIds: [business.id],
+      },
+    })
+    expect(created.ok(), await created.text()).toBe(true)
+    const serial = (await created.json()).serials[0] as string
+
+    const si = `SI-WHT06-${Date.now()}`
+    await readyWithheldPlan(page, business.name, si)
+    const box = page.getByTestId('vip-coupon-box')
+    await fillStable(box.getByLabel('VIP coupon serial'), serial)
+    await box.getByRole('button', { name: 'Apply' }).click()
+    // 500 down less the 100 coupon less 65.63 withheld.
+    await expect(page.getByText('₱334.37').first()).toBeVisible()
+    await fillStable(page.getByLabel('Amount received'), '334.37')
+    await fillStable(page.getByPlaceholder('CR Number'), `CR-WHT06-${Date.now()}`)
+    await page.screenshot({ path: 'test-results/wht06-checkout.png', fullPage: true })
+    await completePlan(page)
+    await page.screenshot({ path: 'test-results/wht06-done.png', fullPage: true })
+
+    const tx = await saleDetail(page, si)
+    const paid = (tx.payments as { amount: string }[]).reduce((s, x) => s + Number(x.amount), 0)
+    expect(paid).toBeCloseTo(334.37, 2)
+    expect(Number(tx.withholdingTotal)).toBeCloseTo(65.63, 2)
+    expect(Number(tx.vipCouponAmount)).toBeCloseTo(100, 2)
+    expect(tx.journalEntryId).toBeTruthy()
+  })
 })
