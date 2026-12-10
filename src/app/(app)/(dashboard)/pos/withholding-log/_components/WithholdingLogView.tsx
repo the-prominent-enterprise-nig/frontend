@@ -221,7 +221,7 @@ export default function WithholdingLogView({
 
   const ledgerHref = (r: WithholdingLogRow) =>
     ledgerDoor && r.customerId
-      ? `/${ledgerDoor === 'pos' ? 'pos' : 'crm'}/customers/${r.customerId}/ledger?transactionId=cash:${r.transactionId}`
+      ? `/${ledgerDoor === 'pos' ? 'pos' : 'crm'}/customers/${r.customerId}/ledger?transactionId=txn:${r.transactionId}`
       : null
 
   return (
