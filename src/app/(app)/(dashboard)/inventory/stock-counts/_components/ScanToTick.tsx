@@ -43,25 +43,11 @@ function describe(line: CountSheetLine): string {
     .join(' — ')
 }
 
-function modelOf(s: SerialNumberSummary): string {
-  return [s.item?.brand?.name, s.item?.modelNumber].filter(Boolean).join(' ') || s.item?.name || ''
-}
-
-/** Every unit with exactly this serial, across every location. A serial is
- * unique per model, not overall, so two models can share one. */
-async function findElsewhere(code: string): Promise<SerialNumberSummary[]> {
-  const res = await getSerialNumbers({ search: code, limit: 20 })
+/** Looks a serial up across every location, for a unit the sheet doesn't list. */
+async function findElsewhere(code: string): Promise<SerialNumberSummary | undefined> {
+  const res = await getSerialNumbers({ search: code, limit: 5 })
   const serials = res.success ? (res.data?.data ?? []) : []
-  return serials.filter((s) => s.serialNumber.toLowerCase() === code.toLowerCase())
-}
-
-/** The line a scan ticks: the only one with that serial, or the only one not
- * yet counted. null = several models still open — the counter picks. */
-function lineToTick(lines: CountSheetLine[], matches: number[]): number | null {
-  if (matches.length === 1) return matches[0]
-  const open = matches.filter((i) => lines[i].countedQty !== 1)
-  if (open.length === 0) return matches[0]
-  return open.length === 1 ? open[0] : null
+  return serials.find((s) => s.serialNumber.toLowerCase() === code.toLowerCase())
 }
 
 /**
@@ -81,14 +67,9 @@ export default function ScanToTick({
   const [result, setResult] = useState<Result | null>(null)
   const [busy, setBusy] = useState(false)
 
-  // Several lines per serial: the same serial may be on two models.
-  const indexesBySerial = useMemo(() => {
-    const map = new Map<string, number[]>()
-    lines.forEach((l, i) => {
-      if (!l.serialLabel) return
-      const key = l.serialLabel.toLowerCase()
-      map.set(key, [...(map.get(key) ?? []), i])
-    })
+  const indexBySerial = useMemo(() => {
+    const map = new Map<string, number>()
+    lines.forEach((l, i) => l.serialLabel && map.set(l.serialLabel.toLowerCase(), i))
     return map
   }, [lines])
   const units = lines.filter((l) => l.serialNumberId)
@@ -97,17 +78,8 @@ export default function ScanToTick({
   async function scan(raw: string): Promise<void> {
     const value = raw.trim()
     if (!value) return
-    const matches = indexesBySerial.get(value.toLowerCase()) ?? []
-    if (matches.length > 0) {
-      const index = lineToTick(lines, matches)
-      if (index === null) {
-        // Leave the serial in the box: the sheet below shows just those rows.
-        setResult({
-          tone: 'repeat',
-          text: `${value} is on ${matches.length} models — tick the right one below.`,
-        })
-        return
-      }
+    const index = indexBySerial.get(value.toLowerCase())
+    if (index !== undefined) {
       const line = lines[index]
       onQuery('')
       if (line.countedQty === 1) {
@@ -119,16 +91,8 @@ export default function ScanToTick({
       return
     }
     setBusy(true)
-    const found = await findElsewhere(value)
+    const elsewhere = await findElsewhere(value)
     setBusy(false)
-    if (found.length > 1) {
-      setResult({
-        tone: 'unknown',
-        text: `${value} is on ${found.length} models (${found.map(modelOf).join(', ')}) — add the right one with Add Found Item.`,
-      })
-      return
-    }
-    const [elsewhere] = found
     if (!elsewhere) {
       setResult({
         tone: 'unknown',
@@ -141,7 +105,7 @@ export default function ScanToTick({
     const place = elsewhere.currentWarehouse?.name ?? 'no location'
     setResult({
       tone: 'found',
-      text: `Added as found: ${elsewhere.serialNumber} ${modelOf(elsewhere)} (system had it at ${place})`,
+      text: `Added as found: ${elsewhere.serialNumber} (system had it at ${place})`,
     })
   }
 

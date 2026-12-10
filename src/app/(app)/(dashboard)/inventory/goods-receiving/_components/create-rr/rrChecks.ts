@@ -37,9 +37,6 @@ export function toIssueLines(
   reason?: string
 ): IssueLine[] {
   return lines.map((line, index) => ({
-    // A line with no item yet (hand-entered unit, typed new item) is its own.
-    itemId:
-      line.itemId || line.manualKey || (line.newItemName ? `new:${line.newItemName}` : undefined),
     selected: (line.quantityReceived || 0) > 0,
     quantityReceived: line.quantityReceived || 0,
     isSerialTracked: context(index).isSerialTracked,

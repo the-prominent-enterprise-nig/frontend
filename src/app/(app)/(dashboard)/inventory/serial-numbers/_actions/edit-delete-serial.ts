@@ -5,19 +5,13 @@ import { api, type ApiResponse } from '@/src/libs/api/client'
 import { EditSerialFormSchema } from '@/src/schema/inventory/serial-numbers'
 
 const BACKEND_MESSAGES: Record<string, string> = {
-  serial_number_already_exists: 'Another unit of this model already has this serial number.',
+  serial_number_already_exists: 'Another unit already has this serial number.',
   serial_number_not_found: 'This unit no longer exists.',
 }
 
-const ALREADY_EXISTS = 'serial_number_already_exists:'
-
-/** The backend's own wording (not allowed, still on documents) reads fine as-is.
- * A serial is unique per model, so a clash names the unit of that model. */
+/** The backend's own wording (not allowed, still on documents) reads fine as-is. */
 function failureMessage(result: ApiResponse<unknown>, fallback: string): string {
   const text = result.message || result.error || ''
-  if (text.startsWith(ALREADY_EXISTS)) {
-    return `Another unit of this model already has this serial: ${text.slice(ALREADY_EXISTS.length).trim()}`
-  }
   return BACKEND_MESSAGES[text] ?? (text || fallback)
 }
 

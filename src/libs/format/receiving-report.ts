@@ -397,7 +397,7 @@ export function receivingReportRows(
 function arrivedInPlaceOf(notes: string | null | undefined): Map<string, string> {
   const map = new Map<string, string>()
   for (const [expected, received] of wrongUnitBySerial([{ notes }])) {
-    map.set(splitUnitLabel(received).serial, splitUnitLabel(expected).serial)
+    map.set(splitUnitLabel(received).serial, expected)
   }
   return map
 }

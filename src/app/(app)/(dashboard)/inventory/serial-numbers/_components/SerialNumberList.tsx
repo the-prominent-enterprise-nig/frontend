@@ -358,13 +358,10 @@ export default function SerialNumberList({
   }
 
   // Locator: the unit shown is the row picked, or the one an exact serial search
-  // matches. Derived here rather than set in an effect. A serial is unique per
-  // model, so when two models share it nothing opens on its own — each row
-  // shows its model and the user opens the one they mean.
-  const exactMatches = search
-    ? serials.filter((x) => x.serialNumber.toLowerCase() === search.trim().toLowerCase())
-    : []
-  const exactSerial = exactMatches.length === 1 ? exactMatches[0] : undefined
+  // matches. Derived here rather than set in an effect.
+  const exactSerial = search
+    ? serials.find((x) => x.serialNumber.toLowerCase() === search.trim().toLowerCase())
+    : undefined
   // The unit whose history is open under its row: the one clicked, or on the
   // Locator the one an exact serial search matches. On the stockbook only a
   // unit that has left the branch opens one — its row has nothing else to say.
@@ -809,13 +806,6 @@ export default function SerialNumberList({
                                     {displayClassificationLabel(serial.item?.type?.name)}
                                   </span>
                                 )}
-                                {/* Brand/Model columns hide below lg; a serial can
-                                    be on two models, so the row still names it. */}
-                                <span className="text-[13px] text-ink-muted lg:hidden">
-                                  {[serial.item?.brand?.name, serial.item?.modelNumber]
-                                    .filter(Boolean)
-                                    .join(' ') || serial.item?.name}
-                                </span>
                               </div>
                             </td>
                             <td className="px-4 py-[11px] text-[14px] text-[#4b4b5a] hidden lg:table-cell">
