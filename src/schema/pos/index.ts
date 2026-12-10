@@ -416,6 +416,8 @@ export interface SaleWithholdingEntry {
   rate: number
   taxBase: number
   amount: number
+  /** The installment schedule whose down payment it came off. */
+  installmentScheduleId?: string
 }
 
 export interface PosTransaction {
