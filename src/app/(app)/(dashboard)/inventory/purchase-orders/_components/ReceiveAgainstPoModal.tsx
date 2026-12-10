@@ -191,6 +191,7 @@ export function ReceiveAgainstPoModal({ po, onClose, onPosted, canViewCost }: Pr
 
   // ─── Derived ──────────────────────────────────────────────────────────────
   const issueLines: IssueLine[] = lines.map((l) => ({
+    itemId: l.itemId,
     selected: l.selected,
     quantityReceived: l.quantityReceived,
     isSerialTracked: l.isSerialTracked,
