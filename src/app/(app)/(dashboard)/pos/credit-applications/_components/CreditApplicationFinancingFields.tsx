@@ -333,11 +333,9 @@ export function CreditApplicationFinancingFields<T extends FinancingScopedFormVa
   // Not held to the card once an item's price was overridden, or for a
   // business applicant (see above).
   const fixedDownPayment = zeroDownAllowed ? null : cardFixedDownPayment
-  // The monthly can be typed once a price is overridden — on a Price Use that
-  // allows typed terms, as at the till. Otherwise it is calculated.
-  const typedPlanBanned =
-    priceUseTypes.find((t) => t.id === effectivePriceUseTypeId)?.allowTypedPlan === false
-  const typedMonthlyOffered = anyCustomPrice && !!financingTermId && !typedPlanBanned
+  // The monthly can be typed once a price is overridden, on every Price Use, as
+  // at the till. Otherwise it is calculated.
+  const typedMonthlyOffered = anyCustomPrice && !!financingTermId
   const monthlyInput = useWatch({ control, name: 'manualMonthlyInstallment' as Path<T> }) as
     | string
     | undefined
@@ -738,11 +736,6 @@ export function CreditApplicationFinancingFields<T extends FinancingScopedFormVa
           />
           {monthlyError && <p className="mt-1 text-xs text-red-600">{monthlyError}</p>}
         </div>
-      )}
-      {anyCustomPrice && typedPlanBanned && (
-        <p className="text-xs text-zinc-500">
-          This Price Use does not allow typed terms, so the monthly installment is calculated.
-        </p>
       )}
 
       {/* Live value breakdown — the "both customer and collector are aware
