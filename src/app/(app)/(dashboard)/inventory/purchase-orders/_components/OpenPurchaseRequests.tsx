@@ -328,14 +328,14 @@ function RequestSupplier({ pr }: { pr: PurchaseRequestSummary }): React.ReactEle
   return (
     <>
       <SupplierAvatar name={pr.supplier.name} />
-      <span className="truncate text-[12.5px] font-medium">{pr.supplier.name}</span>
+      <span className="break-words text-[12.5px] font-medium">{pr.supplier.name}</span>
     </>
   )
 }
 
 /**
  * Open requests as rows of the orders grid, for the "All" filter — same
- * columns, with Source showing the requesting branch and no receiving yet.
+ * columns, with the requesting branch under the code and no receiving yet.
  */
 export function RequestGridRows({
   items,
@@ -362,6 +362,9 @@ export function RequestGridRows({
               <span className={`${MONO} whitespace-nowrap text-[12.5px] font-medium`}>
                 {pr.code}
               </span>
+              <span className="break-words text-[11px] text-[#4b4b5a]">
+                {pr.branch?.name ?? '—'}
+              </span>
               <span className="text-[11px] text-ink-muted">{fmtPoDate(pr.createdAt)}</span>
             </div>
             <div role="cell" className="flex min-w-0 items-center gap-[9px] pl-1.5">
@@ -376,9 +379,6 @@ export function RequestGridRows({
                 {fmtPeso(prTotal(pr))}
               </span>
             )}
-            <span role="cell" className="truncate text-[11.5px] text-[#4b4b5a]">
-              {pr.branch?.name ?? '—'}
-            </span>
             <span role="cell" className="text-[11.5px] text-ink-subtle">
               Not ordered yet
             </span>

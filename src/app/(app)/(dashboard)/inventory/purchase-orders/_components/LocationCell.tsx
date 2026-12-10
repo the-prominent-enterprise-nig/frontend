@@ -5,11 +5,11 @@ type Props = {
 }
 
 /** Where an order or request is headed, as a cell in the procurement grid.
- * Truncated to the column, with the full name on hover. */
+ * Wraps within the column rather than clipping the name. */
 export function LocationCell({ warehouse }: Props): React.ReactElement {
   const label = locationLabel(warehouse)
   return (
-    <span role="cell" title={label} className="truncate text-[11.5px] text-ink-subtle">
+    <span role="cell" className="break-words text-[11.5px] text-ink-subtle">
       {label}
     </span>
   )

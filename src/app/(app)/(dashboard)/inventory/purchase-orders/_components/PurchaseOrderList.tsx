@@ -94,20 +94,53 @@ const STATUS_FILTERS: { label: string; value: PoStatus | undefined }[] = [
 
 /** The eight-column track the header, rows and skeletons all share. The last
  * track holds the row's action buttons and is sized for the widest run of
- * them — a partially-received order with an invoice: Download · Receive ·
- * Close · Receipts · Invoice, ~208px — so they never wrap to a second line.
- * The data columns were trimmed to pay for it rather than letting the grid
- * overflow its card at the 1080px breakpoint. */
+ * them — a partially-received order with an invoice: Download · Amend ·
+ * Receive · Close · Receipts · Invoice, ~236px — so they never spill over the
+ * Receiving column. The first track holds the PO code with its source (the
+ * PR it came from, or Direct) beneath it, sized for a full PO-/PR-YYYYMMDD-NNNN;
+ * the Total track fits a ₱99,999,999.99, so nothing is clipped; supplier and location
+ * wrap instead. When the viewport is narrower than the tracks need, the table
+ * scrolls sideways (TABLE_MIN_W) rather than cutting text or actions off. */
 const GRID =
-  'grid grid-cols-[154px_minmax(0,1fr)_120px_98px_106px_114px_132px_216px] gap-x-3 items-center'
+  'grid grid-cols-[156px_minmax(180px,1fr)_130px_98px_120px_132px_244px] gap-x-3 items-center'
 /** The same grid without the Total track, for whoever may not see prices. */
 const GRID_NO_TOTAL =
-  'grid grid-cols-[154px_minmax(0,1fr)_120px_98px_114px_132px_216px] gap-x-3 items-center'
+  'grid grid-cols-[156px_minmax(180px,1fr)_130px_98px_132px_244px] gap-x-3 items-center'
+/** Sum of each grid's tracks, gaps and the rows' px-4. */
+const TABLE_MIN_W = 'min-w-[1164px]'
+const TABLE_MIN_W_NO_TOTAL = 'min-w-[1032px]'
 
 const SORT_SELECT_CLASS =
   'h-[38px] cursor-pointer appearance-none rounded-lg border border-[#d3d3db] bg-white pl-[11px] pr-[30px] text-[12.5px] text-[#3d3d4a] transition-colors focus:border-[#5b21b6] focus:shadow-[0_0_0_3px_#f0e9fc] focus:outline-none'
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
+
+/** Where the order came from, under its code: the PR it was converted from
+ * (a link to it), or Direct. */
+function PoSource({
+  fromPr,
+  onOpen,
+}: {
+  fromPr: PurchaseOrderSummary['fromPr']
+  onOpen: (prId: string) => void
+}): React.ReactElement {
+  if (!fromPr) {
+    return <span className={`${MONO} text-[11px] text-ink-muted`}>Direct</span>
+  }
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation()
+        onOpen(fromPr.id)
+      }}
+      title={`Open ${fromPr.code}`}
+      className={`${MONO} self-start whitespace-nowrap text-left text-[11px] text-[#5b21b6] underline decoration-transparent underline-offset-2 hover:decoration-current`}
+    >
+      {fromPr.code}
+    </button>
+  )
+}
 
 function CopyButton({ code }: { code: string }): React.ReactElement {
   const copy = async (e: React.MouseEvent): Promise<void> => {
@@ -413,6 +446,7 @@ export function PurchaseOrderList({
   // (see canSeeSupplierPrices) only.
   const showPrices = useSeesSupplierPrices()
   const grid = showPrices ? GRID : GRID_NO_TOTAL
+  const tableMinW = showPrices ? TABLE_MIN_W : TABLE_MIN_W_NO_TOTAL
   /** The "Requests" pill — swaps the orders table for open purchase requests. */
   const [showRequests, setShowRequests] = useState(false)
   // A request converted from the Requests filter is a PO now: show it in
@@ -851,123 +885,114 @@ export function PurchaseOrderList({
               rely on them. */}
           {showTable && (
             <div role="table" aria-label="Purchase orders" className="hidden min-[1080px]:block">
-              <div
-                role="row"
-                className={`${grid} ${STOCK_TABLE_HEAD} border-b border-[#eeeef1] bg-[#fbfbfc] px-4 py-[9px]`}
-              >
-                <span role="columnheader">PO code</span>
-                <span role="columnheader" className="pl-1.5">
-                  Supplier
-                </span>
-                <span role="columnheader">Location</span>
-                <span role="columnheader">Status</span>
-                {showPrices && (
-                  <span role="columnheader" className="text-right">
-                    Total
-                  </span>
-                )}
-                <span role="columnheader">Source</span>
-                <span role="columnheader">Receiving</span>
-                <span role="columnheader" className="text-right">
-                  Actions
-                </span>
-              </div>
-
-              <RequestGridRows
-                items={inlineRequests}
-                actions={requests.actions}
-                gridClass={grid}
-                showTotal={showPrices}
-              />
-
-              {rows.map((po) => {
-                const late = daysLate(po)
-                return (
+              <div className="overflow-x-auto">
+                <div className={tableMinW}>
                   <div
-                    key={po.id}
-                    onClick={() => setDetailsTarget(po)}
-                    className="cursor-pointer border-t border-[#f4f4f6] bg-white hover:bg-[#fcfcfd]"
+                    role="row"
+                    className={`${grid} ${STOCK_TABLE_HEAD} border-b border-[#eeeef1] bg-[#fbfbfc] px-4 py-[9px]`}
                   >
-                    <div role="row" className={`${grid} px-4 py-[11px]`}>
-                      <div role="cell" className="flex min-w-0 flex-col gap-0.5">
-                        <div className="flex min-w-0 items-center gap-1.5">
-                          <span
-                            className={`${MONO} whitespace-nowrap text-[12.5px] font-medium text-[#17171c]`}
-                          >
-                            {po.code}
-                          </span>
-                          <CopyButton code={po.code} />
-                        </div>
-                        <span className="text-[11px] text-ink-muted">{fmtDate(po.createdAt)}</span>
-                      </div>
+                    <span role="columnheader">PO code · Source</span>
+                    <span role="columnheader" className="pl-1.5">
+                      Supplier
+                    </span>
+                    <span role="columnheader">Location</span>
+                    <span role="columnheader">Status</span>
+                    {showPrices && (
+                      <span role="columnheader" className="text-right">
+                        Total
+                      </span>
+                    )}
+                    <span role="columnheader">Receiving</span>
+                    <span role="columnheader" className="text-right">
+                      Actions
+                    </span>
+                  </div>
 
-                      <div role="cell" className="flex min-w-0 items-center gap-[9px] pl-1.5">
-                        <SupplierAvatar name={po.supplier.name} />
-                        <div className="flex min-w-0 flex-col gap-px">
-                          <span className="truncate text-[12.5px] font-medium">
-                            {po.supplier.name}
-                          </span>
-                          {po.supplier.taxId && (
-                            <span className={`${MONO} truncate text-[10.5px] text-ink-muted`}>
-                              TIN {po.supplier.taxId}
+                  <RequestGridRows
+                    items={inlineRequests}
+                    actions={requests.actions}
+                    gridClass={grid}
+                    showTotal={showPrices}
+                  />
+
+                  {rows.map((po) => {
+                    const late = daysLate(po)
+                    return (
+                      <div
+                        key={po.id}
+                        onClick={() => setDetailsTarget(po)}
+                        className="cursor-pointer border-t border-[#f4f4f6] bg-white hover:bg-[#fcfcfd]"
+                      >
+                        <div role="row" className={`${grid} px-4 py-[11px]`}>
+                          <div role="cell" className="flex min-w-0 flex-col gap-0.5">
+                            <div className="flex min-w-0 items-center gap-1.5">
+                              <span
+                                className={`${MONO} whitespace-nowrap text-[12.5px] font-medium text-[#17171c]`}
+                              >
+                                {po.code}
+                              </span>
+                              <CopyButton code={po.code} />
+                            </div>
+                            <PoSource
+                              fromPr={po.fromPr}
+                              onOpen={(prId) =>
+                                router.push(procurementHref(pathname, 'requests', { pr: prId }))
+                              }
+                            />
+                            <span className="text-[11px] text-ink-muted">
+                              {fmtDate(po.createdAt)}
+                            </span>
+                          </div>
+
+                          <div role="cell" className="flex min-w-0 items-center gap-[9px] pl-1.5">
+                            <SupplierAvatar name={po.supplier.name} />
+                            <div className="flex min-w-0 flex-col gap-px">
+                              <span className="break-words text-[12.5px] font-medium">
+                                {po.supplier.name}
+                              </span>
+                              {po.supplier.taxId && (
+                                <span
+                                  className={`${MONO} whitespace-nowrap text-[10.5px] text-ink-muted`}
+                                >
+                                  TIN {po.supplier.taxId}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <LocationCell warehouse={po.warehouse} />
+
+                          <div role="cell" className="flex flex-col items-start gap-[3px]">
+                            <StatusBadge status={po.status} />
+                            {late > 0 && (
+                              <span className="text-[10.5px] text-[#b25e09]">
+                                {late === 1 ? '1 day late' : `${late} days late`}
+                              </span>
+                            )}
+                          </div>
+
+                          {showPrices && (
+                            <span
+                              role="cell"
+                              className={`${MONO} text-right text-[13px] font-semibold`}
+                            >
+                              {fmtPeso(Number(po.totalAmount))}
                             </span>
                           )}
+
+                          <span role="cell" className="min-w-0">
+                            <ReceivingCell po={po} />
+                          </span>
+
+                          <span role="cell">
+                            <RowActions actions={rowActions(po)} />
+                          </span>
                         </div>
                       </div>
-
-                      <LocationCell warehouse={po.warehouse} />
-
-                      <div role="cell" className="flex flex-col items-start gap-[3px]">
-                        <StatusBadge status={po.status} />
-                        {late > 0 && (
-                          <span className="text-[10.5px] text-[#b25e09]">
-                            {late === 1 ? '1 day late' : `${late} days late`}
-                          </span>
-                        )}
-                      </div>
-
-                      {showPrices && (
-                        <span
-                          role="cell"
-                          className={`${MONO} text-right text-[13px] font-semibold`}
-                        >
-                          {fmtPeso(Number(po.totalAmount))}
-                        </span>
-                      )}
-
-                      <span role="cell" className="flex min-w-0">
-                        {po.fromPr ? (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              router.push(
-                                procurementHref(pathname, 'requests', { pr: po.fromPr?.id ?? '' })
-                              )
-                            }}
-                            title={`Open ${po.fromPr.code}`}
-                            className={`${MONO} min-w-0 truncate text-left text-[11.5px] text-[#5b21b6] underline decoration-transparent underline-offset-2 hover:decoration-current`}
-                          >
-                            {po.fromPr.code}
-                          </button>
-                        ) : (
-                          <span className={`${MONO} truncate text-[11.5px] text-ink-muted`}>
-                            Direct
-                          </span>
-                        )}
-                      </span>
-
-                      <span role="cell" className="min-w-0">
-                        <ReceivingCell po={po} />
-                      </span>
-
-                      <span role="cell">
-                        <RowActions actions={rowActions(po)} />
-                      </span>
-                    </div>
-                  </div>
-                )
-              })}
+                    )
+                  })}
+                </div>
+              </div>
 
               <ListFooterPager
                 page={page}
@@ -1129,7 +1154,6 @@ export function PurchaseOrderList({
                   <SkeletonBar />
                   <SkeletonBar wide />
                   {showPrices && <SkeletonBar />}
-                  <SkeletonBar />
                   <SkeletonBar />
                   <SkeletonBar wide />
                 </div>
