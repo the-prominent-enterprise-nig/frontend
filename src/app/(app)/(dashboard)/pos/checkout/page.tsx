@@ -289,6 +289,10 @@ interface LookupItem {
   /** The item's Type, from GET /pos/catalog (Nov UAT #28 — an override names it). */
   itemType?: { id: string; name: string } | null
   modelNumber?: string | null
+  /** Docket NIG #116 — from GET /pos/catalog: the Price Use a new line on this
+   * item starts on (CR-BR, else its lowest in-house price). null: no price
+   * list prices it. */
+  defaultPriceUseTypeId?: string | null
 }
 
 interface CartLine {
@@ -1363,6 +1367,11 @@ export default function CheckoutPage() {
     /** itemId -> the unit this application remembered, when that serial is
      *  still in stock. Empty when there is nothing reusable. */
     rememberedSerials?: Map<string, { id: string; label: string }>
+    /** Docket NIG #116 — the application carries a typed price (Docket NIG
+     *  #105 puts it on the line); its reason and note go to the sale. */
+    hasTypedPrice?: boolean
+    overrideReasonId?: string | null
+    overrideNote?: string | null
   } | null>(null)
   /** The application whose lines have already been put in the cart. Survives
    *  re-renders, unlike the state above, which is what makes it the guard. */
@@ -4059,6 +4068,14 @@ export default function CheckoutPage() {
           serialNumberLabel: l.serialNumberLabel,
           isSerialTracked: l.isSerialTracked,
         })),
+        // Docket NIG #116 — the sale's override reason and note explain the
+        // price carried above.
+        ...(inhouseInstallmentCartLines.some((l) => l.priceOverridden)
+          ? {
+              overrideReasonId: exceptionReasonId || undefined,
+              overrideNote: exceptionNote.trim() || undefined,
+            }
+          : {}),
       })
     )
     const params = new URLSearchParams({
@@ -4134,6 +4151,9 @@ export default function CheckoutPage() {
         // when that serial is STILL in stock, since nothing reserved it and it
         // may have been sold, transferred or written off while the application
         // waited for approval.
+        // Docket NIG #116 — a price typed on the application (Docket NIG #105
+        // puts it on the line when the application is picked).
+        const hasTypedPrice = approved.some((line) => line.customPrice != null)
         const rememberedSerials = new Map<string, { id: string; label: string }>()
         for (const line of approved) {
           const sn = line.serialNumber
@@ -4199,6 +4219,9 @@ export default function CheckoutPage() {
           expectedLines: found.length,
           priceUseTypeId: approvedPriceUseTypeId,
           rememberedSerials,
+          hasTypedPrice,
+          overrideReasonId: application?.overrideReason?.id ?? null,
+          overrideNote: application?.overrideNote ?? null,
         })
       } catch (e) {
         // Without this the arrival died silently. An unhandled rejection in a
@@ -4257,6 +4280,18 @@ export default function CheckoutPage() {
       setLinePriceUseTypeId(lineIds, arrivingCreditApplication.priceUseTypeId)
     }
     setLineInvoiceType(lineIds, 'installment')
+    // Docket NIG #116 — the price typed on the application is an override on
+    // the line (Docket NIG #105 puts it there); its reason and note go to the
+    // sale unless the cashier already gave one. The Price Override Log shows
+    // it as set on the application.
+    if (arrivingCreditApplication.hasTypedPrice) {
+      if (!exceptionReasonId && arrivingCreditApplication.overrideReasonId) {
+        setExceptionReasonId(arrivingCreditApplication.overrideReasonId)
+      }
+      if (!exceptionNote.trim() && arrivingCreditApplication.overrideNote) {
+        setExceptionNote(arrivingCreditApplication.overrideNote)
+      }
+    }
     // The Cash/Installment toggle is its own state, separate
     // from the lines' invoice type — without this the lines read installment
     // while the toggle still highlights Cash.
@@ -4387,11 +4422,18 @@ export default function CheckoutPage() {
     // page's no-toast convention of just updating the visible state).
     const isReserveMode = saleMode === 'reserve'
     const lineId = crypto.randomUUID()
-    // Every new sale-mode line defaults to WIP — the cashier can switch it
-    // per line afterward. Reserve mode never resolves Price Use at all.
+    // Docket NIG #116 — every new sale-mode line starts on CR-BR, or on the
+    // item's lowest in-house price when CR-BR does not price it (the catalog
+    // says which); the cashier can switch it per line afterward. An item the
+    // catalog had no default for still starts on CR-BR, which then shows it
+    // as unpriced. Reserve mode never resolves Price Use at all.
+    const crbrTypeId = priceUseTypes.find((t) => t.name.trim().toUpperCase() === 'CR-BR')?.id
+    const catalogDefault = item.defaultPriceUseTypeId
     const defaultPriceUseTypeId = isReserveMode
       ? undefined
-      : priceUseTypes.find((t) => t.name === 'WIP')?.id
+      : catalogDefault && priceUseTypes.some((t) => t.id === catalogDefault)
+        ? catalogDefault
+        : crbrTypeId
     setCart((prev) => {
       const existing = prev.find((l) => l.itemId === item.id)
       if (existing && !isReserveMode) {

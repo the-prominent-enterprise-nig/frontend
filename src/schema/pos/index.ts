@@ -1860,6 +1860,8 @@ export type OverrideFlag =
   // Docket #92 — an in-house installment that collects no more than the cash price, on a
   // price use that asks a reason for that (SPLIT REGULAR, SPLIT OUT OF TOWN)
   | 'zero_percent'
+  // Docket NIG #116 — the overridden price was typed on the credit application the sale used
+  | 'credit_app_price'
 
 export type OverridePlanKind = 'cash' | 'installment_term' | 'installment_typed' | 'tpf'
 
@@ -1904,6 +1906,14 @@ export interface PriceOverrideLogEntry {
   creditWarnings: string[]
   /** The credit application override and what differed, when there was one. */
   creditOverride: CreditApplicationOverrideSnapshot | null
+  /** Docket NIG #116 — the price was typed on this credit application, by this person. Optional
+   * for a backend without it. */
+  creditAppPrice?: {
+    applicationNumber: string
+    price: number
+    byName: string | null
+    at: string | null
+  } | null
   /** The sale was voided after the override was taken. */
   voided: boolean
 }

@@ -69,6 +69,9 @@ export async function updateCreditApplication(
         : null,
     typedMonthlyOffered: undefined,
     termMonths: undefined,
+    // Docket NIG #116 — the reason and note for a typed price.
+    overrideReasonId: parsed.data.overrideReasonId || undefined,
+    overrideNote: parsed.data.overrideNote?.trim() || undefined,
     // The edit form's two paper-record boxes arrive as text. A blank PPD
     // rebate means none (null clears it, since the box is optional); a blank
     // FMI date leaves the recorded one alone — an application always has one.

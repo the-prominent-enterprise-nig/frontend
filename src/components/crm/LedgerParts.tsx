@@ -168,9 +168,45 @@ export function LedgerFields({
   )
 }
 
-/** The Date / Ref / Inst. / Description / Debit / Credit / Due / Outstanding
- * table — one row per ledger event, with the debit and credit totals at the
- * foot (a display-only row is shown but never added in).
+/** Docket NIG #116 — the Penalty column: what this row charged, or a minus
+ * for the penalty its payment (or close-out memo) paid. Never in Due or
+ * Outstanding. */
+export function PenaltyCell({ row }: { row: InstallmentLedgerRow }) {
+  const charged = row.penaltyCharge ?? 0
+  const paid = row.penaltyPaid ?? 0
+  return (
+    <td
+      data-testid="ledger-penalty"
+      className={`whitespace-nowrap px-3 py-1.5 text-right tabular-nums ${
+        charged > 0 ? 'text-prominent-orange-800' : paid > 0 ? 'text-emerald-700' : 'text-gray-400'
+      }`}
+    >
+      {charged > 0 ? fmtMoney(charged) : paid > 0 ? `−${fmtMoney(paid)}` : '—'}
+    </td>
+  )
+}
+
+/** Docket NIG #116 — the Penalty Balance column: the late penalty still owing
+ * as at this row. */
+export function PenaltyBalanceCell({ row }: { row: InstallmentLedgerRow }) {
+  const balance = row.penaltyBalance ?? 0
+  return (
+    <td
+      data-testid="ledger-penalty-balance"
+      className={`whitespace-nowrap px-3 py-1.5 text-right tabular-nums ${
+        balance > 0 ? 'font-medium text-prominent-orange-800' : 'text-gray-500'
+      }`}
+    >
+      {fmtMoney(balance)}
+    </td>
+  )
+}
+
+/** The Date / Ref / Inst. / Description / Debit / Credit / Due / Outstanding /
+ * Penalty / Penalty Bal. table — one row per ledger event, with the debit and
+ * credit totals at the foot (a display-only row is shown but never added in).
+ * The late penalty is in the last two columns only, never in Due or
+ * Outstanding (Docket NIG #116).
  *
  * `showScheme` adds a Scheme column after Description — each sale's Price Use
  * (WIP, SSC, …) or "Price Override" — on the sale's own row, blank on the
@@ -204,6 +240,8 @@ export function LedgerTable({
             <th className="px-3 py-2 text-right">Credit</th>
             <th className="px-3 py-2 text-right">Due</th>
             <th className="px-3 py-2 text-right">Outstanding</th>
+            <th className="px-3 py-2 text-right">Penalty</th>
+            <th className="px-3 py-2 text-right">Penalty Bal.</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-gray-100">
@@ -241,6 +279,8 @@ export function LedgerTable({
               <td className="whitespace-nowrap px-3 py-1.5 text-right font-semibold tabular-nums text-prominent-purple-900">
                 {fmtMoney(row.outstanding)}
               </td>
+              <PenaltyCell row={row} />
+              <PenaltyBalanceCell row={row} />
             </tr>
           ))}
         </tbody>
@@ -255,6 +295,8 @@ export function LedgerTable({
             <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
               {fmtMoney(sum((r) => r.credit))}
             </td>
+            <td className="px-3 py-2" />
+            <td className="px-3 py-2" />
             <td className="px-3 py-2" />
             <td className="px-3 py-2" />
           </tr>

@@ -25,6 +25,9 @@ type Props = {
    * a Branch has been picked, say. Renders greyed and unopenable rather
    * than opening onto an empty list. */
   disabled?: boolean
+  /** Stable hook for tests: the accessible name follows the selected value,
+   * so it can't be used to find a dropdown whose default varies. */
+  testId?: string
 }
 
 /**
@@ -43,6 +46,7 @@ export function Select({
   extraAction,
   compact = false,
   disabled = false,
+  testId,
 }: Props) {
   const [open, setOpen] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -80,6 +84,7 @@ export function Select({
         // accessible name isn't computed from visible text content, so it
         // needs an explicit label reflecting the current selection.
         aria-label={selected ? selected.label : placeholder}
+        data-testid={testId}
         disabled={disabled}
         onClick={() => setOpen((o) => !o)}
         className={`flex w-full min-w-0 items-center justify-between rounded-lg border border-zinc-200 text-left outline-none focus:border-prominent-purple-500 focus:ring-1 focus:ring-prominent-purple-500 ${
