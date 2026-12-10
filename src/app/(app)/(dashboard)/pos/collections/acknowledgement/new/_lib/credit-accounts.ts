@@ -23,8 +23,15 @@ export function accountOptionLabel(account: Account): string {
   return account.number ? `${account.number} — ${account.name}` : account.name
 }
 
-/** A section of the chart (2-01-000 CURRENT LIABILITIES), not an account in it. */
-const isSection = (account: Account): boolean => !!account.number?.endsWith('-000')
+/** Sub-headers the accountants want skipped in Credit entry, so the accounts
+ * under them are listed on their own. 1-01-100 Accounts Receivable cannot be
+ * posted to: a customer's aging account sits under 1-01-110 or 1-01-130. */
+const SUB_HEADINGS = new Set(['1-01-100'])
+
+/** A section of the chart (2-01-000 CURRENT LIABILITIES) or a sub-header in
+ * SUB_HEADINGS, not an account in it. */
+const isSection = (account: Account): boolean =>
+  !!account.number && (account.number.endsWith('-000') || SUB_HEADINGS.has(account.number))
 
 /** Splits the chart into accounts and the sub-accounts under each, the way the
  * Credit entry and Sub-account fields list them. Only an account with nothing
