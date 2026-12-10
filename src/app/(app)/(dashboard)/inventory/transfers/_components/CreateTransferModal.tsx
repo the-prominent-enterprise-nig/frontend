@@ -249,9 +249,6 @@ type LineRowProps = {
   // user picked, so without this the row would show a bare, unlabeled id
   // until someone happened to re-search the same item.
   initialItemLabel?: string
-  /** Scenario 60 — this transfer goes to or from a caravan, which carries
-   * serial-tracked units only (the host's POS sells caravan stock by serial). */
-  caravanLeg?: boolean
 }
 
 function TransferLineRow({
@@ -262,7 +259,6 @@ function TransferLineRow({
   itemError,
   quantityError,
   initialItemLabel,
-  caravanLeg = false,
 }: LineRowProps) {
   const selectedItemId = useWatch({ control, name: `lines.${index}.itemId` })
   const fromWarehouseId = useWatch({ control, name: 'fromWarehouseId' })
@@ -415,16 +411,6 @@ function TransferLineRow({
             : `Available at the source: ${available}`}
         </p>
       )}
-
-      {caravanLeg &&
-        !isSerialTracked &&
-        selectedItemId &&
-        itemDetailQuery.isSuccess &&
-        !itemError && (
-          <p className="mt-2 pl-0.5 text-[11.5px] font-medium text-[#8a4b06]">
-            Only serial-tracked items can be transferred to or from a caravan.
-          </p>
-        )}
     </div>
   )
 }
@@ -676,7 +662,6 @@ export default function CreateTransferModal({
   const toId = watch('toWarehouseId')
   const fromWarehouse = warehouses.find((w) => w.id === fromId)
   const toWarehouse = warehouses.find((w) => w.id === toId)
-  const caravanLeg = isCaravanDestination || isCaravanBranch(fromWarehouse?.branch)
   // Editing a request that already goes to a caravan keeps that caravan.
   const editingCaravanDestination = isEditing && isCaravanDestination && !isCreatingNewCaravan
 
@@ -1266,7 +1251,6 @@ export default function CreateTransferModal({
                     onRemove={() => remove(index)}
                     itemError={errors.lines?.[index]?.itemId?.message}
                     quantityError={errors.lines?.[index]?.quantity?.message}
-                    caravanLeg={caravanLeg}
                     initialItemLabel={
                       initialDraft && watchedLines[index]?.itemId === initialDraft.itemId
                         ? initialDraft.itemLabel
