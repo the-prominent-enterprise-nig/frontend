@@ -27,7 +27,10 @@ export async function addItemToCart(page: Page, query: string, priceUseRow = 0):
   const heading = page.getByRole('heading', { name: 'Select Serial Number' })
   if (await heading.isVisible({ timeout: 5_000 }).catch(() => false)) {
     // A unit row reads "<serial> <inbound age> Mo(s) <store age> Mo(s)".
-    await page.getByRole('button', { name: /Mo\(s\)/ }).first().click()
+    await page
+      .getByRole('button', { name: /Mo\(s\)/ })
+      .first()
+      .click()
     await expect(heading).toHaveCount(0, { timeout: 10_000 })
   }
   await pickCartPriceUse(page, 'WIP', priceUseRow)
