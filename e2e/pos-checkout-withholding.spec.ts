@@ -1,9 +1,10 @@
 /**
  * Docket NIG #121 — tax withheld by the customer, on the register.
  *
- * A cash sale to a business (Institutional) customer can carry up to two
- * withholdings (income tax, VAT). The customer pays the total LESS what they
- * withhold; the invoice itself stays the full amount.
+ * A cash or in-house installment sale to a business (Institutional) customer can
+ * carry up to two withholdings (income tax, VAT). The customer pays the total
+ * LESS what they withhold; the invoice itself stays the full amount. On
+ * installment it comes off the down payment, and the monthly dues do not change.
  *
  * The backend rules and the journal entry are covered by
  * backend/test/pos-sale-withholding.e2e-spec.ts; this spec drives the register:
@@ -14,7 +15,7 @@
  * deleted, only voided), like the other checkout specs.
  */
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
-import { fillStable } from './utils'
+import { clickStable, fillStable, openCustomSelect } from './utils'
 import {
   addItemToCart,
   ensureBagoSession,
@@ -178,5 +179,83 @@ test.describe('POS checkout — withholding tax (Docket NIG #121)', () => {
     expect(paid).toBeCloseTo(toCollect, 2)
     // Paid in full at that amount: its journal entry posted.
     expect(tx.journalEntryId).toBeTruthy()
+  })
+
+  test('WHT-04: on installment the tax comes off the down payment and the dues stay the same', async ({
+    page,
+  }) => {
+    const business = await makeCustomer(page, 'business')
+    const si = `SI-WHT04-${Date.now()}`
+    await readyCart(page, business.name)
+    await clickStable(
+      page.getByRole('button', { name: 'Installment', exact: true }),
+      page.getByRole('button', { name: 'Inhouse Installment' })
+    )
+    const term = page.getByRole('combobox', { name: 'Select a term…' })
+    await openCustomSelect(term)
+    await page.getByRole('listbox').getByRole('option').first().click()
+    const downPaymentInput = page.getByTestId('down-payment-input').first()
+    await fillStable(downPaymentInput, '500')
+    await downPaymentInput.blur()
+    await fillStable(page.getByLabel('Sales Invoice No.'), si)
+
+    // The card is still there on installment.
+    await expect(page.getByTestId('withholding-tax')).toBeVisible()
+    const total = peso(await page.getByTestId('order-summary-total').innerText())
+    // 1,050 less 500 down, over 3 months: wait for the dues before keeping them.
+    await expect(page.getByTestId('installment-plan')).toContainText('/mo')
+    const plan = await page.getByTestId('installment-plan').innerText()
+
+    // A down payment no bigger than the tax is refused before Checkout.
+    await fillStable(downPaymentInput, '10')
+    await downPaymentInput.blur()
+    await page.getByTestId('withholding-has-wht').check()
+    await page.getByTestId('withholding-1-rate-2').click()
+    await page.getByTestId('withholding-add').click()
+    await page.getByTestId('withholding-2-rate-5').click()
+    await expect(page.getByText(/down payment must be more than the tax/i).first()).toBeVisible()
+    await page.screenshot({ path: 'test-results/wht04-small-down-payment.png', fullPage: true })
+
+    await fillStable(downPaymentInput, '500')
+    await downPaymentInput.blur()
+    await expect(page.getByText(/down payment must be more than the tax/i)).toHaveCount(0)
+    const base = peso(await page.getByTestId('withholding-1-tax-base').inputValue())
+    const withheld =
+      Math.round((Math.round(base * 2) / 100 + Math.round(base * 5) / 100) * 100) / 100
+    const toCollect = Math.round((500 - withheld) * 100) / 100
+    // The plan itself, dues included, is untouched.
+    await expect(page.getByTestId('installment-plan')).toHaveText(plan, { useInnerText: true })
+
+    await page
+      .getByTestId('dp-payment-mode-toggle')
+      .getByRole('button', { name: 'Cash', exact: true })
+      .click()
+    await fillStable(page.getByLabel('Amount received'), String(toCollect))
+    await fillStable(page.getByPlaceholder('CR Number'), `CR-WHT04-${Date.now()}`)
+    await page.screenshot({ path: 'test-results/wht04-checkout.png', fullPage: true })
+    // Not clickStable — this submits a real sale.
+    await page.getByRole('button', { name: /^(Checkout|Create Installment Plan)$/ }).click()
+    await expect(page.getByText('Installment Plan Created', { exact: true })).toBeVisible({
+      timeout: 30_000,
+    })
+    await page.screenshot({ path: 'test-results/wht04-done.png', fullPage: true })
+
+    const [sale] = await salesBySalesInvoice(page.request, si)
+    const detail = await (await page.request.get(`/api/pos/transactions/${sale.id}`)).json()
+    const tx = detail.data ?? detail
+    expect(Number(tx.totalAmount)).toBeCloseTo(total, 2)
+    expect(Number(tx.withholdingTotal)).toBeCloseTo(withheld, 2)
+    const paid = (tx.payments as { amount: number | string }[]).reduce(
+      (sum, p) => sum + Number(p.amount),
+      0
+    )
+    expect(paid).toBeCloseTo(toCollect, 2)
+    expect(tx.journalEntryId).toBeTruthy()
+
+    await page.goto(`/pos/customers/${business.id}/ledger?transactionId=txn:${sale.id}`, {
+      waitUntil: 'domcontentloaded',
+    })
+    await expect(page.getByText('Down payment (Withholding tax)')).toBeVisible({ timeout: 45_000 })
+    await page.screenshot({ path: 'test-results/wht04-ledger.png', fullPage: true })
   })
 })
