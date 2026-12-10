@@ -354,6 +354,19 @@ export default function ExpenseDetail({ id }: { id: string }) {
                           .join(' · ')}
                       </span>
                     )}
+                    {/* Electricity — whose bill, its reading and the rate it works out to. */}
+                    {l.electricAccountNumber && (
+                      <span className="mt-0.5 block text-[11px] text-gray-400">
+                        {[
+                          `Account No. ${l.electricAccountNumber} - ${l.electricBranchName}`,
+                          `Previous reading ${l.previousReading?.toLocaleString('en-PH')}`,
+                          `${l.kwhConsumed?.toLocaleString('en-PH')} kWh`,
+                          l.kwhConsumed ? `${fmtMoney(l.amount / l.kwhConsumed)} / kWh` : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </span>
+                    )}
                     {/* Scenario 69 Part G — what a capital purchase is for. */}
                     {l.projectAssetRef && (
                       <span className="mt-0.5 block text-[11px] text-gray-400">
