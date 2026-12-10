@@ -22,6 +22,8 @@ import {
   type ExpenseVehicleOption,
   type ExpenseAgentOption,
   type ExpenseAgentSale,
+  type ExpenseElectricityAccount,
+  electricityAccountLabel,
   vehicleLabel,
   fmtMoney,
 } from '@/src/libs/data/AccountingV2Data'
@@ -46,6 +48,7 @@ import ExpenseAttachmentsPanel, { uploadStagedExpenseAttachments } from './Expen
 import { showToast } from '@/src/components/ui/toast'
 import { importSpreadsheetLines, nameKeys, type ImportResult } from './importSpreadsheetLines'
 import { SpecialAccountPicker } from './SpecialAccountPicker'
+import ElectricityDetails, { type ElectricityFields } from './ElectricityDetails'
 import EditReasonSection, {
   EDIT_REASON_REQUIRED,
   useOwnerEdit,
@@ -226,7 +229,7 @@ function withholdingFor(
   return round2(netFor(line) * rateFor(line.withholdingTaxCode))
 }
 
-interface LineState {
+interface LineState extends ElectricityFields {
   categoryAccountId: string
   /** Which named balance this line belongs to, under its own account —
    * a person for an advance or a loan, a project for capital expenditure.
@@ -288,6 +291,10 @@ const NO_KIND_FIELDS = {
   posTransactionId: '',
   saleLabel: '',
   saleAgentId: '',
+  electricityAccountId: '',
+  electricityAccountLabel: '',
+  previousReading: '',
+  kwhConsumed: '',
 }
 function emptyLine(taxCode: string = 'NON_VAT'): LineState {
   return {
@@ -628,6 +635,15 @@ function ExpenseFormFields({
             ? (l.posTransaction.salesInvoiceNumber ?? l.posTransaction.transactionNumber)
             : '',
           saleAgentId: l.posTransaction?.sellingAgent?.id ?? '',
+          electricityAccountId: l.electricityAccountId ?? '',
+          electricityAccountLabel: l.electricityAccount
+            ? electricityAccountLabel({
+                accountNumber: l.electricityAccount.accountNumber,
+                branchName: l.electricityAccount.branch.name,
+              })
+            : '',
+          previousReading: l.previousReading != null ? String(l.previousReading) : '',
+          kwhConsumed: l.kwhConsumed != null ? String(l.kwhConsumed) : '',
         }))
       : [emptyLine()]
   )
@@ -860,10 +876,17 @@ function ExpenseFormFields({
   // routes they wrap need inventory / CRM permissions an accountant lacks).
   const [vehicles, setVehicles] = useState<ExpenseVehicleOption[]>([])
   const [agents, setAgents] = useState<ExpenseAgentOption[]>([])
+  const [electricityAccounts, setElectricityAccounts] = useState<ExpenseElectricityAccount[]>([])
   useEffect(() => {
     Expenses.vehicles().then((r) => setVehicles(r.data ?? []))
     Expenses.agents().then((r) => setAgents(r.data ?? []))
+    Expenses.electricityAccounts().then((r) => setElectricityAccounts(r.data ?? []))
   }, [])
+  const electricityOptions = useMemo(
+    () =>
+      electricityAccounts.map((a) => ({ id: a.id, name: electricityAccountLabel(a), depth: 0 })),
+    [electricityAccounts]
+  )
   const agentOptions = useMemo(() => {
     const opts = agents.map((a) => ({ id: a.id, name: a.name, depth: 0 }))
     // An agent since deactivated is still the payee of the entry being reopened.
@@ -1266,6 +1289,14 @@ function ExpenseFormFields({
         return 'Pick the Sales Invoice No. on every commission line.'
       if (kind === 'SMI' && !l.posTransactionId)
         return 'Pick the Sales Invoice No. on every SMI line.'
+      if (kind === 'ELECTRICITY') {
+        if (!l.electricityAccountId)
+          return 'Pick the Account No. - Branch on every electricity line.'
+        if (l.previousReading === '' || !(Number(l.previousReading) >= 0))
+          return 'Enter the previous reading on every electricity line.'
+        if (l.kwhConsumed === '' || !(Number(l.kwhConsumed) >= 0))
+          return 'Enter the kWh consumed on every electricity line.'
+      }
     }
     // A sale's commission is released once, and so is its SMI — separately, so a
     // commission line and an SMI line may name the same sale.
@@ -1392,6 +1423,11 @@ function ExpenseFormFields({
         if (l.serviceDetail.trim()) line.serviceDetail = l.serviceDetail.trim()
       }
       if (kind === 'AGENT_COMMISSION' || kind === 'SMI') line.posTransactionId = l.posTransactionId
+      if (kind === 'ELECTRICITY') {
+        line.electricityAccountId = l.electricityAccountId
+        line.previousReading = Number(l.previousReading)
+        line.kwhConsumed = Number(l.kwhConsumed)
+      }
       if (isItemMode && l.itemId) {
         line.itemId = l.itemId
         if (l.qty) line.qty = Number(l.qty)
@@ -2336,6 +2372,14 @@ function ExpenseFormFields({
                           />
                         </LineField>
                       </div>
+                      {kind === 'ELECTRICITY' && (
+                        <ElectricityDetails
+                          values={line}
+                          amount={line.amount}
+                          accounts={electricityOptions}
+                          onChange={(patch) => setLine(i, patch)}
+                        />
+                      )}
                       {/* Scenario 69 Part G — what a capital purchase is for. */}
                       {line.taxCode === CAPEX_CODE && (
                         <div
