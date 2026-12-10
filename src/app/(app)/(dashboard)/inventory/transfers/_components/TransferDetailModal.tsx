@@ -76,6 +76,7 @@ import {
   serialCorrectionReason,
   splitUnitLabel,
   wrongUnitBySerial,
+  wrongUnitFor,
 } from '@/src/libs/inventory/wrong-unit-notes'
 import SearchableSelect from '@/src/components/ui/SearchableSelect'
 import { SearchCombobox, type SearchComboboxOption } from '@/src/components/ui/SearchCombobox'
@@ -781,6 +782,7 @@ function SerialReceiveCorrection({
         index={index}
         transferId={transferId}
         ownSerial={ownSerial}
+        ownItemId={itemId}
         sourceBranchLabel={sourceBranchLabel}
         onPick={(label, picked) => flagWithNote(buildWrongUnitNote(lineLabel, label), picked)}
         onCancel={() => setMode(null)}
@@ -892,10 +894,11 @@ function senderSerialSecondary(s: SenderSerial): string | undefined {
  * "Other Branches". Sorted stably so each heading is drawn only once. */
 function toSenderSerialOptions(
   serials: SenderSerial[],
-  ownSerial: string | undefined,
+  own: { serial: string | undefined; itemId: string | undefined },
   sourceBranchLabel: string | undefined
 ): SearchComboboxOption[] {
-  const kept = serials.filter((s) => s.serialNumber !== ownSerial)
+  // The line's own unit is serial + model: another model may share the serial.
+  const kept = serials.filter((s) => !(s.serialNumber === own.serial && s.item?.id === own.itemId))
   const ordered = sourceBranchLabel
     ? [...kept.filter((s) => s.fromSender), ...kept.filter((s) => !s.fromSender)]
     : kept
@@ -915,6 +918,7 @@ function SenderSerialSearch({
   transferId,
   itemId,
   ownSerial,
+  ownItemId,
   sourceBranchLabel,
   placeholder,
   onSelect,
@@ -923,6 +927,8 @@ function SenderSerialSearch({
   transferId: string
   itemId?: string
   ownSerial: string | undefined
+  /** The line's own item, when the search isn't narrowed to it. */
+  ownItemId?: string
   sourceBranchLabel?: string
   placeholder: string
   onSelect: (s: SenderSerial) => void
@@ -938,7 +944,11 @@ function SenderSerialSearch({
       emptyMessage="No matching units"
       search={async (query) => {
         const res = await getSenderSerials(transferId, query, itemId)
-        return toSenderSerialOptions(res.data ?? [], ownSerial, sourceBranchLabel)
+        return toSenderSerialOptions(
+          res.data ?? [],
+          { serial: ownSerial, itemId: ownItemId ?? itemId },
+          sourceBranchLabel
+        )
       }}
     />
   )
@@ -970,6 +980,7 @@ function WrongUnitPanel({
   index,
   transferId,
   ownSerial,
+  ownItemId,
   sourceBranchLabel,
   onPick,
   onCancel,
@@ -977,6 +988,7 @@ function WrongUnitPanel({
   index: number
   transferId: string
   ownSerial: string | undefined
+  ownItemId: string | undefined
   sourceBranchLabel: string
   onPick: (label: string, picked: SenderSerial) => void
   onCancel: () => void
@@ -988,6 +1000,7 @@ function WrongUnitPanel({
         queryKey={`receive-wrong-unit-search-${transferId}-${index}`}
         transferId={transferId}
         ownSerial={ownSerial}
+        ownItemId={ownItemId}
         sourceBranchLabel={sourceBranchLabel}
         placeholder="Search the unit that actually arrived…"
         onSelect={(s) =>
@@ -1391,10 +1404,14 @@ export default function TransferDetailModal({
     name: 'extraLines',
   })
   const watchedExtraLines = useWatch({ control: receiveForm.control, name: 'extraLines' }) ?? []
+  /** A repeat on the same model only — the same serial on another model is
+   * another unit. */
   function isDuplicateExtraSerial(lineIndex: number, unitIndex: number, value: string): boolean {
     const needle = value.trim()
+    const itemId = watchedExtraLines[lineIndex]?.itemId
     let seenSelf = false
     for (let li = 0; li < watchedExtraLines.length; li++) {
+      if (watchedExtraLines[li]?.itemId !== itemId) continue
       const serials = watchedExtraLines[li]?.serialNumbers ?? []
       for (let ui = 0; ui < serials.length; ui++) {
         if (serials[ui]?.trim() !== needle) continue
@@ -1539,13 +1556,16 @@ export default function TransferDetailModal({
   )
   const isReceivedStatus = status === 'received' || status === 'partially_received'
   const totalUnits = (transfer?.lines ?? []).reduce((sum, l) => sum + Number(l.quantity), 0)
-  // Receive-time "Wrong unit" notes, keyed by the serial each was logged against.
+  // Receive-time "Wrong unit" notes, keyed by the unit (serial + model) each
+  // was logged against.
   const wrongUnits = wrongUnitBySerial(transfer?.goodsReceipts)
+  const wrongUnitOf = (serial: string | undefined, itemName: string | undefined) =>
+    wrongUnitFor(wrongUnits, serial, shortItemName(itemName))
   // Each unit that arrived in place of a flagged one is its own received row
   // in the items table — count it on both sides of "N of N units received",
   // while the dispatched line it was flagged on still waits to be received.
   const arrivedUnits = (transfer?.lines ?? []).filter(
-    (l) => !!l.serialNumber?.serialNumber && wrongUnits.has(l.serialNumber.serialNumber)
+    (l) => !!wrongUnitOf(l.serialNumber?.serialNumber, l.item?.name)
   ).length
   const receivedUnits =
     (transfer?.lines ?? []).reduce((sum, l) => sum + Number(l.receivedQuantity ?? 0), 0) +
@@ -2212,9 +2232,10 @@ export default function TransferDetailModal({
                         // dispatched, with a remark (Not received yet — the
                         // flag leaves it unticked). The unit that actually
                         // arrived gets its own row below, marked Received.
-                        const wrongUnit = line.serialNumber?.serialNumber
-                          ? wrongUnits.get(line.serialNumber.serialNumber)
-                          : undefined
+                        const wrongUnit = wrongUnitOf(
+                          line.serialNumber?.serialNumber,
+                          line.item?.name
+                        )
                         const wrongUnitReceived =
                           !!wrongUnit && Number(line.receivedQuantity ?? 0) >= 1
                         return (
@@ -2928,11 +2949,7 @@ export default function TransferDetailModal({
                             ownSerial={lineField.serialLabel}
                             lineLabel={unitLabel(lineField.serialLabel, lineField.itemLabel)}
                             sourceBranchLabel={branchLabel(transfer.fromWarehouse, 'Source Branch')}
-                            flaggedUnit={
-                              lineField.serialLabel
-                                ? wrongUnits.get(lineField.serialLabel)
-                                : undefined
-                            }
+                            flaggedUnit={wrongUnitOf(lineField.serialLabel, lineField.itemLabel)}
                             canOverrideSerial={canOverrideSerial}
                           />
                         )}

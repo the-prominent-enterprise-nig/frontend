@@ -41,12 +41,16 @@ function defaultsFor(item: ItemSummary): AddUnitsFormValues {
 function humanizeAddUnitsError(message: string | undefined): string {
   if (!message) return 'Could not record the units.'
   if (message.startsWith('serial_already_registered')) {
-    return `Already registered: ${message.split(':')[1]?.trim() ?? ''}. Remove those serials and try again.`
+    // A serial is unique per model; the backend names the unit already on record.
+    const units = message.slice(message.indexOf(':') + 1).trim()
+    return `Already registered for this model: ${units}. Remove those serials and try again.`
   }
   if (message.startsWith('rr_already_used')) {
     return 'That RR # is already on another receiving report — use a different RR #.'
   }
-  if (message.startsWith('duplicate_serial_in_request')) return 'A serial is listed more than once.'
+  if (message.startsWith('duplicate_serial_in_request')) {
+    return 'A serial is listed more than once for this model.'
+  }
   if (message.startsWith('rr_repeated_in_request')) return 'Two branches have the same RR #.'
   if (message.startsWith('branch_repeated')) return 'A branch is listed more than once.'
   if (message === 'warehouse_not_found') return 'One of the branches no longer exists.'
