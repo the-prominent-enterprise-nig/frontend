@@ -146,7 +146,8 @@ NIG's answers to our questions (2026-12-07):
 
 ### Part 3 — Override price on the credit application (BE + FE)
 
-- Migration: `CreditApplicationItem.overridePrice Decimal?`, plus who set it and when.
+- Migration: `CreditApplicationItem.overridePrice Decimal?`, plus who set it and when. _(Superseded 2026-12-09: the
+  price is Chloe's #105 `customPrice`; we add only who/when and the reason/note. See the log.)_
 - Form: an "Override price" action per item, same dialog and permission as checkout, no approval. The item's amount,
   DP and monthly use it. It also unlocks ₱0 down, as `priceOverridden` does today.
 - Checkout: loading the application puts the override on the line (D4). The Price Override Log shows it with a
@@ -283,3 +284,37 @@ NIG's answers to our questions (2026-12-07):
     (e.g. "overrideReasonId: …") for every field; it now shows the message alone, each once.
   - Note: the decision question (D1) called SSC third-party; it is Special Spot Cash (in-house, cash only). It is
     still left out of the fallback.
+- 2026-12-09 — Committed (BE bf38b413, FE 2c0d2cc2), then merged `development`. Development had Chloe's **#105**
+  (custom price on the credit application), which does the same job as our Part 3 override. User chose **Chloe's as
+  the base**:
+  - Kept from #105: `CreditApplicationItem.customPrice`, `CreditApplication.manualMonthlyInstallment` (typed monthly),
+    the form's `overridePrice` (boolean) + `customPrice` fields, and her checkout handoff (`_utils/application-price.ts`).
+  - Dropped from ours: our own `overridePrice` column and field, and her `CreditApplicationPriceOverrideField` (our
+    one price row drives her fields instead).
+  - Kept from ours, on top of #105: reason + note (required with any typed price, plain-word messages), who/when per
+    item (kept while the price is unchanged), the audit-log snapshot (`priceOverrides`, reason, note), the
+    `credit_app_price` flag / "Price from credit app" in the Price Override Log, one pill, Remove override clearing
+    the till flag too. Parts 1, 2 and 4 unchanged.
+  - Migration replaced: `20261207120000_credit_application_price_override` became
+    `20261209120000_credit_application_override_reason` (who/when on items, reason/note on the application; all
+    nullable, no backfill). On the local test DB the old one was undone and marked rolled back first.
+  - Chloe's tests adapted: her financing e2e sends a reason with an override (69/69); her `credit-application-custom-
+price` spec picks a reason/note and finds the Price Use dropdown by test id `price-use-select` (new optional
+    `testId` on the shared Select), since it no longer always starts on WIP (8/8).
+  - Bug found by her spec: the shared-default lookup could answer after the user had picked a Price Use and replace
+    it. Fixed: the answer is dropped when the field no longer holds the form's own pick.
+  - Checks: BE type-check, lint, format, build, unit 4,234/4,234; our BE e2e 11/11, 7/7, 7/7; FE type-check, lint,
+    format; FE e2e docket-116 specs, zero-down override 6/6, zero-down business 9/9.
+  - Merge commits BE 78aa4de1, FE 744268c8. PRs vs development: **BE #407, FE #428**, manual test steps posted as a
+    comment on both.
+- 2026-12-10 — Merged `development` again (BE eccc7baa, FE 0fe3e52a); no conflicts. Brought in Docket #92's
+  follow-up (#415: typed terms on every price use, so a typed monthly is offered on any Price Use once a price is
+  overridden and checkout keeps it), Transactions' Branch/Caravan picker (#427) and the BE transfer-number fix (#405).
+  Files touched on both sides (FE `CreditApplicationFinancingFields.tsx`, checkout `page.tsx`, `pos-actions.ts`)
+  merged on their own; nothing to change on ours. BE type-check, lint, format, unit 4,241/4,241; FE type-check, lint,
+  format pass. Pushed; #407 / #428 updated.
+- 2026-12-10 — Checked that replacing Chloe's "Override price" checkbox / "Custom price" box with our price row lost
+  nothing: her fields, typed monthly and checkout handoff are unchanged; the till override still shows (one tag),
+  still allows ₱0 down, and can now be removed. Her checkbox also set the till flag; our row does not, so we checked
+  that a typed price alone allows ₱0 down. The server stores a typed price as overridden on create and edit. New BE
+  e2e `OV-04b` (create with no till flag, edit as the form sends it, down-payment-only edit): override suite 12/12.
