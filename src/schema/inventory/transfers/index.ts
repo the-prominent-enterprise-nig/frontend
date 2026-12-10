@@ -121,18 +121,6 @@ export const CreateTransferFormSchema = z
         path: ['toWarehouseId'],
       })
     }
-    // Mirrors the backend: a caravan carries serial-tracked units only,
-    // since the host's POS sells caravan stock by serial.
-    if (d.destinationType !== 'caravan') return
-    d.lines.forEach((line, i) => {
-      if (line.isSerialTracked === false) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: 'Only serial-tracked items can be transferred to a caravan',
-          path: ['lines', i, 'itemId'],
-        })
-      }
-    })
   })
 
 // One entry per serial-tracked line being dispatched — itemId/itemLabel are
