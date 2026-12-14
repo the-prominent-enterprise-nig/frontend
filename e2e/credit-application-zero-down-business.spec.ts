@@ -55,6 +55,7 @@ async function createApplicant(
       customerType,
       ...(customerType === 'business' ? { taxId: '000-000-000-000' } : {}),
       ...(businessCategory ? { businessCategory } : {}),
+      ...(businessCategory === 'private' ? { businessType: 'corporation' } : {}),
       phone: `+63917${Date.now().toString().slice(-7)}`,
       coMakers: [
         { name: 'E2E BZ Co-Maker', relationship: 'Sibling', contactNumber: '+639171117777' },

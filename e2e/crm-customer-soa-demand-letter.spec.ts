@@ -233,6 +233,8 @@ test('addresses an institution customer by its name, and signs with its auto-ass
     data: {
       name: institutionName,
       customerType: 'business',
+      businessCategory: 'private',
+      businessType: 'corporation',
       companyName: institutionName,
       taxId: '000-000-000-000',
       phone: `0920${STAMP.toString().slice(-7)}`,

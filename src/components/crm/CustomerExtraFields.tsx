@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from 'react'
 
 import type { CustomerType } from '@/src/schema/crm/types'
-import { CIVIL_STATUS_OPTIONS, INCOME_SOURCE_OPTIONS } from '@/src/schema/crm/customer'
+import { CIVIL_STATUS_OPTIONS } from '@/src/schema/crm/customer'
+import IncomeSourceTags from '@/src/components/crm/IncomeSourceTags'
 import PhilippineAddressPicker from '@/src/components/common/PhilippineAddressPicker'
 import SearchableSelect from '@/src/components/ui/SearchableSelect'
 import { Select } from '@/src/components/ui/Select'
@@ -401,37 +402,11 @@ export default function CustomerExtraFields({
       </div>
 
       {values.customerType === 'individual' && (
-        <div role="group" aria-labelledby="income-sources-label">
-          <span id="income-sources-label" className={labelClass}>
-            Source of income <span className="font-normal text-gray-400">(optional)</span>
-          </span>
-          <div className="mt-1 flex flex-wrap gap-2">
-            {INCOME_SOURCE_OPTIONS.map(({ value, label }) => {
-              const selected = values.incomeSources.includes(value)
-              return (
-                <button
-                  key={value}
-                  type="button"
-                  aria-pressed={selected}
-                  onClick={() =>
-                    onChange({
-                      incomeSources: selected
-                        ? values.incomeSources.filter((s) => s !== value)
-                        : [...values.incomeSources, value],
-                    })
-                  }
-                  className={`rounded-lg border px-3 py-2 text-sm ${
-                    selected
-                      ? 'border-prominent-purple-700 bg-prominent-purple-50 font-medium text-prominent-purple-800'
-                      : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-50'
-                  }`}
-                >
-                  {label}
-                </button>
-              )
-            })}
-          </div>
-        </div>
+        <IncomeSourceTags
+          value={values.incomeSources}
+          onChange={(incomeSources) => onChange({ incomeSources })}
+          labelClass={labelClass}
+        />
       )}
 
       <div className="sm:col-span-2">
