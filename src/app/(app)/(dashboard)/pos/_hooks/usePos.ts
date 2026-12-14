@@ -19,6 +19,7 @@ import {
   closeSession,
   handoverSession,
   getTransactions,
+  getTransactionsPage,
   getSalesByBranch,
   createTransaction,
   voidTransaction,
@@ -251,6 +252,17 @@ export function useHandoverSession() {
 }
 
 // ─── Transactions ─────────────────────────────────────────────────────────────
+
+/** One page of the Transactions list. Keyed under 'pos-transactions', so
+ * whatever refreshes the sales refreshes it too. */
+export function useTransactionsPage(params: Parameters<typeof getTransactionsPage>[0]) {
+  return useQuery({
+    queryKey: ['pos-transactions', 'page', params],
+    queryFn: () => getTransactionsPage(params),
+    staleTime: 60 * 1000,
+    placeholderData: keepPreviousData,
+  })
+}
 
 export function useTransactions(
   filters?: Parameters<typeof getTransactions>[0],

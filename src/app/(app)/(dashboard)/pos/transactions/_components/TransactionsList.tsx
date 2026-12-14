@@ -1,14 +1,15 @@
 'use client'
 
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { useTransactions, useBranches } from '../../_hooks/usePos'
+import { useTransactionsPage, useBranches } from '../../_hooks/usePos'
 import { RefreshCw, ShoppingCart, Search, ArrowUp, ArrowDown, ArrowUpDown } from 'lucide-react'
 import { getOwnReleaseFormRequests } from '../../_actions/pos-actions'
 import type { PosTransaction } from '@/src/schema/pos'
 import { usePosBranchContext } from '@/src/stores/pos-branch-context.store'
 import { PosDateTime } from '../../_components/PosDate'
 import { Skeleton } from '@/src/components/ui/Skeleton'
+import TablePagination from '@/src/components/common/TablePagination'
 import { type SessionUser } from '@/src/libs/guards/permission'
 import { saleDocNo } from '@/src/libs/format/saleDocNo'
 import Link from 'next/link'
@@ -20,8 +21,11 @@ import {
   EMPTY_APPLY_FILTERS,
   type BranchPick,
   type ListFilters,
+  type PagePick,
   type SortDir,
   initialListFilters,
+  listKey,
+  pageInForce,
   saveListFilters,
   useHydrated,
 } from '../_utils/list-filters'
@@ -56,16 +60,7 @@ function formatCurrency(n: number) {
   return new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' }).format(n)
 }
 
-/** Sorts by the SI / DR No. the way a person reads it: 2 before 10, not after. */
-function sortByDocNo(list: PosTransaction[], dir: SortDir): PosTransaction[] {
-  if (dir === 'none') return list
-  const sign = dir === 'asc' ? 1 : -1
-  return [...list].sort(
-    (a, b) =>
-      sign *
-      saleDocNo(a).localeCompare(saleDocNo(b), undefined, { numeric: true, sensitivity: 'base' })
-  )
-}
+const PAGE_SIZE = 50
 
 function nextSortDir(dir: SortDir): SortDir {
   return dir === 'none' ? 'asc' : dir === 'asc' ? 'desc' : 'none'
@@ -207,6 +202,10 @@ function TransactionsListView({
   const locationOptions = transactionLocationOptions(allBranches, ownBranchId)
   const [sortDir, setSortDir] = useState<SortDir>(initial.sort)
 
+  // Every change below to what is listed, or its order, drops this: the list
+  // starts over on page 1.
+  const [pagePick, setPagePick] = useState<PagePick | null>(initial.pagePick)
+
   const [filters, setFilters] = useState(initial.filters)
   const [applied, setApplied] = useState(initial.filters)
   // Scenario 23 Gap 3 — kept separate from filters/applied above: the
@@ -218,31 +217,47 @@ function TransactionsListView({
   const [search, setSearch] = useState(initial.search)
   const [debouncedSearch, setDebouncedSearch] = useState(initial.search)
   useEffect(() => {
-    const timer = setTimeout(() => setDebouncedSearch(search), 400)
+    if (search === debouncedSearch) return
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search)
+      setPagePick(null)
+    }, 400)
     return () => clearTimeout(timer)
-  }, [search])
+  }, [search, debouncedSearch])
+  const currentList = listKey(locationFilter, applied, debouncedSearch, sortDir)
   // Remember what is in force — the applied filters, the searched text, this
-  // page's own branch and caravan picks and the sort — for when the clerk
-  // comes back.
+  // page's own branch and caravan picks, the sort and the page — for when the
+  // clerk comes back.
   useEffect(() => {
     saveListFilters({
       search: debouncedSearch,
       filters: applied,
       branchPick,
       sort: sortDir,
+      pagePick,
     })
-  }, [debouncedSearch, applied, branchPick, sortDir])
-  const { data, isLoading, isFetching, refetch } = useTransactions(
-    Object.fromEntries(
+  }, [debouncedSearch, applied, branchPick, sortDir, pagePick])
+  const { data, isLoading, isFetching, refetch } = useTransactionsPage({
+    ...(Object.fromEntries(
       Object.entries({
         ...locationQuery(locationFilter, allBranches),
         ...applied,
         transactionNumber: debouncedSearch,
       }).filter(([, v]) => v !== '')
-    ) as Record<string, string>
-  )
+    ) as Record<string, string>),
+    page: pageInForce(pagePick, currentList),
+    limit: PAGE_SIZE,
+    ...(sortDir !== 'none' && { docNoSort: sortDir }),
+  })
 
-  const transactions = useMemo(() => sortByDocNo(data?.data ?? [], sortDir), [data?.data, sortDir])
+  const transactions = data?.data?.items ?? []
+  const meta = data?.data?.meta
+  const tableTop = useRef<HTMLParagraphElement>(null)
+  const goToPage = (page: number): void => {
+    setPagePick({ under: currentList, page })
+    // The pager is under the table; start the new page from its first row.
+    tableTop.current?.scrollIntoView({ block: 'nearest' })
+  }
 
   return (
     <div className="min-h-full bg-zinc-50 px-3 py-4 sm:px-6 sm:py-6">
@@ -335,7 +350,10 @@ function TransactionsListView({
             <label className="mb-1 block text-xs font-semibold text-gray-600">Branch</label>
             <SearchableSelect
               value={locationFilter}
-              onChange={(value) => setBranchPick({ under: branchId, value })}
+              onChange={(value) => {
+                setBranchPick({ under: branchId, value })
+                setPagePick(null)
+              }}
               options={locationOptions}
               placeholder="All branches"
               clearable={!ownCaravan}
@@ -372,7 +390,10 @@ function TransactionsListView({
             />
           </div>
           <button
-            onClick={() => setApplied(filters)}
+            onClick={() => {
+              setApplied(filters)
+              setPagePick(null)
+            }}
             className="rounded-lg bg-purple-700 px-4 py-2 text-sm font-medium text-white hover:bg-purple-800"
           >
             Apply
@@ -385,6 +406,7 @@ function TransactionsListView({
               setDebouncedSearch('')
               setBranchPick({ under: branchId, value: '' })
               setSortDir('none')
+              setPagePick(null)
             }}
             className="rounded-lg px-2 py-2 text-sm text-gray-500 hover:bg-gray-100"
           >
@@ -392,10 +414,10 @@ function TransactionsListView({
           </button>
         </div>
 
-        {!isLoading && transactions.length > 0 && (
-          <p className="text-xs text-gray-500">
-            Showing <span className="font-semibold text-gray-700">{transactions.length}</span>{' '}
-            transaction{transactions.length !== 1 ? 's' : ''}
+        {meta && meta.total > 0 && (
+          <p ref={tableTop} className="scroll-mt-4 text-xs text-gray-500">
+            <span className="font-semibold text-gray-700">{meta.total.toLocaleString()}</span>{' '}
+            transaction{meta.total !== 1 ? 's' : ''}
           </p>
         )}
 
@@ -476,7 +498,10 @@ function TransactionsListView({
                   >
                     <button
                       type="button"
-                      onClick={() => setSortDir(nextSortDir(sortDir))}
+                      onClick={() => {
+                        setSortDir(nextSortDir(sortDir))
+                        setPagePick(null)
+                      }}
                       title="Sort by SI / DR No."
                       className="inline-flex items-center gap-1 font-semibold uppercase hover:text-gray-800"
                     >
@@ -572,6 +597,18 @@ function TransactionsListView({
             </table>
           )}
         </div>
+
+        {meta && meta.total > 0 && (
+          <TablePagination
+            page={meta.page}
+            pageCount={meta.pageCount}
+            onPageChange={goToPage}
+            pageStart={(meta.page - 1) * meta.limit}
+            pageSize={meta.limit}
+            totalItems={meta.total}
+            noun="transaction"
+          />
+        )}
       </div>
       {openId && (
         <TransactionModal key={openId} id={openId} session={session} onClose={closeTransaction} />
