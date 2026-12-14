@@ -2360,6 +2360,15 @@ export interface BusinessExpenseLine {
   /** Vehicle-repair lines — the kind of job, and a remark on it. */
   repairServiceType?: string | null
   serviceDetail?: string | null
+  /** Electricity lines — the electric account, previous reading and kWh consumed. */
+  electricityAccountId?: string | null
+  electricityAccount?: {
+    id: string
+    accountNumber: string
+    branch: { id: string; name: string }
+  } | null
+  previousReading?: number | null
+  kwhConsumed?: number | null
   /** Commission lines — the POS sale whose commission this line releases. */
   posTransactionId?: string | null
   posTransaction?: {
@@ -2495,6 +2504,11 @@ export interface ExpenseDocument {
       serviceDetail?: string | null
       /** Commission lines — the Sales Invoice No. whose commission was released. */
       saleNumber?: string | null
+      /** Electricity lines — whose bill it was, and its reading. */
+      electricAccountNumber?: string | null
+      electricBranchName?: string | null
+      previousReading?: number | null
+      kwhConsumed?: number | null
       amount: number
       taxAmount: number
       withholdingTaxCode?: string | null
@@ -2628,6 +2642,17 @@ export function vehicleLabel(v: { plateNo: string; tag?: string | null }): strin
   const type = v.tag?.trim()
   return type ? `${v.plateNo} - ${type}` : v.plateNo
 }
+/** One electric account an Electricity line can name. */
+export interface ExpenseElectricityAccount {
+  id: string
+  accountNumber: string
+  branchId: string
+  branchName: string
+}
+/** `<account number> - <branch>`, as the client writes it. */
+export function electricityAccountLabel(a: { accountNumber: string; branchName: string }): string {
+  return `${a.accountNumber} - ${a.branchName}`
+}
 export interface ExpenseAgentOption {
   id: string
   name: string
@@ -2651,6 +2676,8 @@ export interface ExpenseAgentSale {
 }
 
 export const Expenses = {
+  electricityAccounts: () =>
+    api.get<ExpenseElectricityAccount[]>('/expenses/lookups/electricity-accounts'),
   vehicles: (search?: string) =>
     api.get<ExpenseVehicleOption[]>('/expenses/lookups/vehicles', search ? { search } : undefined),
   agents: (search?: string) =>

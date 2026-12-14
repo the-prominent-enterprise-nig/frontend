@@ -18,9 +18,179 @@ import {
   CreditApplicationItemSearchCombobox,
   type CreditApplicationItemMeta,
 } from './CreditApplicationItemSearchCombobox'
+import { getPosOverrideReasons, type PosOverrideReason } from '../../_actions/pos-actions'
 
 function formatPeso(n: number): string {
   return `₱${n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+}
+
+/** Docket NIG #116 — one row for the item's price: what it is valued at, and
+ * its "Override price" (no manager and no PIN, as at checkout; the application
+ * asks a reason and a note for it). An override made at the till arrives with
+ * the cart already filled in here, so it is never typed twice. */
+function ItemPriceRow({
+  index,
+  estimated,
+  value,
+  tillOverridden,
+  onChange,
+  onClearTill,
+}: {
+  index: number
+  /** The catalog's price for the item — the figure shown until overridden. */
+  estimated: number | null
+  value: number | null
+  /** Nov UAT — the cart priced this item by override at the till. */
+  tillOverridden: boolean
+  onChange: (price: number | null) => void
+  /** Takes the till's override away too: it is the same override, so a removed
+   * one must not keep allowing ₱0 down on a price-list price. */
+  onClearTill: () => void
+}) {
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState('')
+  const [error, setError] = useState('')
+
+  function start() {
+    setDraft(value != null ? String(value) : '')
+    setError('')
+    setEditing(true)
+  }
+
+  function apply() {
+    const price = Math.round(Number(draft) * 100) / 100
+    if (!draft.trim() || Number.isNaN(price) || price <= 0) {
+      setError('Enter a price above ₱0')
+      return
+    }
+    onChange(price)
+    setEditing(false)
+  }
+
+  const link = 'text-xs font-medium text-purple-700 hover:text-purple-900'
+
+  return (
+    <div className="rounded-lg bg-white px-3 py-2 text-sm">
+      {editing ? (
+        <div data-testid={`credit-application-override-editor-${index}`}>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="shrink-0 text-xs text-zinc-500">Price</span>
+            <div className="relative">
+              <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-zinc-400">
+                ₱
+              </span>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                inputMode="decimal"
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    apply()
+                  }
+                  if (e.key === 'Escape') setEditing(false)
+                }}
+                aria-label="Override price"
+                placeholder="0.00"
+                className="w-36 rounded-md border border-zinc-300 py-1 pl-6 pr-2 text-sm"
+                autoFocus
+              />
+            </div>
+            <button
+              type="button"
+              onClick={apply}
+              className="rounded-md bg-purple-600 px-3 py-1 text-xs font-semibold text-white hover:bg-purple-700"
+            >
+              Apply
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditing(false)}
+              className="rounded-md px-2 py-1 text-xs text-zinc-600 hover:bg-zinc-100"
+            >
+              Cancel
+            </button>
+          </div>
+          {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
+        </div>
+      ) : value != null ? (
+        <div
+          className="flex flex-wrap items-center gap-x-2 gap-y-1"
+          data-testid={`credit-application-override-price-${index}`}
+        >
+          <span className="shrink-0 text-xs text-zinc-500">Price</span>
+          <span className="font-semibold text-zinc-900">{formatPeso(value)}</span>
+          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800">
+            Overridden{tillOverridden ? ' at the till' : ''}
+          </span>
+          {estimated != null && estimated !== value && (
+            <span className="text-xs text-zinc-400 line-through">{formatPeso(estimated)}</span>
+          )}
+          <span className="ml-auto flex items-center gap-3">
+            <button type="button" onClick={start} className={link}>
+              Change
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onChange(null)
+                onClearTill()
+              }}
+              className="text-xs font-medium text-zinc-500 hover:text-red-700"
+            >
+              Remove override
+            </button>
+          </span>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="shrink-0 text-xs text-zinc-500">Estimated amount</span>
+          <span className="font-semibold text-zinc-900">
+            {estimated != null ? formatPeso(estimated) : '—'}
+          </span>
+          {tillOverridden && (
+            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800">
+              Overridden at the till
+            </span>
+          )}
+          <span className="ml-auto flex items-center gap-3">
+            <button
+              type="button"
+              onClick={start}
+              className={link}
+              data-testid={`credit-application-override-button-${index}`}
+            >
+              Override price
+            </button>
+            {/* An override that came from the till with no price (an older
+                draft): it can be taken away here too. */}
+            {tillOverridden && (
+              <button
+                type="button"
+                onClick={onClearTill}
+                className="text-xs font-medium text-zinc-500 hover:text-red-700"
+                data-testid={`credit-application-clear-till-${index}`}
+              >
+                Remove override
+              </button>
+            )}
+          </span>
+        </div>
+      )}
+      {/* Nov UAT — an override (at the till or here) is what allows ₱0 down. */}
+      {(value != null || tillOverridden) && !editing && (
+        <p
+          className="mt-1 text-[11px] text-zinc-500"
+          data-testid={tillOverridden ? 'credit-application-item-overridden' : undefined}
+        >
+          This application may take a ₱0 down payment.
+        </p>
+      )}
+    </div>
+  )
 }
 
 // Generic over the host form's values so both the create form (items
@@ -124,68 +294,6 @@ type PriceFieldProps<T extends ItemScopedFormValues> = {
   error?: string
 }
 
-/** Docket NIG #105 — "Override price" and the price typed over the list. */
-function CreditApplicationPriceOverrideField<T extends ItemScopedFormValues>({
-  control,
-  setValue,
-  index,
-  error,
-}: PriceFieldProps<T>) {
-  const overridePath = `items.${index}.overridePrice` as Path<T>
-  const pricePath = `items.${index}.customPrice` as Path<T>
-  const flagPath = `items.${index}.priceOverridden` as Path<T>
-  const overridden = useWatch({ control, name: overridePath }) as boolean | undefined
-
-  return (
-    <div className="space-y-2">
-      <Controller
-        name={overridePath}
-        control={control}
-        render={({ field }) => (
-          <label className="flex items-center gap-2 text-sm text-zinc-700">
-            <input
-              type="checkbox"
-              data-testid="override-price-toggle"
-              checked={field.value === true}
-              onChange={(e) => {
-                field.onChange(e.target.checked)
-                // The flag is what allows ₱0 down; it goes with the price.
-                setValue(flagPath, (e.target.checked || undefined) as never)
-                if (!e.target.checked) setValue(pricePath, '' as never)
-              }}
-              className="h-4 w-4 rounded border-zinc-300"
-            />
-            Override price
-          </label>
-        )}
-      />
-      {overridden && (
-        <div>
-          <label className="mb-1 block text-xs font-medium text-zinc-600">
-            Custom price (₱) <span className="text-red-500">*</span>
-          </label>
-          <Controller
-            name={pricePath}
-            control={control}
-            render={({ field }) => (
-              <input
-                {...field}
-                value={(field.value as string | undefined) ?? ''}
-                data-testid="custom-price-input"
-                type="text"
-                inputMode="decimal"
-                placeholder="0.00"
-                className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm outline-none focus:border-prominent-purple-400 focus:ring-2 focus:ring-prominent-purple-100"
-              />
-            )}
-          />
-          {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
-        </div>
-      )}
-    </div>
-  )
-}
-
 function CreditApplicationItemRow<T extends ItemScopedFormValues>({
   control,
   setValue,
@@ -206,6 +314,7 @@ function CreditApplicationItemRow<T extends ItemScopedFormValues>({
   const overridePricePath = `items.${index}.overridePrice` as Path<T>
   const customPricePath = `items.${index}.customPrice` as Path<T>
   const overridePrice = useWatch({ control, name: overridePricePath }) as boolean | undefined
+  const customPrice = useWatch({ control, name: customPricePath }) as string | undefined
   const itemId = useWatch({ control, name: itemIdPath }) as string | undefined
   const isSerialTracked = useWatch({ control, name: isSerialTrackedPath }) as boolean | undefined
   const serialNumberId = useWatch({ control, name: serialNumberIdPath }) as string | undefined
@@ -312,37 +421,33 @@ function CreditApplicationItemRow<T extends ItemScopedFormValues>({
         )}
       </div>
 
-      {itemIdPath && itemMeta && !overridePrice && (
-        <div className="rounded-lg bg-white px-3 py-2 text-sm text-zinc-600">
-          Estimated amount:{' '}
-          <span className="font-semibold text-zinc-900">
-            {/* Number() for the same Decimal-as-string reason: a string has
-                toLocaleString but ignores the options, so this rendered
-                "₱10744.67" with no thousands separator. */}
-            {itemMeta.sellingPrice != null ? formatPeso(Number(itemMeta.sellingPrice)) : '—'}
-          </span>
-        </div>
-      )}
-
+      {/* Docket NIG #116 — the item's price and its override (Docket NIG
+          #105's override price), in one row. */}
       {itemId && (
-        <CreditApplicationPriceOverrideField
-          control={control}
-          setValue={setValue}
+        <ItemPriceRow
           index={index}
-          error={itemsErrors?.[index]?.customPrice?.message}
+          estimated={itemMeta?.sellingPrice != null ? Number(itemMeta.sellingPrice) : null}
+          value={overridePrice && customPrice ? Number(customPrice) : null}
+          tillOverridden={priceOverridden === true}
+          onChange={(price) => {
+            setValue(overridePricePath, (price != null) as never, { shouldDirty: true })
+            setValue(customPricePath, (price != null ? String(price) : '') as never, {
+              shouldDirty: true,
+              shouldValidate: true,
+            })
+          }}
+          onClearTill={() =>
+            setValue(priceOverriddenPath, undefined as never, { shouldDirty: true })
+          }
         />
       )}
-
-      {/* Nov UAT — an application recorded from a cart's override with no price
-          of its own (before Docket NIG #105). It still allows ₱0 down. */}
-      {itemId && priceOverridden && !overridePrice && (
-        <div
-          data-testid="credit-application-item-overridden"
-          className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800"
-        >
-          Price overridden at the till — this application may take a ₱0 down payment.
-        </div>
+      {itemsErrors?.[index]?.customPrice?.message && (
+        <p className="text-xs text-red-600">{itemsErrors[index].customPrice?.message}</p>
       )}
+
+      {/* Right under the price it explains. One reason covers the whole
+          application, so it sits under the first overridden item only. */}
+      <OverrideReasonFields index={index} control={control} setValue={setValue} errors={errors} />
 
       {/* A unit remembered from the till marks the item as a serial item even
           on a draft that predates the flag. */}
@@ -416,6 +521,103 @@ export function CreditApplicationItemFields<T extends ItemScopedFormValues>({
       {errors.items?.message && (
         <p className="text-xs text-red-600">{errors.items.message as string}</p>
       )}
+    </div>
+  )
+}
+
+/** Docket NIG #116 — the reason (the checkout's own list) and note a price
+ * typed on the application needs, asked once for the whole application, as
+ * checkout asks once for the whole sale. Shown only while an item carries one. */
+function OverrideReasonFields<T extends ItemScopedFormValues>({
+  index,
+  control,
+  setValue,
+  errors,
+}: {
+  /** The item row this is drawn in; shown only in the first overridden one. */
+  index: number
+  control: Control<T>
+  setValue: UseFormSetValue<T>
+  errors: FieldErrors<T>
+}) {
+  const items = useWatch({ control, name: 'items' as Path<T> }) as
+    | { overridePrice?: boolean; customPrice?: string }[]
+    | undefined
+  const reasonId = useWatch({ control, name: 'overrideReasonId' as Path<T> }) as string | undefined
+  const note = useWatch({ control, name: 'overrideNote' as Path<T> }) as string | undefined
+  const firstOverridden = (items ?? []).findIndex(
+    (i) => i?.overridePrice === true && !!i.customPrice
+  )
+  const anyOverride = firstOverridden !== -1
+  const [reasons, setReasons] = useState<PosOverrideReason[]>([])
+
+  useEffect(() => {
+    if (!anyOverride || reasons.length > 0) return
+    getPosOverrideReasons({ activeOnly: true }).then((res) => setReasons(res.data ?? []))
+  }, [anyOverride, reasons.length])
+
+  if (!anyOverride || firstOverridden !== index) return null
+  const reasonError = (errors as Record<string, { message?: string } | undefined>).overrideReasonId
+    ?.message
+  const noteError = (errors as Record<string, { message?: string } | undefined>).overrideNote
+    ?.message
+
+  return (
+    <div
+      className="rounded-lg border border-zinc-200 bg-white p-3"
+      data-testid="credit-application-override-reason"
+    >
+      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3">
+        <p className="text-sm font-medium text-zinc-800">Why was the price overridden?</p>
+        <p className="text-[11px] text-zinc-500">
+          No approval needed · shows in the Price Override Log once sold
+        </p>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-[minmax(0,14rem)_1fr]">
+        <div>
+          <label className="mb-1 block text-xs font-medium text-zinc-600" htmlFor="override-reason">
+            Reason <span className="text-red-500">*</span>
+          </label>
+          <select
+            id="override-reason"
+            value={reasonId ?? ''}
+            onChange={(e) =>
+              setValue('overrideReasonId' as Path<T>, e.target.value as never, {
+                shouldDirty: true,
+                shouldValidate: true,
+              })
+            }
+            className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm"
+          >
+            <option value="">Pick a reason…</option>
+            {reasons.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name}
+              </option>
+            ))}
+          </select>
+          {reasonError && <p className="mt-1 text-xs text-red-600">{reasonError}</p>}
+        </div>
+        <div>
+          <label className="mb-1 block text-xs font-medium text-zinc-600" htmlFor="override-note">
+            Note <span className="text-red-500">*</span>
+          </label>
+          <input
+            id="override-note"
+            value={note ?? ''}
+            maxLength={1000}
+            onChange={(e) =>
+              setValue('overrideNote' as Path<T>, e.target.value as never, {
+                shouldDirty: true,
+                shouldValidate: true,
+              })
+            }
+            className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm"
+            placeholder="e.g. Repeat buyer — owner agreed to this price"
+          />
+          {noteError && <p className="mt-1 text-xs text-red-600">{noteError}</p>}
+        </div>
+      </div>
     </div>
   )
 }

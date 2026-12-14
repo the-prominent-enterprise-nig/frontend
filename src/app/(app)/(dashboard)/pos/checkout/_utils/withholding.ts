@@ -4,10 +4,11 @@ import type { SaleWithholdingType } from '@/src/schema/pos'
  * Docket NIG #121 — tax the customer withholds from a sale to an Institutional
  * (business) customer, entered on the register's Withholding tax card.
  *
- * The customer pays the sale's total LESS what they withhold, so the card's
- * only effect on the rest of checkout is one number — the amount withheld —
- * taken off what is collected. The invoice total itself stays gross. Pure, so
- * the rules sit here and not in the 11k-line page.
+ * The customer pays that much LESS, so the card's only effect on the rest of
+ * checkout is one number — the amount withheld — taken off what is collected:
+ * off the cash on a cash sale, off the down payment on an installment one. The
+ * invoice total itself stays gross. Pure, so the rules sit here and not in the
+ * 11k-line page.
  *
  * The server repeats every check and works the amounts out again; these exist
  * so the cashier sees the same figure the server will arrive at.
@@ -163,13 +164,43 @@ export function withholdingLineLabel(entry: Pick<ResolvedWithholding, 'type' | '
 }
 
 /**
- * Whether a sale can carry withholding at all: a plain cash sale to a business
- * customer, made online. Mirrors what the server accepts.
+ * Which amount collected today the tax comes off: the cash lines when there is
+ * no installment line or they are more than the tax, else the down payment.
+ * Something must still be handed over there. Mirrors withholdingTarget on the
+ * server; the monthly dues are never touched.
+ */
+export function placeWithholding(input: {
+  withheld: number
+  /** Cash lines collected today, after any coupon on them. */
+  cashDue: number
+  /** The in-house down payment, after any coupon on it. */
+  downPayment: number
+  hasInstallment: boolean
+}): { onCash: number; onDownPayment: number; issue: string | null } {
+  const withheld = round2(input.withheld)
+  if (!input.hasInstallment || withheld === 0 || round2(input.cashDue) > withheld) {
+    return { onCash: withheld, onDownPayment: 0, issue: null }
+  }
+  if (round2(input.downPayment) > withheld) {
+    return { onCash: 0, onDownPayment: withheld, issue: null }
+  }
+  return {
+    onCash: 0,
+    onDownPayment: 0,
+    issue: `The down payment must be more than the tax withheld (${withheld.toFixed(2)}), because the tax comes off the down payment. Raise the down payment or untick Has WHT.`,
+  }
+}
+
+/**
+ * Whether a sale can carry withholding at all: a cash or in-house installment
+ * sale to a business customer, made online. Mirrors what the server accepts.
  */
 export function withholdingEligible(input: {
   saleMode: 'sale' | 'reserve'
   customerType: string | null | undefined
   cartLineModes: readonly (string | null | undefined)[]
+  /** A line financed by a third party: the partner pays, not the customer. */
+  hasTpfLine: boolean
   xDeal: boolean
   employeeApplianceLoan: boolean
   alreadyCreated: boolean
@@ -179,7 +210,8 @@ export function withholdingEligible(input: {
     input.saleMode === 'sale' &&
     input.customerType === 'business' &&
     input.cartLineModes.length > 0 &&
-    input.cartLineModes.every((m) => (m ?? 'cash') === 'cash') &&
+    input.cartLineModes.every((m) => ['cash', 'installment'].includes(m ?? 'cash')) &&
+    !input.hasTpfLine &&
     !input.xDeal &&
     !input.employeeApplianceLoan &&
     !input.alreadyCreated &&

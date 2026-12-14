@@ -37,6 +37,8 @@ export function flagLabel(flag: OverrideFlag, thresholdPct: number): string {
       return 'Credit warning'
     case 'zero_percent':
       return '0% interest'
+    case 'credit_app_price':
+      return 'Price from credit app'
   }
 }
 
@@ -52,6 +54,8 @@ export const FLAG_STYLES: Record<OverrideFlag, string> = {
   credit_warning: 'bg-red-100 text-red-700',
   // Worth a second look, like manual terms: the business gave up its interest, with a reason.
   zero_percent: 'bg-amber-100 text-amber-800',
+  // Docket NIG #116 — where the price came from, not a cost of its own.
+  credit_app_price: 'bg-purple-100 text-purple-800',
 }
 
 export const PLAN_LABELS: Record<OverridePlanKind, string> = {

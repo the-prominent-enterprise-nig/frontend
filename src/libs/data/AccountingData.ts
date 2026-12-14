@@ -36,7 +36,7 @@ export interface Account {
    * AGENT_COMMISSION (the sale being released) or SMI (the sale the SMI is
    * paid on). Null for every other account.
    * Set in the database — see ExpenseKind on the API. */
-  expenseKind?: 'FUEL' | 'VEHICLE_REPAIR' | 'AGENT_COMMISSION' | 'SMI' | null
+  expenseKind?: 'FUEL' | 'VEHICLE_REPAIR' | 'AGENT_COMMISSION' | 'SMI' | 'ELECTRICITY' | null
   /** Balance-sheet/income-statement classification (REVENUE, ASSET,
    * ACCOUNTS_RECEIVABLE, …) — finer-grained than `type`. Drives whether an
    * expense line posting here gets a Sales Invoice field to pick. */

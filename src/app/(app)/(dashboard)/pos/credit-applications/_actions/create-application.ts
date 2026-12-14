@@ -64,6 +64,13 @@ export async function createCreditApplication(
     // Form-only figures behind the checks — not API fields.
     typedMonthlyOffered: undefined,
     termMonths: undefined,
+    // Docket NIG #116 — the reason and note for a typed price, sent only with one.
+    overrideReasonId: parsed.data.items.some((i) => i.overridePrice && i.customPrice)
+      ? parsed.data.overrideReasonId || undefined
+      : undefined,
+    overrideNote: parsed.data.items.some((i) => i.overridePrice && i.customPrice)
+      ? parsed.data.overrideNote?.trim() || undefined
+      : undefined,
     // Scenario 64 item 27. Rows are added as needed rather than being three
     // fixed slots, so `position` is renumbered over the FILLED rows: blanks
     // are dropped first, then 1..n. Numbering over the form's own indices

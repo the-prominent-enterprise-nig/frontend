@@ -2,14 +2,16 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
+import { useSearchParams } from 'next/navigation'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { ArrowLeft, Car, IdCard, Pencil, Receipt, Search, X } from 'lucide-react'
+import { ArrowLeft, Car, IdCard, Pencil, Receipt, Search, X, Zap } from 'lucide-react'
 import { hasPermission } from '@/src/hooks/usePermission'
 import { ACCOUNTING_PERMISSIONS } from '@/src/libs/guards/accounting-permissions'
 import { DRIVER_ACCESS } from '@/src/libs/guards/shared-ownership'
 import type { SessionUser } from '@/src/libs/guards/permission'
 import { fmtDate, fmtMoney, RecurringExpenseTypes } from '@/src/libs/data/AccountingV2Data'
 import { getRecurringAmounts } from '../_actions/get-recurring-amounts'
+import ElectricityUsage from './ElectricityUsage'
 import { RECURRING_PATH } from './recurringListShared'
 
 const PAGE_SIZE = 25
@@ -27,6 +29,9 @@ const fmtLiters = (n: number) => n.toLocaleString('en-PH', { maximumFractionDigi
  * the separate Electricity, Vehicles and Drivers tabs — Electricity bills shows the
  * electricity payments, Fuel and Repair show theirs with the plate. Nothing here
  * files or edits an expense; each row links back to the entry it came from.
+ *
+ * The electricity account opens on its usage per branch instead (ElectricityUsage);
+ * this list is behind its "Payments" button (?view=payments).
  */
 export default function RecurringTypeAmounts({
   id,
@@ -40,6 +45,7 @@ export default function RecurringTypeAmounts({
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [page, setPage] = useState(1)
+  const showingPayments = useSearchParams().get('view') === 'payments'
 
   const canSeeAmounts = hasPermission(session, ACCOUNTING_PERMISSIONS.EXPENSE_READ)
   const canEditEntry = hasPermission(session, ACCOUNTING_PERMISSIONS.RECURRING_EXPENSES_UPDATE)
@@ -93,6 +99,12 @@ export default function RecurringTypeAmounts({
     FLEET_KINDS.includes((account as { expenseKind?: string | null } | null)?.expenseKind ?? '') ||
     rows.some((r) => r.plateNo)
   const noAccount = Boolean(entry) && !account
+  const isElectricity =
+    (account as { expenseKind?: string | null } | null)?.expenseKind === 'ELECTRICITY'
+
+  if (isElectricity && !showingPayments) {
+    return <ElectricityUsage entryId={id} canEditEntry={canEditEntry} />
+  }
 
   return (
     <div className="px-6 py-5 lg:px-10">
@@ -121,6 +133,15 @@ export default function RecurringTypeAmounts({
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {isElectricity && (
+              <Link
+                href={`${RECURRING_PATH}/${id}`}
+                className="flex items-center gap-2 rounded-lg border border-zinc-200 bg-white px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-100"
+              >
+                <Zap className="h-4 w-4" />
+                Usage
+              </Link>
+            )}
             {isFleet && canOpenVehicles && (
               <Link
                 href="/accounting/vehicles"

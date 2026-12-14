@@ -177,9 +177,10 @@ test('an account not yet matured: months-running band, Billing row at the cut-of
   const a = await accountOf(page, '1')
   await openLedger(page, a)
 
-  // 7 dues had come up by the cut-off; this month's (the 15th) is billed too
-  // once it has arrived.
-  const billed = 7 + (now.getDate() >= 15 ? 1 : 0)
+  // 7 dues had come up by the cut-off; this month's (the 15th) is billed too —
+  // its Bill posts when the month starts, not on the 15th (131e09c5, client
+  // 2026-11-23).
+  const billed = 8
   const text = page.getByTestId('months-running-text')
   await expect(text).toContainText(`${billed} of 12`)
   await expect(text).toContainText(`${12 - billed} remaining`)
@@ -228,6 +229,13 @@ test('an account not yet matured: months-running band, Billing row at the cut-of
   const penalty = page.getByTestId('penalty-row')
   await expect(penalty).toContainText('₱200.00')
   await expect(penalty).toContainText('₱4,000.00')
+  // Docket NIG #116 — it is in the Penalty and Penalty Bal. columns, and Due
+  // and Outstanding on that row are what they were before it.
+  await expect(ledger.getByRole('columnheader', { name: 'Penalty', exact: true })).toBeVisible()
+  await expect(ledger.getByRole('columnheader', { name: 'Penalty Bal.' })).toBeVisible()
+  await expect(penalty.getByTestId('ledger-penalty')).toHaveText('₱200.00')
+  await expect(penalty.getByTestId('ledger-penalty-balance')).toHaveText('₱200.00')
+  await expect(penalty).toContainText('₱9,000.00') // Outstanding: no penalty in it
 
   // Totals tie to the rows: Total amt due is billed less paid; Outstanding is OB.
   const due = 7000 + (billed - 7) * 1000 - 3000

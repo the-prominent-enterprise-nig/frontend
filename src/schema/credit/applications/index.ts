@@ -306,6 +306,11 @@ const CreateCreditApplicationBaseSchema = z.object({
   // undefined before submit (an empty string would otherwise coerce to 0,
   // not "no down payment").
   downPayment: z.string().optional().or(z.literal('')),
+  // Docket NIG #116 — why an item's price was overridden on this form (the
+  // checkout's list of reasons) and the note with it. Asked only while an
+  // item carries an overridePrice.
+  overrideReasonId: z.string().optional().or(z.literal('')),
+  overrideNote: z.string().max(1000).optional(),
   // Client-only, like estimatedPrice above, and stripped the same way. The
   // item total as actually RESOLVED under the chosen Price Use — not the
   // flat catalog price — mirrored out of CreditApplicationFinancingFields
@@ -410,7 +415,7 @@ export function refineDownPayment(
     downPayment?: string
     resolvedItemTotal?: number
     downPaymentFixed?: number
-    items?: { priceOverridden?: boolean }[]
+    items?: { priceOverridden?: boolean; overridePrice?: boolean }[]
     applicantCustomerType?: string
   },
   ctx: z.RefinementCtx
@@ -424,7 +429,7 @@ export function refineDownPayment(
   // (private or government/institutional) gets the same without an override,
   // as at checkout. The server applies both.
   const zeroDownAllowed =
-    data.items?.some((i) => i?.priceOverridden === true) === true ||
+    data.items?.some((i) => i?.priceOverridden === true || i?.overridePrice === true) === true ||
     data.applicantCustomerType === 'business'
 
   const raw = data.downPayment?.trim()
@@ -668,6 +673,7 @@ export const CreateCreditApplicationFormSchema = CreateCreditApplicationBaseSche
     refineDownPayment(data, ctx)
     refineOverridePrice(data, ctx)
     refinePurchaseAndPaperRecord(data, ctx)
+    refineOverrideReason(data, ctx)
   }
 )
 export type CreateCreditApplicationFormValues = z.infer<typeof CreateCreditApplicationBaseSchema>
@@ -684,7 +690,36 @@ export const UpdateCreditApplicationFormSchema =
   CreateCreditApplicationBaseSchema.partial().superRefine((data, ctx) => {
     refineDownPayment(data, ctx)
     refineOverridePrice(data, ctx)
+    refineOverrideReason(data, ctx)
   })
+
+/** Docket NIG #116 — a price typed on the application (Docket NIG #105's
+ * override price) needs a reason and a note, as checkout's override does. The
+ * server asks the same. */
+export function refineOverrideReason(
+  data: {
+    items?: { overridePrice?: boolean; customPrice?: string }[]
+    overrideReasonId?: string
+    overrideNote?: string
+  },
+  ctx: z.RefinementCtx
+) {
+  if (!data.items?.some((i) => i?.overridePrice === true && !!i.customPrice)) return
+  if (!data.overrideReasonId) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['overrideReasonId'],
+      message: 'Choose why the price was changed.',
+    })
+  }
+  if (!data.overrideNote?.trim()) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['overrideNote'],
+      message: 'Write a short note about the price change.',
+    })
+  }
+}
 export type UpdateCreditApplicationFormValues = z.infer<typeof UpdateCreditApplicationFormSchema>
 
 export const CancelCreditApplicationFormSchema = z.object({
@@ -771,6 +806,9 @@ export interface CreditApplicationItemLine {
   /** Docket NIG #105 — the price typed on the application; null when it was
    *  priced from the list. Prisma Decimal, so a string on the wire. */
   customPrice?: number | string | null
+  /** Docket NIG #116 — who typed that price and when. */
+  overrideById?: string | null
+  overriddenAt?: string | null
   serialNumber?: {
     id: string
     serialNumber: string
@@ -802,6 +840,9 @@ export interface CreditApplication {
   // CreditApplicationService.resolveFinancing() for how these are computed.
   priceUseTypeId?: string | null
   priceUseType?: { id: string; name: string } | null
+  /** Docket NIG #116 — why an item's price was overridden on the application. */
+  overrideReason?: { id: string; name: string } | null
+  overrideNote?: string | null
   financingTermId?: string | null
   financingTerm?: { id: string; termMonths: number; factorRate: number } | null
   downPayment?: number | null

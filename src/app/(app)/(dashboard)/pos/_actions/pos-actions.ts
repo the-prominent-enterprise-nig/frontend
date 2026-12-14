@@ -729,6 +729,9 @@ export async function itemLookup(
         // is a whitelist, so the field has to be listed here to reach checkout.
         itemType: (item.itemType as { id: string; name: string } | null | undefined) ?? null,
         modelNumber: (item.modelNumber as string | null | undefined) ?? null,
+        // Docket NIG #116 — the Price Use a new line on this item starts on
+        // (CR-BR, else its lowest in-house price). Listed for the same reason.
+        defaultPriceUseTypeId: (item.defaultPriceUseTypeId as string | null | undefined) ?? null,
       }
     })
 
@@ -2145,6 +2148,30 @@ export async function resolvePosPrices(
     return { success: true, data: result.data }
   } catch {
     return { success: false, error: 'Failed to resolve prices' }
+  }
+}
+
+/** Docket NIG #116 — the one Price Use a credit application's items default
+ * to together: CR-BR when it prices them all, else the in-house Price Use that
+ * prices them all at the lowest total; null when none does. */
+export async function getDefaultPriceUse(
+  itemIds: string[],
+  branchId?: string
+): Promise<ApiResponse<{ priceUseTypeId: string; priceUseName: string } | null>> {
+  try {
+    const result = await api.post<{
+      forAll: { priceUseTypeId: string; priceUseName: string } | null
+    }>(
+      '/pos/catalog/default-price-use',
+      { itemIds },
+      { params: branchId ? { branchId } : undefined }
+    )
+    if (!result.success || !result.data) {
+      return { success: false, error: result.error || 'Failed to resolve the default Price Use' }
+    }
+    return { success: true, data: result.data.forAll ?? null }
+  } catch {
+    return { success: false, error: 'Failed to resolve the default Price Use' }
   }
 }
 

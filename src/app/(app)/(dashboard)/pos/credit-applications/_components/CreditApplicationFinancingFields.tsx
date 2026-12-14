@@ -15,6 +15,7 @@ import {
 import { Calculator, Loader2 } from 'lucide-react'
 import {
   getPosPriceUseTypes,
+  getDefaultPriceUse,
   getActiveFinancingTerms,
   previewInstallment,
   resolvePosPrices,
@@ -147,7 +148,11 @@ export function CreditApplicationFinancingFields<T extends FinancingScopedFormVa
   // number). It lets the down payment be 0, and it frees the amount from the
   // rate card's own figure: the price was negotiated, so the card no longer
   // describes this sale. The server applies the same rule.
-  const anyOverridden = (items ?? []).some((i) => i?.priceOverridden === true)
+  // Docket NIG #105 / #116 — a price typed on the application is an override
+  // too, as the server counts it.
+  const anyOverridden = (items ?? []).some(
+    (i) => i?.priceOverridden === true || (i?.overridePrice === true && !!i.customPrice)
+  )
   // Docket #48 — a business applicant (private or government/institutional)
   // gets the same without an override, as checkout already allows. Read from
   // the form, which the create form fills from the applicant and the edit modal
@@ -195,27 +200,57 @@ export function CreditApplicationFinancingFields<T extends FinancingScopedFormVa
   // stored — and the "Min. ₱X" down-payment hint disagrees with the 10%
   // floor the server actually enforces. So this calls the same
   // /pos/catalog/resolve-prices that checkout uses, under the chosen Price
-  // Use, and mirrors CreditApplicationService.resolveItemPrice()'s chain:
-  // the selected Price Use, else WIP (which is how the backend's
-  // resolveDefaultSellingPrice finds its default — by the name 'WIP'),
-  // falling back per item to the flat catalog price the combobox carried.
+  // Use (CR-BR until one is chosen — Docket NIG #116).
   const itemIds = (items ?? []).map((i) => i.itemId).filter((id): id is string => !!id)
   const itemIdsKey = itemIds.join(',')
-  const wipTypeId = priceUseTypes.find((t) => t.name === 'WIP')?.id
-  const effectivePriceUseTypeId = priceUseTypeId || wipTypeId
+  const crbrTypeId = priceUseTypes.find((t) => t.name.trim().toUpperCase() === 'CR-BR')?.id
+  const effectivePriceUseTypeId = priceUseTypeId || crbrTypeId
 
-  // WIP is the default again. Making Price Use required removed the
-  // "WIP (default)" row that used to stand in for an unmade choice, which
-  // left the field blank on a form where almost every application uses WIP —
-  // required and empty, when it could be required and already right.
+  // Docket NIG #116 — the default is CR-BR (it was WIP). Only ever fills a
+  // field that is empty, so a restored draft or an edit keeps whatever it
+  // already carries. `required` scopes this to the create form; the edit
+  // modal must not quietly re-point an application's pricing.
   //
-  // Only ever fills a field that is empty, so a restored draft or an edit
-  // keeps whatever it already carries. `required` scopes this to the create
-  // form; the edit modal must not quietly re-point an application's pricing.
+  // `autoPriceUse` remembers what this form put there itself: while the field
+  // still holds that, nobody has chosen, so it may follow the items (below).
+  const autoPriceUse = useRef<string | null>(null)
+  // The field's value as of the last render — read when the lookup below
+  // answers, which can be after the user has picked a Price Use themselves.
+  const currentPriceUse = useRef(priceUseTypeId)
   useEffect(() => {
-    if (!required || !wipTypeId || priceUseTypeId) return
-    setValue('priceUseTypeId' as Path<T>, wipTypeId as never, { shouldDirty: false })
-  }, [required, wipTypeId, priceUseTypeId, setValue])
+    currentPriceUse.current = priceUseTypeId
+  }, [priceUseTypeId])
+  useEffect(() => {
+    if (!required || !crbrTypeId || priceUseTypeId) return
+    autoPriceUse.current = crbrTypeId
+    setValue('priceUseTypeId' as Path<T>, crbrTypeId as never, { shouldDirty: false })
+  }, [required, crbrTypeId, priceUseTypeId, setValue])
+
+  // Docket NIG #116 — an application is valued under ONE Price Use. When
+  // CR-BR does not price every item, NIG wants the lowest price instead (not
+  // WIP): the server names the in-house Price Use that prices them all at the
+  // lowest total. Only while the field still holds this form's own pick — a
+  // Price Use the user chose is never moved.
+  useEffect(() => {
+    if (!required || itemIds.length === 0) return
+    if (priceUseTypeId && priceUseTypeId !== autoPriceUse.current) return
+    let cancelled = false
+    getDefaultPriceUse(itemIds, branchId ?? undefined).then((res) => {
+      if (cancelled || !res.success) return
+      // The user picked a Price Use while this was loading: theirs stands.
+      const now = currentPriceUse.current
+      if (now && now !== autoPriceUse.current) return
+      const next = res.data?.priceUseTypeId ?? crbrTypeId
+      if (!next || next === now) return
+      autoPriceUse.current = next
+      setValue('priceUseTypeId' as Path<T>, next as never, { shouldDirty: false })
+    })
+    return () => {
+      cancelled = true
+    }
+    // itemIdsKey rather than itemIds, as below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [required, itemIdsKey, branchId, crbrTypeId])
 
   // Keeps the full resolved record (not just price) — priceListItemId and
   // downPayment are the curated rate-card fields (Scenario 15, Part 5),
@@ -587,6 +622,7 @@ export function CreditApplicationFinancingFields<T extends FinancingScopedFormVa
               <Select
                 value={(field.value as string | undefined) ?? ''}
                 onChange={field.onChange}
+                testId="price-use-select"
                 placeholder={required ? 'Select a Price Use' : 'WIP (default)'}
                 options={[
                   ...(required ? [] : [{ value: '', label: 'WIP (default)' }]),
