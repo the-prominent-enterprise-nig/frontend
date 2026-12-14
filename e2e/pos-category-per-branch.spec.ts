@@ -331,6 +331,30 @@ test.describe('POS — Category per Branch (Docket #125)', () => {
     await page.getByRole('button', { name: 'Discard changes' }).click()
   })
 
+  test('marks a closed branch, and pastes onto the open one of the same name', async ({ page }) => {
+    const { branches } = await readYear(page, 2024)
+    const [first, second] = branches
+    // This database may have no closed branch, so the first is sent as closed,
+    // under the second's name.
+    await page.route('**/category-figures**', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      const response = await route.fetch()
+      const body = (await response.text()).replace(
+        new RegExp(`"id":"${first.id}","name":"[^"]*",("region":[^,]*),"isActive":true`),
+        `"id":"${first.id}","name":"${second.name}",$1,"isActive":false`
+      )
+      await route.fulfill({ response, body })
+    })
+    await openFigures(page, 2024)
+    await expect(rowNamed(page, `${second.name}closed`)).toBeVisible()
+
+    const amount = cell(page, second.name, '(A) Appliance')
+    await paste(amount.first(), `Branch\tAppliance\r\n${second.name}\t321`)
+    await expect(amount.nth(0)).toHaveValue('')
+    await expect(amount.nth(1)).toHaveValue('321')
+    await page.getByRole('button', { name: 'Discard changes' }).click()
+  })
+
   test('CB-F05 downloads a template, then imports it filled in', async ({ page }) => {
     const { branches } = await readYear(page, 2024)
     const branch = branches[0]

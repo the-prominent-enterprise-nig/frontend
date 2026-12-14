@@ -92,7 +92,15 @@ export type FigureCategory = (typeof FIGURE_CATEGORIES)[number]
 
 export const CategoryFigureYearSchema = z.object({
   year: z.number(),
-  branches: z.array(z.object({ id: z.string(), name: z.string(), region: z.string().nullable() })),
+  branches: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      region: z.string().nullable(),
+      /** False for a closed branch: it may still have sold in a past month. */
+      isActive: z.boolean(),
+    })
+  ),
   figures: z.array(
     z.object({
       branchId: z.string(),

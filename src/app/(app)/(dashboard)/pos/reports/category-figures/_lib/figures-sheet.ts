@@ -75,9 +75,23 @@ const ALIASES: Record<string, string> = {
 /**
  * The branch a name stands for: the same name, the part after a dash
  * ("Buenavista" for "Guimaras - Buenavista"), or a known alias. Never a
- * partial match — "Mabini-ASC" must not land on Mabini.
+ * partial match — "Mabini-ASC" must not land on Mabini. An open branch is
+ * meant before a closed one of the same name.
  */
 export function matchBranch(name: string, branches: FigureBranch[]): FigureBranch | null {
+  return (
+    matchAmong(
+      name,
+      branches.filter((b) => b.isActive)
+    ) ??
+    matchAmong(
+      name,
+      branches.filter((b) => !b.isActive)
+    )
+  )
+}
+
+function matchAmong(name: string, branches: FigureBranch[]): FigureBranch | null {
   const wanted = squash(name)
   if (!wanted) return null
   const only = (found: FigureBranch[]): FigureBranch | null =>

@@ -76,6 +76,9 @@ export default function FiguresGrid(props: Props): React.JSX.Element {
                 className="sticky left-0 z-10 bg-white px-3 py-1.5 text-left font-medium whitespace-nowrap text-zinc-900"
               >
                 {branch.name}
+                {!branch.isActive && (
+                  <span className="ml-1.5 text-[11px] font-normal text-zinc-500">closed</span>
+                )}
                 {inSystem.has(branch.id) && !hasFigures(cells, branch.id, month) && (
                   <span className="ml-1.5 text-[11px] font-normal text-zinc-500">
                     sales in system
