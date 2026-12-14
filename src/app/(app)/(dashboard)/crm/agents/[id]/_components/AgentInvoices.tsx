@@ -15,6 +15,7 @@ import type {
   AgentSaleType,
 } from '@/src/schema/crm/types'
 import type { UpdateAgentInput } from '@/src/schema/crm/agent'
+import { AGENT_CATEGORY_LABELS } from '@/src/schema/crm/types'
 import { ConfirmDialog } from '@/src/components/ui/Modal'
 import { getBranches } from '../../_actions/get-branches'
 import {
@@ -249,6 +250,7 @@ export default function AgentInvoices({
                 {agent && (
                   <p className="mt-1 text-sm text-gray-500">
                     {branchName ?? 'All branches'} ·{' '}
+                    {AGENT_CATEGORY_LABELS[agent.category] ?? 'Sales Agent'} ·{' '}
                     {agent.commissionRate != null
                       ? `${(agent.commissionRate * 100).toFixed(2)}% rate`
                       : 'No commission rate configured'}{' '}
@@ -457,6 +459,7 @@ function sameAgentForm(a: AgentFormState, b: AgentFormState): boolean {
     phone: (f.phone ?? '').trim(),
     email: (f.email ?? '').trim(),
     branchId: f.branchId ?? null,
+    category: f.category ?? null,
     commissionRate: f.commissionRate ?? null,
   })
   return JSON.stringify(norm(a)) === JSON.stringify(norm(b))

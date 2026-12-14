@@ -514,6 +514,8 @@ export const segmentsApi = {
 export type AgentFilters = {
   search?: string
   status?: string
+  /** Docket NIG #130 — sales_agent, promodiser or employee. */
+  category?: string
   branchId?: string
   page?: number
   limit?: number

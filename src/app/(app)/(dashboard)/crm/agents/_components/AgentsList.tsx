@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import { Plus, Search, RefreshCw, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { agentsApi } from '@/src/libs/api/crm'
-import type { Agent } from '@/src/schema/crm/types'
+import { AGENT_CATEGORY_LABELS, AGENT_CATEGORY_OPTIONS, type Agent } from '@/src/schema/crm/types'
 import type { CreateAgentInput } from '@/src/schema/crm/agent'
 import { getBranches } from '../_actions/get-branches'
 import {
@@ -30,6 +30,7 @@ export default function AgentsList({ canCreate }: Props) {
   const [loading, setLoading] = useState(false)
   const [search, setSearch] = useState('')
   const [branchFilter, setBranchFilter] = useState('')
+  const [categoryFilter, setCategoryFilter] = useState('')
   const [page, setPage] = useState(1)
   const [total, setTotal] = useState(0)
   const [lastPage, setLastPage] = useState(1)
@@ -49,6 +50,7 @@ export default function AgentsList({ canCreate }: Props) {
     const res = await agentsApi.list({
       search,
       branchId: branchFilter || undefined,
+      category: categoryFilter || undefined,
       page,
       limit: PAGE_SIZE,
     })
@@ -58,7 +60,7 @@ export default function AgentsList({ canCreate }: Props) {
       setLastPage(Math.max(1, res.data.meta.lastPage))
     }
     setLoading(false)
-  }, [search, branchFilter, page])
+  }, [search, branchFilter, categoryFilter, page])
 
   useEffect(() => {
     load()
@@ -132,6 +134,23 @@ export default function AgentsList({ canCreate }: Props) {
             </option>
           ))}
         </select>
+        <select
+          aria-label="Filter by category"
+          data-testid="agents-category-filter"
+          value={categoryFilter}
+          onChange={(e) => {
+            setCategoryFilter(e.target.value)
+            setPage(1)
+          }}
+          className="rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500"
+        >
+          <option value="">All categories</option>
+          {AGENT_CATEGORY_OPTIONS.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
       </div>
 
       <div className="bg-white rounded-lg shadow-sm border border-zinc-200 overflow-hidden">
@@ -152,6 +171,9 @@ export default function AgentsList({ canCreate }: Props) {
                   Branch
                 </th>
                 <th className="text-left px-4 py-3 text-xs font-semibold text-zinc-600 uppercase">
+                  Category
+                </th>
+                <th className="text-left px-4 py-3 text-xs font-semibold text-zinc-600 uppercase">
                   Status
                 </th>
               </tr>
@@ -159,13 +181,13 @@ export default function AgentsList({ canCreate }: Props) {
             <tbody className="divide-y divide-zinc-100">
               {loading ? (
                 <tr>
-                  <td colSpan={5} className="px-4 py-8 text-center text-zinc-500">
+                  <td colSpan={6} className="px-4 py-8 text-center text-zinc-500">
                     Loading...
                   </td>
                 </tr>
               ) : agents.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-4 py-8 text-center text-zinc-500">
+                  <td colSpan={6} className="px-4 py-8 text-center text-zinc-500">
                     No sales agents yet
                   </td>
                 </tr>
@@ -183,6 +205,9 @@ export default function AgentsList({ canCreate }: Props) {
                       {branchName(a.branchId) ?? (
                         <span className="text-zinc-400">All branches</span>
                       )}
+                    </td>
+                    <td className="px-4 py-3 text-sm text-zinc-700">
+                      {AGENT_CATEGORY_LABELS[a.category] ?? '-'}
                     </td>
                     <td className="px-4 py-3">
                       <span

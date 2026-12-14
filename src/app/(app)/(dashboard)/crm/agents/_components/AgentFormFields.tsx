@@ -1,7 +1,7 @@
 'use client'
 
 import React from 'react'
-import type { Agent } from '@/src/schema/crm/types'
+import { AGENT_CATEGORY_OPTIONS, type Agent } from '@/src/schema/crm/types'
 import type { CreateAgentInput } from '@/src/schema/crm/agent'
 
 const FIELD_LIMITS = { name: 255, phone: 50, email: 255 } as const
@@ -19,6 +19,8 @@ export function agentFormState(agent?: Agent | null): AgentFormState {
     // would be refused.
     commissionRate: agent?.commissionRate != null ? Number(agent.commissionRate) : null,
     branchId: agent?.branchId ?? null,
+    // Docket NIG #130 — blank on Add Agent so the user has to pick one.
+    category: agent?.category,
   }
 }
 
@@ -89,6 +91,26 @@ export function AgentFormFields({
           {branches.map((b) => (
             <option key={b.id} value={b.id}>
               {b.name}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <Field label="Category *">
+        <select
+          required
+          data-testid="agent-category"
+          value={form.category ?? ''}
+          onChange={(e) =>
+            set('category', (e.target.value || undefined) as CreateAgentInput['category'])
+          }
+          className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm"
+        >
+          <option value="" disabled>
+            Select category
+          </option>
+          {AGENT_CATEGORY_OPTIONS.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
             </option>
           ))}
         </select>
