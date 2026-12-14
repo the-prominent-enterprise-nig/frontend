@@ -284,7 +284,14 @@ test.describe('POS Checkout — X-Deal (Scenario 67)', () => {
       const customer = await createCustomer(
         page.request,
         `D117 ${institution}`,
-        institution ? { customerType: 'business', taxId: '000-000-000-000' } : {}
+        institution
+          ? {
+              customerType: 'business',
+              taxId: '000-000-000-000',
+              businessCategory: 'private',
+              businessType: 'corporation',
+            }
+          : {}
       )
       await openCheckout(page)
       await addItem(page)
