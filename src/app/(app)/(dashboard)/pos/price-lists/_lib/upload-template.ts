@@ -42,7 +42,7 @@ export function downloadSkippedRows(rows: PriceListImportRow[]): void {
 
 export const SKIPPED_STATUS_LABELS: Record<string, string> = {
   other_price_use: 'Different price use',
-  no_list: 'No list for price use',
+  no_list: 'No list to use',
   not_in_catalog: 'Not in catalog',
   ambiguous: 'Ambiguous model',
   duplicate: 'Duplicate in file',

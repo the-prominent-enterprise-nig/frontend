@@ -13,6 +13,7 @@ import {
   RotateCcw,
   ListChecks,
   Trash2,
+  Upload,
 } from 'lucide-react'
 import { hasPermission } from '@/src/hooks/usePermission'
 import { INVENTORY_PERMISSIONS } from '@/src/libs/guards/inventory-permissions'
@@ -26,6 +27,7 @@ import { ApprovePriceListModal } from './ApprovePriceListModal'
 import { RejectPriceListModal } from './RejectPriceListModal'
 import { DeletePriceListModal } from './DeletePriceListModal'
 import ManageCategoriesDrawer from './ManageCategoriesDrawer'
+import { WaitingForApprovalBar } from './WaitingForApprovalBar'
 import {
   EDITABLE_STATUSES,
   DELETABLE_STATUSES,
@@ -304,7 +306,7 @@ export default function PriceListsPageView({ session }: { session: SessionUser }
               overlaps.
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => setIsCategoriesDrawerOpen(true)}
@@ -313,6 +315,15 @@ export default function PriceListsPageView({ session }: { session: SessionUser }
               <Tags className="h-4 w-4" />
               <span className="hidden sm:inline">Price use types</span>
             </button>
+            {canUpdate && (
+              <Link
+                href="/pos/price-lists/upload"
+                className="flex items-center gap-2 rounded-lg border border-[#5b21b6] bg-white px-3 py-2 text-sm font-medium text-[#5b21b6] hover:bg-[#f0e9fc] sm:px-4"
+              >
+                <Upload className="h-4 w-4" />
+                Bulk upload
+              </Link>
+            )}
             {canCreate && (
               <button
                 type="button"
@@ -325,6 +336,8 @@ export default function PriceListsPageView({ session }: { session: SessionUser }
             )}
           </div>
         </div>
+
+        <WaitingForApprovalBar count={stats.pending} canApprove={canApprove} />
 
         {/* Coverage band */}
         <div className="grid grid-cols-2 overflow-hidden rounded-xl border border-[#e4e4e9] bg-white lg:grid-cols-4">

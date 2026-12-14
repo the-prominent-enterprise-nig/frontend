@@ -34,6 +34,12 @@ function buildStats(totals: PriceListImportResult['totals']): Stat[] {
       tone: 'text-[#3f1490]',
     },
     {
+      label: 'Unchanged',
+      value: totals.unchanged,
+      note: 'same as now — left alone',
+      tone: 'text-[#17171c]',
+    },
+    {
       label: 'Skipped',
       value: skipped,
       note: skipped ? 'listed below — not uploaded' : 'every row is good',
@@ -59,11 +65,11 @@ export function ImportSummary({
   const liveLists = result.targets.filter((t) => t.listStatus === 'active')
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-2 overflow-hidden rounded-xl border border-[#e4e4e9] bg-white lg:grid-cols-4">
-        {buildStats(result.totals).map((stat, index) => (
+      <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-[#e4e4e9] bg-[#eeeef1] lg:grid-cols-5">
+        {buildStats(result.totals).map((stat) => (
           <div
             key={stat.label}
-            className={`flex flex-col gap-1 px-4 py-3 ${index % 2 === 1 ? 'border-l border-[#eeeef1]' : ''} lg:border-l lg:first:border-l-0 ${index > 1 ? 'border-t border-[#eeeef1] lg:border-t-0' : ''}`}
+            className="flex flex-col gap-1 bg-white px-4 py-3 last:col-span-2 lg:last:col-span-1"
           >
             <span
               className={`${MONO} text-[10px] font-semibold uppercase tracking-[0.09em] text-[#4b4b5a]`}

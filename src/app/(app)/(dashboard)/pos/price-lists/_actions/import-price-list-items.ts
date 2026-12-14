@@ -11,7 +11,7 @@ import {
 } from '@/src/schema/inventory/price-lists/import'
 import { humanizePriceListError } from '../_lib/humanize-error'
 
-/** Uploads a price list CSV. FormData fields: `file`, `dryRun` ('true'
+/** Uploads a price list file (.xlsx or CSV). FormData fields: `file`, `dryRun` ('true'
  * previews what would change and writes nothing; the real upload re-sends the
  * same file with 'false'), and optionally `priceListId` — present: every row
  * goes into that one list; absent: each row goes to the list for its own
@@ -35,7 +35,7 @@ export async function importPriceListItems(
   const priceListId = String(formData.get('priceListId') ?? '')
   const dryRun = formData.get('dryRun') !== 'false'
   if (!(file instanceof File)) {
-    return { success: false, error: 'No file provided', message: 'A CSV file is required' }
+    return { success: false, error: 'No file provided', message: 'Choose a file first' }
   }
 
   const { cookies } = await import('next/headers')
