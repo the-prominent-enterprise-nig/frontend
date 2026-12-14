@@ -12,6 +12,7 @@ import {
   hasPermission,
 } from '@/src/hooks/usePermission'
 import { MODULES } from '@/src/libs/guards/modules'
+import { hasAccountingPage } from '@/src/app/(app)/(dashboard)/accounting/_shared/first-page'
 import { canManagePosSettings, isHeadOffice, managesOwnBranch } from '@/src/libs/guards/permission'
 import { sidebarSegmentForHome } from '@/src/libs/guards/home-module'
 import { CRM_PERMISSIONS } from '@/src/libs/guards/crm-permissions'
@@ -964,7 +965,7 @@ function buildSearchEntries(args: {
     const moduleLabel = MODULE_SECTION_LABELS[segment] ?? segment
 
     const appModule = MODULES.find((m) => m.key === segment)
-    if (appModule) {
+    if (appModule && showsModuleRow(session, appModule.key)) {
       add({
         label: appModule.label,
         href: appModule.href,
@@ -1034,6 +1035,13 @@ function buildSearchEntries(args: {
     add({ label: item.label, href: item.href, icon: item.icon, path: ['My Workspace'] })
   }
   return entries
+}
+
+/** The module has its own row in the menu: the person can reach it, and, for
+ * Accounting, there is a page in it for them. */
+function showsModuleRow(session: SessionUser | null, moduleKey: string): boolean {
+  if (!session || !hasModuleAccess(session, moduleKey)) return false
+  return moduleKey !== 'accounting' || hasAccountingPage(session)
 }
 
 function resolvePrimarySidebarSegment(session: SessionUser | null): string {
@@ -1207,7 +1215,7 @@ export default function SideBar({ session }: { session: SessionUser | null }) {
       : item
 
   // Module nav items — filtered by the user's moduleAccess
-  const moduleNavItems: NavItem[] = MODULES.filter((m) => hasModuleAccess(session, m.key)).map(
+  const moduleNavItems: NavItem[] = MODULES.filter((m) => showsModuleRow(session, m.key)).map(
     (m, idx) => ({
       label: m.label,
       href: m.href,

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { AGENT_CATEGORY_OPTIONS, AgentCategoryEnum } from '@/src/schema/crm/types'
 
 /** Scenario 85 — shapes returned by /pos/reports/sales/*. */
 
@@ -39,7 +40,34 @@ export type SalesReportsParams = {
   /** Docket #106 — Sales Report tab only: cash, charge, installment,
    * installment_inhouse or installment_tpf, matched per unit row. */
   invoiceType?: string
+  /** Docket NIG #130 — see SALES_AGENT_CATEGORY_OPTIONS. */
+  agentCategories?: string
 }
+
+/** Docket NIG #130 — the Category filter's choices. `none` is an agent sale
+ * made before a sale kept its agent's category. */
+export const SALES_AGENT_CATEGORY_OPTIONS: { value: string; label: string }[] = [
+  ...AGENT_CATEGORY_OPTIONS,
+  { value: 'none', label: 'No category' },
+]
+
+/** Agent sales per category, with the agents who sold under each. */
+export const AgentCategorySalesSchema = z.object({
+  category: z.enum([...AgentCategoryEnum.options, 'none']),
+  label: z.string(),
+  units: z.number(),
+  gross: z.number(),
+  agents: z.array(
+    z.object({
+      agentId: z.string().nullable(),
+      agentName: z.string(),
+      sales: z.number(),
+      units: z.number(),
+      gross: z.number(),
+    })
+  ),
+})
+export type AgentCategorySales = z.infer<typeof AgentCategorySalesSchema>
 
 /** Scenario 85 Part 2 — one sold (or refunded) unit on the Sales Report tab.
  * Money is gross at LCP; quantity and LCP are negative on a refund. */
@@ -68,6 +96,10 @@ export const SalesLineSchema = z.object({
   unitCost: z.number().nullable(),
   priceUseName: z.string(),
   agentName: z.string(),
+  /** The category the sale kept for its agent; null on an Office sale, and on
+   * an agent sale from before sales kept one. */
+  agentCategory: AgentCategoryEnum.nullish(),
+  isAgentSale: z.boolean().optional(),
   commission: z.number(),
   /** Null unless Edit entry set one on the sale. */
   credit: z.number().nullish(),

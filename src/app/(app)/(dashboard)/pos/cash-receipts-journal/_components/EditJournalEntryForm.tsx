@@ -8,7 +8,13 @@ import { ArrowLeft, Loader2 } from 'lucide-react'
 import SearchableSelect from '@/src/components/ui/SearchableSelect'
 import { Skeleton } from '@/src/components/ui/Skeleton'
 import { showToast } from '@/src/components/ui/toast'
-import { formatManilaDate } from '@/src/libs/format/manila-date'
+import { formatManilaDate, manilaDateOf, manilaToday } from '@/src/libs/format/manila-date'
+import { DatePickerButton } from '../../_components/DatePickerButton'
+import {
+  PaymentMethodChoicePicker,
+  type MethodChoice,
+} from '../../_components/accounting-edit/PaymentMethodChoicePicker'
+import { UpdatedRecordsList } from '../../_components/accounting-edit/UpdatedRecordsList'
 import {
   CashReceiptsJournalApi,
   type EditableField,
@@ -23,7 +29,14 @@ const peso = (n: number) =>
 const INPUT =
   'w-full rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-900 focus:border-prominent-purple-500 focus:outline-none focus:ring-1 focus:ring-prominent-purple-500'
 
-type Line = JournalRow & { collectors: JournalCollector[] }
+type Line = JournalRow & {
+  collectors: JournalCollector[]
+  /** A credit collection's stored POS method, for the method picker. */
+  methodChoice: {
+    paymentMethodConfigId: string | null
+    paymentMethodOptionId: string | null
+  } | null
+}
 
 function Fact({ label, value, testId }: { label: string; value: string; testId: string }) {
   return (
@@ -40,10 +53,10 @@ function Fact({ label, value, testId }: { label: string; value: string; testId: 
  * A collection's receipt number, stub owner and payor can be corrected, with a
  * reason that goes to the audit trail with who made the change and when. A New
  * Receipt's amount can too: that is the New Receipt's own correction, which posts
- * the difference as a new entry and is refused once its drawer has closed. The
- * date it was taken never changes: a line stays on its day. The method is never
- * changed here: the books follow the Received-in account, so relabelling alone
- * would make the reports disagree with them. A credit collection's money is
+ * the difference as a new entry and is refused once its drawer has closed. A
+ * credit collection's method and date are Accounting's (NIG, 2026-12-01): a new
+ * method posts a reclassification entry (refused once its session is in a
+ * recorded deposit) and a new date moves its entry; it keeps its session. Its money is
  * applied to the customer's dues, so it changes by cancelling the receipt and
  * recording it again; a sale's own payment is changed through the sale.
  */
@@ -91,8 +104,8 @@ export default function EditJournalEntryForm({
       line={line}
       onSaved={async () => {
         await qc.invalidateQueries({ queryKey: ['pos-cash-receipts-journal'] })
-        router.push('/pos/cash-receipts-journal')
       }}
+      onDone={() => router.push('/pos/cash-receipts-journal')}
     />
   )
 }
@@ -109,14 +122,36 @@ function BackLink(): React.JSX.Element {
   )
 }
 
+function storedChoice(line: Line): MethodChoice {
+  return {
+    paymentMethodConfigId: line.methodChoice?.paymentMethodConfigId ?? '',
+    paymentMethodOptionId: line.methodChoice?.paymentMethodOptionId ?? null,
+  }
+}
+
+function sameChoice(a: MethodChoice, b: MethodChoice): boolean {
+  return (
+    a.paymentMethodConfigId === b.paymentMethodConfigId &&
+    (a.paymentMethodOptionId ?? null) === (b.paymentMethodOptionId ?? null)
+  )
+}
+
 function EditFields({
   line,
   onSaved,
+  onDone,
 }: {
   line: Line
   onSaved: () => Promise<void>
+  onDone: () => void
 }): React.JSX.Element {
   const can = (f: EditableField) => line.editableFields.includes(f)
+  const [method, setMethod] = useState<MethodChoice>(() => storedChoice(line))
+  const [date, setDate] = useState(() => manilaDateOf(line.date))
+  const [updatedRecords, setUpdatedRecords] = useState<string[] | null>(null)
+  const methodChanged =
+    can('method') && !!method.paymentMethodConfigId && !sameChoice(method, storedChoice(line))
+  const dateChanged = can('date') && date !== manilaDateOf(line.date)
   const [receiptNo, setReceiptNo] = useState(line.receiptNo ?? '')
   const [stub, setStub] = useState(line.stubOwner)
   const [payor, setPayor] = useState(line.payor)
@@ -130,7 +165,9 @@ function EditFields({
     (can('receiptNo') && receiptNo.trim() !== (line.receiptNo ?? '')) ||
     (can('stub') && stub !== line.stubOwner) ||
     (can('payor') && payor.trim() !== line.payor) ||
-    amountChanged
+    amountChanged ||
+    methodChanged ||
+    dateChanged
   const valid = !can('amount') || amountValid
 
   const save = useMutation({
@@ -143,6 +180,15 @@ function EditFields({
         ...(can('stub') && stub !== line.stubOwner ? { stub } : {}),
         ...(can('payor') && payor.trim() !== line.payor ? { payor: payor.trim() } : {}),
         ...(amountChanged ? { amount: Math.round(amountValue * 100) / 100 } : {}),
+        ...(methodChanged
+          ? {
+              paymentMethodConfigId: method.paymentMethodConfigId,
+              ...(method.paymentMethodOptionId
+                ? { paymentMethodOptionId: method.paymentMethodOptionId }
+                : {}),
+            }
+          : {}),
+        ...(dateChanged ? { date } : {}),
       }),
     onSuccess: async (res) => {
       if (!res.success) {
@@ -155,6 +201,7 @@ function EditFields({
       }
       showToast({ title: 'Collection updated', status: 'success' })
       await onSaved()
+      setUpdatedRecords(res.data?.updatedRecords ?? [])
     },
   })
 
@@ -188,7 +235,13 @@ function EditFields({
         <Fact label="Amount" value={peso(line.amount)} testId="fact-amount" />
       </div>
 
-      {readOnly ? (
+      {updatedRecords ? (
+        <UpdatedRecordsList
+          records={updatedRecords}
+          onDone={onDone}
+          doneLabel="Back to the journal"
+        />
+      ) : readOnly ? (
         <div
           className="space-y-3 rounded-xl border border-gray-200 bg-white p-5"
           data-testid="edit-readonly"
@@ -267,6 +320,24 @@ function EditFields({
             )}
           </div>
 
+          {(can('method') || can('date')) && (
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+              {can('method') && <PaymentMethodChoicePicker value={method} onChange={setMethod} />}
+              {can('date') && (
+                <div className="flex flex-col gap-1 text-[12px] font-medium text-gray-700">
+                  Date
+                  <DatePickerButton
+                    label="Date"
+                    value={date}
+                    max={manilaToday()}
+                    today={manilaToday()}
+                    onChange={setDate}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
           <label className="flex flex-col gap-1 text-[12px] font-medium text-gray-700">
             <span>
               Reason for the change <span className="text-red-500">*</span>
@@ -282,7 +353,9 @@ function EditFields({
           </label>
 
           <p className="text-[12px] text-gray-600" data-testid="edit-note">
-            The date it was taken stays as recorded, so the line keeps its day.
+            {can('date')
+              ? 'A new date moves the receipt’s journal entry to that day; the receipt keeps its session. Dates in a locked accounting period are refused. A new method posts a reclassification entry and restates a closed session’s figures; it is refused once the session is in a recorded deposit.'
+              : 'The date it was taken stays as recorded, so the line keeps its day.'}
             {can('amount')
               ? ' A changed amount posts the difference to today’s books as a correction entry (earlier days stay as they were); a receipt counted in a drawer that has closed cannot be changed.'
               : ''}{' '}

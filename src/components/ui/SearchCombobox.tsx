@@ -16,6 +16,8 @@ export type SearchComboboxOption = {
   secondary?: string
   /** Short right-aligned note beside `primary` — e.g. "4 in stock". */
   badge?: string
+  /** Greys the badge out — for a count of zero, which green would misread. */
+  badgeMuted?: boolean
   /** Options sharing a group sit under one small heading. Return them already
    * ordered by group — a heading is drawn wherever the group changes. */
   group?: string
@@ -356,7 +358,13 @@ export function SearchCombobox({
                           {option.primary}
                         </span>
                         {option.badge && (
-                          <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
+                          <span
+                            className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                              option.badgeMuted
+                                ? 'bg-zinc-100 text-ink-muted'
+                                : 'bg-emerald-50 text-emerald-700'
+                            }`}
+                          >
                             {option.badge}
                           </span>
                         )}

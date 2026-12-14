@@ -6,7 +6,8 @@ import type { SaleWithholdingType } from '@/src/schema/pos'
  *
  * The customer pays that much LESS, so the card's only effect on the rest of
  * checkout is one number — the amount withheld — taken off what is collected:
- * off the cash on a cash sale, off the down payment on an installment one. The
+ * off the cash on a cash sale, off the down payment on an installment one (or
+ * off the first monthly due when the down payment is not more than the tax). The
  * invoice total itself stays gross. Pure, so the rules sit here and not in the
  * 11k-line page.
  *
@@ -164,10 +165,10 @@ export function withholdingLineLabel(entry: Pick<ResolvedWithholding, 'type' | '
 }
 
 /**
- * Which amount collected today the tax comes off: the cash lines when there is
- * no installment line or they are more than the tax, else the down payment.
- * Something must still be handed over there. Mirrors withholdingTarget on the
- * server; the monthly dues are never touched.
+ * Where the tax comes off: the cash lines when there is no installment line or
+ * they are more than the tax, else the down payment when it is, else the first
+ * monthly due — no down payment, or a small one, does not stop the sale.
+ * Mirrors withholdingTarget on the server.
  */
 export function placeWithholding(input: {
   withheld: number
@@ -176,19 +177,15 @@ export function placeWithholding(input: {
   /** The in-house down payment, after any coupon on it. */
   downPayment: number
   hasInstallment: boolean
-}): { onCash: number; onDownPayment: number; issue: string | null } {
+}): { onCash: number; onDownPayment: number; onDues: number } {
   const withheld = round2(input.withheld)
   if (!input.hasInstallment || withheld === 0 || round2(input.cashDue) > withheld) {
-    return { onCash: withheld, onDownPayment: 0, issue: null }
+    return { onCash: withheld, onDownPayment: 0, onDues: 0 }
   }
   if (round2(input.downPayment) > withheld) {
-    return { onCash: 0, onDownPayment: withheld, issue: null }
+    return { onCash: 0, onDownPayment: withheld, onDues: 0 }
   }
-  return {
-    onCash: 0,
-    onDownPayment: 0,
-    issue: `The down payment must be more than the tax withheld (${withheld.toFixed(2)}), because the tax comes off the down payment. Raise the down payment or untick Has WHT.`,
-  }
+  return { onCash: 0, onDownPayment: 0, onDues: withheld }
 }
 
 /**

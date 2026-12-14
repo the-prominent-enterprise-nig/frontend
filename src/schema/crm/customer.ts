@@ -29,14 +29,6 @@ export const PAYMENT_TERMS_OPTIONS = [
  * anywhere in the scenario docs, so this is a reasonable default set; the
  * backend field itself just stores whatever string is sent (VARCHAR(50)),
  * so widening this list later is a frontend-only change. */
-/** Docket #117 — where an individual's income comes from. Same values as the
- * backend's INCOME_SOURCES. */
-export const INCOME_SOURCE_OPTIONS = [
-  { value: 'business_owner', label: 'Business owner' },
-  { value: 'employed', label: 'Employed' },
-  { value: 'va', label: 'VA' },
-] as const
-
 /** Scenario 64 item 27 — "Civil status: Select" on the credit application
  *  mockup. These are the backend's MaritalStatus enum members exactly,
  *  capitalised as Prisma stores them, because the API rejects any other
@@ -88,7 +80,9 @@ export const createCustomerSchema = z.object({
   lastName: z.string().max(150).optional(),
   customerType: CustomerTypeEnum.optional(),
   companyName: z.string().max(255).optional().or(z.literal('')),
-  businessCategory: z.enum(['private', 'government']).optional().or(z.literal('')),
+  businessCategory: z.enum(['private', 'government']).optional(),
+  // Docket #117 — a private institution only.
+  businessType: z.enum(['corporation', 'sole_proprietorship']).optional(),
   incomeSources: z.array(z.string()).optional(),
   employeeNumber: z.string().max(50).optional().or(z.literal('')),
   birthday: z.date().optional(),

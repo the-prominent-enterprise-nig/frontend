@@ -15,6 +15,7 @@ import SalesReportTab from './SalesReportTab'
 import DashboardTab from './dashboard/DashboardTab'
 import SalesPerBranchTab from './branch/SalesPerBranchTab'
 import SalesStatCards from './SalesStatCards'
+import AgentCategoryPanel from './AgentCategoryPanel'
 
 /**
  * Scenario 85 — Sales Reports: "Units and sales by model and brand, month by
@@ -60,7 +61,11 @@ function withoutScope(params: SalesReportsParams): SalesReportsParams {
   return { ...params, regions: undefined, branchIds: undefined }
 }
 
-export default function SalesReportsView(): React.JSX.Element {
+export default function SalesReportsView({
+  canOpenAgents = false,
+}: {
+  canOpenAgents?: boolean
+}): React.JSX.Element {
   const report = useSalesReportFilters()
 
   const options = useQuery({
@@ -78,6 +83,7 @@ export default function SalesReportsView(): React.JSX.Element {
         report.filters.type ||
         report.filters.group ||
         report.filters.brand ||
+        report.filters.agentCategory ||
         (appliesInvoiceType(report.filters) && report.filters.invoiceType)
       )
     : report.hasFilters
@@ -147,6 +153,7 @@ export default function SalesReportsView(): React.JSX.Element {
       )}
 
       <SalesStatCards summary={summary.data} loading={summary.isLoading} />
+      <AgentCategoryPanel params={params} canOpenAgents={canOpenAgents} />
 
       {report.filters.tab === 'report' ? (
         <SalesReportTab params={params} showCost={!branchLocked} />

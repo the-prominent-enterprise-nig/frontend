@@ -205,14 +205,17 @@ export function canAny(user: SessionUser, perms: Permission[]): boolean {
   return perms.some((p) => can(user, p))
 }
 
+/** What the navigation checks read: also fits the sidebar's trimmed session. */
+export type NavigationHolder = PermissionHolder & Pick<SessionUser, 'rolePermissions'>
+
 /** Navigation only (sidebar, hub tabs): the roles' own rows, without what
  * their features bring. */
-export function canNavigate(user: SessionUser, permission: Permission): boolean {
+export function canNavigate(user: NavigationHolder, permission: Permission): boolean {
   if (hasPrivilegedRole(user)) return true
   return (user.rolePermissions ?? user.permissions).some((p) => matchesPermission(p, permission))
 }
 
-export function canNavigateAny(user: SessionUser, perms: Permission[]): boolean {
+export function canNavigateAny(user: NavigationHolder, perms: Permission[]): boolean {
   return perms.some((p) => canNavigate(user, p))
 }
 

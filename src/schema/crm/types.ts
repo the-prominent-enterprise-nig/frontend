@@ -39,6 +39,58 @@ export const CUSTOMER_TYPE_LABELS: Record<CustomerType, string> = {
   employee: 'Employee',
 }
 
+/** Docket #117 — an institution is Government or Private, and a Private one is
+ * a Corporation or a Sole Proprietorship. */
+export const INSTITUTION_TYPE_OPTIONS = [
+  { value: 'government', label: 'Government' },
+  { value: 'private', label: 'Private' },
+] as const
+export const INSTITUTION_BUSINESS_TYPE_OPTIONS = [
+  { value: 'corporation', label: 'Corporation' },
+  { value: 'sole_proprietorship', label: 'Sole Proprietorship' },
+] as const
+export type InstitutionType = (typeof INSTITUTION_TYPE_OPTIONS)[number]['value']
+export type InstitutionBusinessType = (typeof INSTITUTION_BUSINESS_TYPE_OPTIONS)[number]['value']
+
+/** The type, and what kind of institution it is — "Individual",
+ * "Institution · Government", "Institution · Private · Corporation". */
+export function customerTypeLine(c: {
+  customerType: CustomerType
+  businessCategory?: InstitutionType | null
+  businessType?: InstitutionBusinessType | null
+}): string {
+  const label = CUSTOMER_TYPE_LABELS[c.customerType] ?? c.customerType
+  if (c.customerType !== 'business') return label
+  return [
+    label,
+    INSTITUTION_TYPE_OPTIONS.find((o) => o.value === c.businessCategory)?.label,
+    INSTITUTION_BUSINESS_TYPE_OPTIONS.find((o) => o.value === c.businessType)?.label,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
+/** What is still to be picked, by field. Both are required while shown. */
+export function institutionTypeErrors(v: {
+  businessCategory?: string | null
+  businessType?: string | null
+}): { businessCategory?: string; businessType?: string } {
+  if (!v.businessCategory) return { businessCategory: 'Choose Government or Private' }
+  if (v.businessCategory === 'private' && !v.businessType)
+    return { businessType: 'Choose Corporation or Sole Proprietorship' }
+  return {}
+}
+
+/** Docket #117 — a source of income tag, managed in CRM Settings. */
+export type IncomeSource = {
+  id: string
+  /** What a customer's incomeSources holds. */
+  key: string
+  name: string
+  isActive: boolean
+  displayOrder: number
+}
+
 export const CustomerLifecycleStatusEnum = z.enum(['alive', 'dead', 'employed'])
 export type CustomerLifecycleStatus = z.infer<typeof CustomerLifecycleStatusEnum>
 
@@ -79,6 +131,22 @@ export type InstallmentAccountStatus = z.infer<typeof InstallmentAccountStatusEn
 
 export const AgentStatusEnum = z.enum(['active', 'inactive'])
 export type AgentStatus = z.infer<typeof AgentStatusEnum>
+
+/** Docket NIG #130 — what kind of seller an agent is; sales are read per category. */
+export const AgentCategoryEnum = z.enum(['sales_agent', 'promodiser', 'employee'])
+export type AgentCategory = z.infer<typeof AgentCategoryEnum>
+
+export const AGENT_CATEGORY_LABELS: Record<AgentCategory, string> = {
+  sales_agent: 'Sales Agent',
+  promodiser: 'Promodiser',
+  employee: 'Employee',
+}
+
+/** In the order the Category dropdowns list them. */
+export const AGENT_CATEGORY_OPTIONS = AgentCategoryEnum.options.map((value) => ({
+  value,
+  label: AGENT_CATEGORY_LABELS[value],
+}))
 
 export const CollectionIncentiveStatusEnum = z.enum([
   'auto_approved',
@@ -181,8 +249,10 @@ export interface Customer {
    *  rather than a second column holding the same kind of value. The form
    *  labels it Company name for a business and Employer otherwise. */
   companyName?: string | null
-  businessCategory?: 'private' | 'government' | null
-  /** Docket #117 — individuals only; see INCOME_SOURCE_OPTIONS. */
+  businessCategory?: InstitutionType | null
+  /** Docket #117 — set only for a private institution. */
+  businessType?: InstitutionBusinessType | null
+  /** Docket #117 — individuals only; the `key`s of IncomeSource tags. */
   incomeSources?: string[]
   employeeNumber?: string | null
   birthday?: string | null
@@ -251,6 +321,8 @@ export interface Agent {
   phone?: string | null
   email?: string | null
   status: AgentStatus
+  /** Docket NIG #130 — Sales Agent, Promodiser or Employee. */
+  category: AgentCategory
   commissionRate?: number | null
   branchId?: string | null
   createdAt: string

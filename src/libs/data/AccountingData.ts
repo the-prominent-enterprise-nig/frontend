@@ -1,5 +1,10 @@
 import { api, ApiResponse } from '@/src/libs/api/client'
-import type { CustomerType, CustomerLifecycleStatus } from '@/src/schema/crm/types'
+import type {
+  CustomerType,
+  CustomerLifecycleStatus,
+  InstitutionBusinessType,
+  InstitutionType,
+} from '@/src/schema/crm/types'
 import type { AccountClass, CashFlowClass } from '@/src/libs/accounting/account-classification'
 import type { PosExceptionSummary } from '@/src/schema/pos'
 
@@ -352,6 +357,8 @@ export interface CustomerInput {
   /** Docket #117 — an institution gives these instead of a person's name. */
   companyName?: string | null
   taxId?: string | null
+  businessCategory?: InstitutionType
+  businessType?: InstitutionBusinessType
   email?: string | null
   phoneNumber?: string | null
   address?: string | null

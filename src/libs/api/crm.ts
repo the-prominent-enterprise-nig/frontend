@@ -1,6 +1,7 @@
 import { api } from './client'
 import type {
   PipelineStage,
+  IncomeSource,
   Lead,
   Customer,
   CoMaker,
@@ -82,6 +83,15 @@ export const pipelineStagesApi = {
   update: (id: string, body: Partial<PipelineStage>) =>
     api.patch<PipelineStage>(`/crm/pipeline-stages/${id}`, body),
   remove: (id: string) => api.delete(`/crm/pipeline-stages/${id}`),
+}
+
+// ─── Source of Income Tags (Docket #117) ────────────────────
+
+export const incomeSourcesApi = {
+  list: () => api.get<IncomeSource[]>('/crm/income-sources'),
+  create: (name: string) => api.post<IncomeSource>('/crm/income-sources', { name }),
+  update: (id: string, body: { name?: string; isActive?: boolean }) =>
+    api.patch<IncomeSource>(`/crm/income-sources/${id}`, body),
 }
 
 // ─── Leads ──────────────────────────────────────────────────
@@ -516,6 +526,8 @@ export const segmentsApi = {
 export type AgentFilters = {
   search?: string
   status?: string
+  /** Docket NIG #130 — sales_agent, promodiser or employee. */
+  category?: string
   branchId?: string
   page?: number
   limit?: number

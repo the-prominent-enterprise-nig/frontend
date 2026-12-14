@@ -167,7 +167,9 @@ async function approvedApplicant(
     data: {
       name,
       customerType,
-      ...(customerType === 'business' ? { taxId: '000-000-000-000' } : {}),
+      ...(customerType === 'business'
+        ? { taxId: '000-000-000-000', businessCategory: 'private', businessType: 'corporation' }
+        : {}),
       phone: `0917${stamp.slice(-7)}`,
       coMakers: [
         { name: `${PREFIX} Co-Maker`, relationship: 'Sibling', contactNumber: '09171112222' },

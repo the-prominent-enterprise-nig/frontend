@@ -27,6 +27,12 @@ export function ImportDone({ result, priceListId, onUploadAnother }: Props) {
             <span className={MONO}>{applied.created.toLocaleString()}</span> item(s) added,{' '}
             <span className={MONO}>{applied.updated.toLocaleString()}</span> updated
             {result.targets.length > 1 && <> across {result.targets.length} price lists</>}
+            {result.totals.unchanged > 0 && (
+              <>
+                , <span className={MONO}>{result.totals.unchanged.toLocaleString()}</span> already
+                matched
+              </>
+            )}
             {skipped > 0 && (
               <>
                 , <span className={MONO}>{skipped.toLocaleString()}</span> row(s) skipped
