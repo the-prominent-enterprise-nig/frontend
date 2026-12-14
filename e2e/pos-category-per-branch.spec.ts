@@ -119,6 +119,9 @@ test.describe('POS — Category per Branch (Docket #125)', () => {
     await pickSearchableOption(page, 'Brand')
     const brand = await page.getByLabel('Brand', { exact: true }).inputValue()
     expect(brand).not.toBe('')
+    const agents = page.getByTestId('agent-category-panel')
+    await expect(page.getByLabel('Agent Category', { exact: true })).toBeVisible()
+    await expect(agents).toBeVisible()
 
     await page.getByRole('tab', { name: 'Category per Branch' }).click()
     for (const name of [
@@ -143,13 +146,15 @@ test.describe('POS — Category per Branch (Docket #125)', () => {
         timeout: 20_000,
       })
     }
-    for (const label of ['Type', 'Group', 'Brand']) {
+    for (const label of ['Type', 'Group', 'Brand', 'Agent Category']) {
       await expect(page.getByLabel(label, { exact: true })).toHaveCount(0)
     }
+    await expect(agents).toHaveCount(0)
     await expect(page.getByLabel('Compare with', { exact: true })).toBeVisible()
 
     await page.getByRole('tab', { name: 'Sales Report' }).click()
     await expect(page.getByLabel('Brand', { exact: true })).toHaveValue(brand)
+    await expect(agents).toBeVisible()
     await expect(page.getByLabel('Compare with', { exact: true })).toHaveCount(0)
   })
 

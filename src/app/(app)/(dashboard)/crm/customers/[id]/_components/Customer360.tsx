@@ -32,8 +32,8 @@ import { CustomerDeposits, type CustomerDepositSummary } from '@/src/libs/data/A
 import { REMINDERS_ENABLED } from '@/src/libs/features'
 import { getSessionIfAvailable } from '@/src/libs/auth/actions'
 import { type SessionUser } from '@/src/libs/guards/permission'
-import { CUSTOMER_TYPE_LABELS } from '@/src/schema/crm/types'
-import { INCOME_SOURCE_OPTIONS } from '@/src/schema/crm/customer'
+import { customerTypeLine } from '@/src/schema/crm/types'
+import { useIncomeSources } from '@/src/hooks/useIncomeSources'
 import type { Customer, Lead, Reminder } from '@/src/schema/crm/types'
 import type { InstallmentSchedule, PosTransaction, PosInvoiceType } from '@/src/schema/pos'
 import {
@@ -171,6 +171,7 @@ export default function Customer360({
   scope?: 'crm' | 'pos'
 }) {
   const router = useRouter()
+  const { sources } = useIncomeSources()
   // Where this view's own routes live. The Delete/Edit/back links have to
   // return to the module the user came in through, not always CRM.
   const base = scope === 'pos' ? '/pos/customers' : '/crm/customers'
@@ -316,6 +317,10 @@ export default function Customer360({
       </div>
     )
   }
+  const incomeSources = sources
+    .filter((o) => data.incomeSources?.includes(o.key))
+    .map((o) => o.name)
+    .join(' · ')
 
   return (
     <div className="px-6 py-8 lg:px-10">
@@ -353,7 +358,7 @@ export default function Customer360({
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <HeaderChip
               label="Type"
-              value={CUSTOMER_TYPE_LABELS[data.customerType] ?? data.customerType}
+              value={customerTypeLine(data)}
               className={TYPE_CHIP_CLASSES[data.customerType] ?? TYPE_CHIP_CLASSES.individual}
             />
             {data.customerType === 'employee' && data.employeeNumber === data.customerCode ? (
@@ -378,6 +383,13 @@ export default function Customer360({
                 )}
               </>
             )}
+            {incomeSources && (
+              <HeaderChip
+                label="Source of income"
+                value={incomeSources}
+                className="bg-gray-50 text-gray-800 ring-gray-200"
+              />
+            )}
             {deposits && deposits.received - deposits.applied > 0 && (
               <HeaderChip
                 label="Deposit"
@@ -389,9 +401,6 @@ export default function Customer360({
           {(() => {
             const details = [
               data.companyName !== data.name ? data.companyName : null,
-              ...INCOME_SOURCE_OPTIONS.filter((o) => data.incomeSources?.includes(o.value)).map(
-                (o) => o.label
-              ),
               data.birthday
                 ? `Birthday: ${new Date(data.birthday).toLocaleDateString(undefined, { timeZone: MANILA_TZ })}`
                 : null,

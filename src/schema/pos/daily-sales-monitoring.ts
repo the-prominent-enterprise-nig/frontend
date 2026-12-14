@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { AgentCategoryEnum } from '@/src/schema/crm/types'
 
 /**
  * Scenario 61 Part 2 — mirrors DailySalesMonitoringService's return type: the
@@ -25,6 +26,12 @@ export const DailySalesMonitoringReportSchema = z.object({
     byCategory: z.record(SalesCategorySchema, z.number()),
     agentSales: z.number(),
     officeSales: z.number(),
+    /** Docket NIG #130 — Agent sales by the category each sale kept for its
+     * agent; `none` is a sale made before that was recorded. Absent from an
+     * API that does not send it yet. */
+    agentSalesByCategory: z
+      .record(z.enum([...AgentCategoryEnum.options, 'none']), z.number())
+      .optional(),
     cashInvoice: z.number(),
     chargeInvoice: z.number(),
     totalSales: z.number(),

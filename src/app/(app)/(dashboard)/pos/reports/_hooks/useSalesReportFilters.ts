@@ -3,7 +3,11 @@
 import { useCallback, useMemo, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import type { DateRange } from '@/src/components/common/ReportDateRange'
-import type { SalesFilterOptions, SalesReportsParams } from '@/src/schema/pos/sales-reports'
+import {
+  SALES_AGENT_CATEGORY_OPTIONS,
+  type SalesFilterOptions,
+  type SalesReportsParams,
+} from '@/src/schema/pos/sales-reports'
 import {
   COMPARE_MODES,
   type CategoryPerBranchParams,
@@ -16,8 +20,23 @@ import { SALES_REPORT_INVOICE_TYPE_OPTIONS } from '@/src/libs/pos/invoice-type-o
 export type SalesReportsTab = 'dashboard' | 'branch' | 'report' | 'category'
 const TABS: SalesReportsTab[] = ['dashboard', 'branch', 'report', 'category']
 
-export type SalesFilterKey = 'region' | 'branch' | 'type' | 'group' | 'brand' | 'invoiceType'
-const FILTER_KEYS: SalesFilterKey[] = ['region', 'branch', 'type', 'group', 'brand', 'invoiceType']
+export type SalesFilterKey =
+  | 'region'
+  | 'branch'
+  | 'type'
+  | 'group'
+  | 'brand'
+  | 'agentCategory'
+  | 'invoiceType'
+const FILTER_KEYS: SalesFilterKey[] = [
+  'region',
+  'branch',
+  'type',
+  'group',
+  'brand',
+  'agentCategory',
+  'invoiceType',
+]
 
 export interface SalesReportFilters {
   tab: SalesReportsTab
@@ -37,6 +56,8 @@ export interface SalesReportFilters {
   type: string
   group: string
   brand: string
+  /** Docket NIG #130 — every tab but Category per Branch (see appliesItemFilters). */
+  agentCategory: string
   /** Docket #106 — Sales Report tab only (see toApiParams). */
   invoiceType: string
 }
@@ -74,6 +95,11 @@ function knownInvoiceType(value: string | null): string {
   return SALES_REPORT_INVOICE_TYPE_OPTIONS.some((o) => o.value === value) ? (value ?? '') : ''
 }
 
+/** The same for a link's agent category. */
+function knownAgentCategory(value: string | null): string {
+  return SALES_AGENT_CATEGORY_OPTIONS.some((o) => o.value === value) ? (value ?? '') : ''
+}
+
 function readFilters(params: URLSearchParams): SalesReportFilters {
   const tab = params.get('tab') as SalesReportsTab | null
   const fallback = defaultRange()
@@ -96,6 +122,7 @@ function readFilters(params: URLSearchParams): SalesReportFilters {
     type: params.get('type') ?? '',
     group: params.get('group') ?? '',
     brand: params.get('brand') ?? '',
+    agentCategory: knownAgentCategory(params.get('agentCategory')),
     invoiceType: knownInvoiceType(params.get('invoiceType')),
   }
 }
@@ -119,8 +146,8 @@ export function branchShown(
 }
 
 /** Docket #125 — Category per Branch's columns are the item categories and
- * entered figures carry no brand, so Type, Group and Brand are left out there
- * and kept for the other tabs. */
+ * entered figures carry no brand or agent, so Type, Group, Brand and Agent
+ * Category are left out there and kept for the other tabs. */
 export function appliesItemFilters(filters: SalesReportFilters): boolean {
   return filters.tab !== 'category'
 }
@@ -168,6 +195,7 @@ export function toApiParams(filters: SalesReportFilters): SalesReportsParams {
     itemTypeIds: filters.type || undefined,
     groupIds: filters.group || undefined,
     brandIds: filters.brand || undefined,
+    agentCategories: filters.agentCategory || undefined,
     invoiceType: (appliesInvoiceType(filters) && filters.invoiceType) || undefined,
   }
 }

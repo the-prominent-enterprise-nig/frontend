@@ -79,6 +79,10 @@ export function useCreateStockRequest(): CreateStockRequest {
           description: result.message,
           status: 'error',
         })
+        // Likely refused on stock someone else just took: show the new count.
+        queryClient.invalidateQueries({
+          queryKey: ['inventory-transfers', 'source-availability'],
+        })
       }
     },
   })

@@ -2,6 +2,7 @@ import { Suspense } from 'react'
 import { redirect } from 'next/navigation'
 import { getSessionOrNull } from '@/src/libs/auth/actions'
 import { can } from '@/src/libs/guards/permission'
+import { CRM_PERMISSIONS } from '@/src/libs/guards/crm-permissions'
 import { POS_PERMISSIONS } from '@/src/libs/guards/pos-permissions'
 import SalesReportsView from './_components/SalesReportsView'
 
@@ -30,6 +31,7 @@ export default async function PosReportsPage() {
       <Suspense>
         <SalesReportsView
           canEnterFigures={can(session, POS_PERMISSIONS.SALES_CATEGORY_FIGURES_MANAGE)}
+          canOpenAgents={can(session, CRM_PERMISSIONS.AGENTS_READ)}
         />
       </Suspense>
     </div>

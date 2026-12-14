@@ -2,7 +2,10 @@
 
 import ReportDateRange, { type DateRange } from '@/src/components/common/ReportDateRange'
 import SearchableSelect from '@/src/components/ui/SearchableSelect'
-import type { SalesFilterOptions } from '@/src/schema/pos/sales-reports'
+import {
+  SALES_AGENT_CATEGORY_OPTIONS,
+  type SalesFilterOptions,
+} from '@/src/schema/pos/sales-reports'
 import type { CompareMode } from '@/src/schema/pos/category-per-branch'
 import { SALES_REPORT_INVOICE_TYPE_OPTIONS } from '@/src/libs/pos/invoice-type-options'
 import {
@@ -193,6 +196,19 @@ function ItemFilters({
           options={toOptions(options?.brands)}
           placeholder="All brands"
           loading={loading}
+          clearable
+          portal
+        />
+      </Filter>
+      {/* Docket NIG #130 — the selling agent's category. Office sales have
+          none, so any choice leaves them out. */}
+      <Filter label="Agent Category">
+        <SearchableSelect
+          value={filters.agentCategory}
+          onChange={(v) => onFilter('agentCategory', v)}
+          options={SALES_AGENT_CATEGORY_OPTIONS}
+          placeholder="All categories"
+          ariaLabel="Agent Category"
           clearable
           portal
         />

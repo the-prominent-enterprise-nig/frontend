@@ -18,11 +18,13 @@ import DashboardTab from './dashboard/DashboardTab'
 import SalesPerBranchTab from './branch/SalesPerBranchTab'
 import CategoryPerBranchTab from './category/CategoryPerBranchTab'
 import SalesStatCards from './SalesStatCards'
+import AgentCategoryPanel from './AgentCategoryPanel'
 
 /**
  * Scenario 85 — Sales Reports: "Units and sales by model and brand, month by
- * month." One filter bar and one row of stat cards shared by the tabs;
- * Category per Branch (Docket #125) has cards of its own. Export to Excel
+ * month." One filter bar, one row of stat cards and Agent Sales by category
+ * (Docket NIG #130) shared by the tabs; Category per Branch (Docket #125) has
+ * cards of its own, as entered figures name no agent. Export to Excel
  * follows the active tab: the Dashboard's month tables, the Branch Scorecard
  * with Daily Sales Monitoring, every unit sold, or the category report.
  */
@@ -70,9 +72,11 @@ function withoutScope<T extends Pick<SalesReportsParams, 'regions' | 'branchIds'
 
 export default function SalesReportsView({
   canEnterFigures,
+  canOpenAgents = false,
 }: {
   /** Holds pos:sales-category-figures:manage (Docket #125). */
   canEnterFigures: boolean
+  canOpenAgents?: boolean
 }): React.JSX.Element {
   const report = useSalesReportFilters()
 
@@ -97,6 +101,7 @@ export default function SalesReportsView({
         report.filters.type ||
         report.filters.group ||
         report.filters.brand ||
+        report.filters.agentCategory ||
         (appliesInvoiceType(report.filters) && report.filters.invoiceType)
       )
     : report.hasFilters
@@ -171,7 +176,12 @@ export default function SalesReportsView({
         </p>
       )}
 
-      {!onCategory && <SalesStatCards summary={summary.data} loading={summary.isLoading} />}
+      {!onCategory && (
+        <>
+          <SalesStatCards summary={summary.data} loading={summary.isLoading} />
+          <AgentCategoryPanel params={params} canOpenAgents={canOpenAgents} />
+        </>
+      )}
 
       {onCategory ? (
         <CategoryPerBranchTab

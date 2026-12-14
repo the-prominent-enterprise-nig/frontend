@@ -4,6 +4,7 @@ import type {
   DailySalesMonitoringReport,
   SalesCategory,
 } from '@/src/schema/pos/daily-sales-monitoring'
+import { AGENT_CATEGORY_OPTIONS } from '@/src/schema/crm/types'
 import { peso } from './form-model'
 
 /**
@@ -12,7 +13,8 @@ import { peso } from './form-model'
  *
  * Sales only: per category, then Office/Agent and Cash
  * (COD)/Charge invoice — two more cuts of the same sales, each coming to
- * TOTAL SALES. No sign-offs: those are the collection report's.
+ * TOTAL SALES. Agent sales are split again by agent category (Docket NIG
+ * #130), coming to Agent sales. No sign-offs: those are the collection report's.
  */
 
 interface Props {
@@ -83,6 +85,7 @@ export default function DailySalesMonitoringSheet({
               ['Agent sales', sales.agentSales],
             ]}
           />
+          <TieOut title="Agent sales by category" lines={agentCategoryLines(sales)} />
           <TieOut
             title="By invoice type"
             lines={[
@@ -94,6 +97,16 @@ export default function DailySalesMonitoringSheet({
       </div>
     </>
   )
+}
+
+/** Sales Agent, Promodiser, Employee — and "No category" only on a day that has
+ * agent sales from before a sale kept one, so the rows still come to Agent
+ * sales. */
+function agentCategoryLines(sales: DailySalesMonitoringReport['sales']): [string, number][] {
+  const of = sales.agentSalesByCategory
+  const lines = AGENT_CATEGORY_OPTIONS.map((o): [string, number] => [o.label, of?.[o.value] ?? 0])
+  const none = of ? (of.none ?? 0) : sales.agentSales
+  return none ? [...lines, ['No category', none]] : lines
 }
 
 function SheetHeader({ report }: { report: DailySalesMonitoringReport }): React.JSX.Element {
