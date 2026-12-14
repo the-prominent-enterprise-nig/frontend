@@ -1,14 +1,14 @@
 import { test, expect, type Page } from '@playwright/test'
 import { gotoReady, fillStable } from './utils'
 
-// POS → Sales Counter → Transactions shows 50 sales a page. The filters, the
+// POS → Sales Counter → Transactions shows 20 sales a page. The filters, the
 // search and the SI / DR No. sort cover every sale, not just the page on
 // screen, and the page is kept on a refresh like the filters are.
 //
-// Setup goes through the API: 52 cash sales at Bago, numbered 1 to 52, so the
+// Setup goes through the API: 22 cash sales at Bago, numbered 1 to 22, so the
 // list is one full page and a page of two.
 
-const PAGE_SIZE = 50
+const PAGE_SIZE = 20
 const SALES = PAGE_SIZE + 2
 const stamp = Date.now()
 const prefix = `PGN-${stamp}-`
@@ -116,22 +116,22 @@ const numbers = (from: number, to: number): string[] =>
 async function openList(page: Page): Promise<void> {
   await gotoReady(page, '/pos/transactions')
   await fillStable(page.getByPlaceholder('Search…'), prefix)
-  await expect(page.getByText(`Showing 1–50 of ${SALES} transactions`)).toBeVisible({
+  await expect(page.getByText(`Showing 1–20 of ${SALES} transactions`)).toBeVisible({
     timeout: 20_000,
   })
 }
 
-test('50 sales a page, newest first, and Next / Previous walk through the rest', async ({
+test('20 sales a page, newest first, and Next / Previous walk through the rest', async ({
   page,
 }) => {
   await openList(page)
   await expect(rows(page)).toHaveCount(PAGE_SIZE)
-  expect(await listed(page)).toEqual(numbers(52, 3))
+  expect(await listed(page)).toEqual(numbers(22, 3))
   await expect(pager(page)).toContainText('Page 1 of 2')
   await expect(previous(page)).toBeDisabled()
 
   await next(page).click()
-  await expect(page.getByText(`Showing 51–52 of ${SALES} transactions`)).toBeVisible()
+  await expect(page.getByText(`Showing 21–22 of ${SALES} transactions`)).toBeVisible()
   expect(await listed(page)).toEqual(['2', '1'])
   await expect(next(page)).toBeDisabled()
   // The pager is under the table; the new page starts in view.
@@ -149,12 +149,12 @@ test('sorting by SI / DR No. runs over every sale, and starts back on page 1', a
 
   await page.getByTitle('Sort by SI / DR No.').click() // ascending
   await expect(pager(page)).toContainText('Page 1 of 2')
-  await expect.poll(() => listed(page)).toEqual(numbers(1, 50))
+  await expect.poll(() => listed(page)).toEqual(numbers(1, 20))
   await next(page).click()
-  await expect.poll(() => listed(page)).toEqual(['51', '52'])
+  await expect.poll(() => listed(page)).toEqual(['21', '22'])
 
   await page.getByTitle('Sort by SI / DR No.').click() // descending
-  await expect.poll(() => listed(page)).toEqual(numbers(52, 3))
+  await expect.poll(() => listed(page)).toEqual(numbers(22, 3))
 })
 
 test('a search or a filter starts back on page 1, and one page of results has no pager', async ({
@@ -164,8 +164,8 @@ test('a search or a filter starts back on page 1, and one page of results has no
   await next(page).click()
   await expect.poll(() => listed(page)).toEqual(['2', '1'])
 
-  await fillStable(page.getByPlaceholder('Search…'), `${prefix}5`)
-  await expect.poll(() => listed(page)).toEqual(['52', '51', '50', '5'])
+  await fillStable(page.getByPlaceholder('Search…'), `${prefix}2`)
+  await expect.poll(() => listed(page)).toEqual(['22', '21', '20', '2'])
   await expect(page.getByText('Showing 1–4 of 4 transactions')).toBeVisible()
   await expect(pager(page)).toHaveCount(0)
 

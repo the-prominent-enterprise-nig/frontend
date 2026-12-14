@@ -60,7 +60,7 @@ function formatCurrency(n: number) {
   return new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' }).format(n)
 }
 
-const PAGE_SIZE = 50
+const PAGE_SIZE = 20
 
 function nextSortDir(dir: SortDir): SortDir {
   return dir === 'none' ? 'asc' : dir === 'asc' ? 'desc' : 'none'
