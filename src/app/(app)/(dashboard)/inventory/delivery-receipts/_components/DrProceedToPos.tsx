@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation'
 import { ShoppingCart } from 'lucide-react'
 import { useSessions } from '../../../pos/_hooks/usePos'
+import { drawerSessions } from '../../../pos/_shared/drawer-sessions'
 import { writeCheckoutHandoff } from '@/src/libs/pos/checkout-handoff'
 import type { DrDetail } from '@/src/schema/inventory/delivery-receipts'
 import { BTN_PRIMARY } from './drFormUi'
@@ -22,7 +23,7 @@ export function DrProceedToPos({
 }): React.JSX.Element {
   const router = useRouter()
   const { data } = useSessions({ status: 'open' })
-  const openSessions = data?.data ?? []
+  const openSessions = drawerSessions(data?.data)
   const mine = openSessions.filter((s) => s.cashierId === userId)
   const hasOpenSession = openSessions.length > 0
 
