@@ -132,6 +132,22 @@ export type InstallmentAccountStatus = z.infer<typeof InstallmentAccountStatusEn
 export const AgentStatusEnum = z.enum(['active', 'inactive'])
 export type AgentStatus = z.infer<typeof AgentStatusEnum>
 
+/** Docket NIG #130 — what kind of seller an agent is; sales are read per category. */
+export const AgentCategoryEnum = z.enum(['sales_agent', 'promodiser', 'employee'])
+export type AgentCategory = z.infer<typeof AgentCategoryEnum>
+
+export const AGENT_CATEGORY_LABELS: Record<AgentCategory, string> = {
+  sales_agent: 'Sales Agent',
+  promodiser: 'Promodiser',
+  employee: 'Employee',
+}
+
+/** In the order the Category dropdowns list them. */
+export const AGENT_CATEGORY_OPTIONS = AgentCategoryEnum.options.map((value) => ({
+  value,
+  label: AGENT_CATEGORY_LABELS[value],
+}))
+
 export const CollectionIncentiveStatusEnum = z.enum([
   'auto_approved',
   'pending_approval',
@@ -305,6 +321,8 @@ export interface Agent {
   phone?: string | null
   email?: string | null
   status: AgentStatus
+  /** Docket NIG #130 — Sales Agent, Promodiser or Employee. */
+  category: AgentCategory
   commissionRate?: number | null
   branchId?: string | null
   createdAt: string

@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import TablePagination from '@/src/components/common/TablePagination'
 import type { SalesLine, SalesReportsParams } from '@/src/schema/pos/sales-reports'
+import { AGENT_CATEGORY_LABELS } from '@/src/schema/crm/types'
 import { getSalesLines } from '../_actions/get-sales-reports'
 import { money } from './SalesStatCards'
 
@@ -50,6 +51,12 @@ const COLUMNS: Column[] = [
   { header: 'Credit', cell: (l) => (l.credit == null ? '' : money(l.credit)), numeric: true },
   { header: 'Commission', cell: (l) => (l.commission ? money(l.commission) : ''), numeric: true },
   { header: 'SMI', cell: (l) => (l.smi == null ? '' : money(l.smi)), numeric: true },
+  // Docket NIG #130 — last, as in the Excel, after the client's own layout.
+  {
+    header: 'Agent Category',
+    cell: (l) =>
+      l.agentCategory ? AGENT_CATEGORY_LABELS[l.agentCategory] : l.isAgentSale ? 'No category' : '',
+  },
 ]
 
 function columnsFor(showCost: boolean): Column[] {
