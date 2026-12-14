@@ -28,7 +28,9 @@ export default async function PosReportsPage() {
   return (
     <div className="min-h-screen bg-zinc-50">
       <Suspense>
-        <SalesReportsView />
+        <SalesReportsView
+          canEnterFigures={can(session, POS_PERMISSIONS.SALES_CATEGORY_FIGURES_MANAGE)}
+        />
       </Suspense>
     </div>
   )

@@ -3,10 +3,12 @@
 import ReportDateRange, { type DateRange } from '@/src/components/common/ReportDateRange'
 import SearchableSelect from '@/src/components/ui/SearchableSelect'
 import type { SalesFilterOptions } from '@/src/schema/pos/sales-reports'
+import type { CompareMode } from '@/src/schema/pos/category-per-branch'
 import { SALES_REPORT_INVOICE_TYPE_OPTIONS } from '@/src/libs/pos/invoice-type-options'
 import {
   activeRange,
   appliesInvoiceType,
+  appliesItemFilters,
   type SalesFilterKey,
   type SalesReportFilters,
 } from '../_hooks/useSalesReportFilters'
@@ -18,11 +20,19 @@ interface Props {
   onRange: (range: DateRange) => void
   onFilter: (key: SalesFilterKey, value: string) => void
   onRegion: (region: string, branchStillValid: boolean) => void
+  onCompare: (changes: { compare?: CompareMode; compareRange?: DateRange }) => void
   onClear: () => void
   hasFilters: boolean
 }
 
 type Option = { id: string; name: string }
+
+const COMPARE_OPTIONS: { value: CompareMode; label: string }[] = [
+  { value: 'last_year', label: 'Same period last year' },
+  { value: 'previous', label: 'Previous period' },
+  { value: 'custom', label: 'Custom period' },
+  { value: 'none', label: 'No comparison' },
+]
 
 function toOptions(list: Option[] | undefined): { value: string; label: string }[] {
   return (list ?? []).map((o) => ({ value: o.id, label: o.name }))
@@ -36,12 +46,18 @@ export default function SalesReportFilters({
   onRange,
   onFilter,
   onRegion,
+  onCompare,
   onClear,
   hasFilters,
 }: Props): React.JSX.Element {
+  const onCategory = filters.tab === 'category'
+  // Category per Branch counts a caravan's sales in its host's row, so a
+  // caravan is not offered there, and one chosen on another tab reads as its host.
   const branches = (options?.branches ?? []).filter(
-    (b) => !filters.region || b.region === filters.region
+    (b) => (!filters.region || b.region === filters.region) && !(onCategory && b.hostBranchId)
   )
+  const host = options?.branches.find((b) => b.id === filters.branch)?.hostBranchId
+  const branchValue = (onCategory && host) || filters.branch
 
   function changeRegion(region: string): void {
     const branch = options?.branches.find((b) => b.id === filters.branch)
@@ -80,7 +96,7 @@ export default function SalesReportFilters({
             </Filter>
             <Filter label="Branch">
               <SearchableSelect
-                value={filters.branch}
+                value={branchValue}
                 onChange={(v) => onFilter('branch', v)}
                 options={toOptions(branches)}
                 placeholder="All branches"
@@ -91,39 +107,10 @@ export default function SalesReportFilters({
             </Filter>
           </>
         )}
-        <Filter label="Type">
-          <SearchableSelect
-            value={filters.type}
-            onChange={(v) => onFilter('type', v)}
-            options={toOptions(options?.types)}
-            placeholder="All types"
-            loading={loading}
-            clearable
-            portal
-          />
-        </Filter>
-        <Filter label="Group">
-          <SearchableSelect
-            value={filters.group}
-            onChange={(v) => onFilter('group', v)}
-            options={toOptions(options?.groups)}
-            placeholder="All groups"
-            loading={loading}
-            clearable
-            portal
-          />
-        </Filter>
-        <Filter label="Brand">
-          <SearchableSelect
-            value={filters.brand}
-            onChange={(v) => onFilter('brand', v)}
-            options={toOptions(options?.brands)}
-            placeholder="All brands"
-            loading={loading}
-            clearable
-            portal
-          />
-        </Filter>
+        {appliesItemFilters(filters) && (
+          <ItemFilters filters={filters} options={options} loading={loading} onFilter={onFilter} />
+        )}
+        {onCategory && <CompareFilter filters={filters} onCompare={onCompare} />}
         {/* Docket #106 — cash or installment, for reconciling the Sales
             Report. The other tabs stay on every sale. */}
         {appliesInvoiceType(filters) && (
@@ -155,15 +142,92 @@ export default function SalesReportFilters({
 
 function Filter({
   label,
+  width = 'w-40',
   children,
 }: {
   label: string
+  width?: string
   children: React.ReactNode
 }): React.JSX.Element {
   return (
-    <label className="flex w-40 flex-col gap-1 text-xs text-zinc-600">
+    <label className={`flex ${width} flex-col gap-1 text-xs text-zinc-600`}>
       {label}
       {children}
     </label>
+  )
+}
+
+function ItemFilters({
+  filters,
+  options,
+  loading,
+  onFilter,
+}: Pick<Props, 'filters' | 'options' | 'loading' | 'onFilter'>): React.JSX.Element {
+  return (
+    <>
+      <Filter label="Type">
+        <SearchableSelect
+          value={filters.type}
+          onChange={(v) => onFilter('type', v)}
+          options={toOptions(options?.types)}
+          placeholder="All types"
+          loading={loading}
+          clearable
+          portal
+        />
+      </Filter>
+      <Filter label="Group">
+        <SearchableSelect
+          value={filters.group}
+          onChange={(v) => onFilter('group', v)}
+          options={toOptions(options?.groups)}
+          placeholder="All groups"
+          loading={loading}
+          clearable
+          portal
+        />
+      </Filter>
+      <Filter label="Brand">
+        <SearchableSelect
+          value={filters.brand}
+          onChange={(v) => onFilter('brand', v)}
+          options={toOptions(options?.brands)}
+          placeholder="All brands"
+          loading={loading}
+          clearable
+          portal
+        />
+      </Filter>
+    </>
+  )
+}
+
+/** Docket #125 — what Category per Branch is compared with. */
+function CompareFilter({
+  filters,
+  onCompare,
+}: Pick<Props, 'filters' | 'onCompare'>): React.JSX.Element {
+  return (
+    <>
+      <Filter label="Compare with" width="w-52">
+        <SearchableSelect
+          value={filters.compare}
+          onChange={(v) => v && onCompare({ compare: v as CompareMode })}
+          options={COMPARE_OPTIONS}
+          placeholder="Compare with"
+          ariaLabel="Compare with"
+          portal
+        />
+      </Filter>
+      {filters.compare === 'custom' && (
+        <fieldset aria-label="Comparison dates">
+          <ReportDateRange
+            value={filters.compareRange}
+            onChange={(compareRange) => onCompare({ compareRange })}
+            showPresets={false}
+          />
+        </fieldset>
+      )}
+    </>
   )
 }

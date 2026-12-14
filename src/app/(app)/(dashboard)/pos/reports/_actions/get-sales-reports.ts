@@ -2,6 +2,10 @@
 
 import { api, type ApiResponse } from '@/src/libs/api/client'
 import type {
+  CategoryPerBranch,
+  CategoryPerBranchParams,
+} from '@/src/schema/pos/category-per-branch'
+import type {
   DailyMonitoring,
   SalesByMonth,
   SalesFilterOptions,
@@ -62,5 +66,14 @@ export async function getSalesDailyMonitoring(
 ): Promise<ApiResponse<DailyMonitoring>> {
   return api.get<DailyMonitoring>('/pos/reports/sales/daily-monitoring', params, {
     tags: ['pos-sales-report-daily-monitoring'],
+  })
+}
+
+/** Docket #125 — one row per branch by item category, with its comparison. */
+export async function getCategoryPerBranch(
+  params: CategoryPerBranchParams
+): Promise<ApiResponse<CategoryPerBranch>> {
+  return api.get<CategoryPerBranch>('/pos/reports/sales/category-per-branch', params, {
+    tags: ['pos-category-per-branch'],
   })
 }

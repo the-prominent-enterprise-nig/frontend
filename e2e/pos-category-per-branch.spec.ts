@@ -1,0 +1,375 @@
+import { test, expect, type Locator, type Page } from '@playwright/test'
+import * as XLSX from 'xlsx'
+import { gotoReady, loginAs, pickSearchableOption } from './utils'
+
+/**
+ * Docket #125 — Category per Branch (a tab in POS → Reports) and Past Sales
+ * Figures (/pos/reports/category-figures), where months not in the system are
+ * entered.
+ *
+ * Covers: the tab's columns and filters (CB-F01), "No data" turning into a
+ * comparison once figures are in (CB-F02), each Compare with choice (CB-F03),
+ * pasting from Excel (CB-F04), the template and import (CB-F05), the warning
+ * before system sales are replaced (CB-F06), and who can enter figures
+ * (CB-F07).
+ *
+ * The arithmetic, scoping and validation are covered by
+ * backend/test/category-per-branch.e2e-spec.ts. Self-cleaning: every figure it
+ * enters is cleared again, so run it on a test database with none of its own.
+ */
+
+const PASSWORD = process.env.E2E_ROLE_PASSWORD ?? 'dev-prominent-enterprise-2026'
+const FIGURES = '/api/pos/sales-category-figures'
+const YEARS = [2024, 2025, new Date().getFullYear()]
+
+interface Figure {
+  branchId: string
+  month: number
+  category: string
+  amount?: number | null
+}
+interface FigureYear {
+  branches: { id: string; name: string }[]
+  figures: Figure[]
+  systemMonths: { branchId: string; month: number }[]
+}
+
+async function readYear(page: Page, year: number): Promise<FigureYear> {
+  const res = await page.request.get(`${FIGURES}?year=${year}`)
+  expect(res.ok()).toBe(true)
+  const body = (await res.json()) as FigureYear & { data?: FigureYear }
+  return body.data ?? body
+}
+
+async function writeFigures(page: Page, year: number, entries: Figure[]): Promise<void> {
+  const res = await page.request.put(`${FIGURES}/${year}`, { data: { entries } })
+  expect(res.ok()).toBe(true)
+}
+
+async function clearFigures(page: Page): Promise<void> {
+  for (const year of new Set(YEARS)) {
+    const { figures } = await readYear(page, year)
+    if (figures.length) {
+      await writeFigures(
+        page,
+        year,
+        figures.map((f) => ({ ...f, amount: null }))
+      )
+    }
+  }
+}
+
+/** The same amount in (A) Appliance for January and February. */
+function janFeb(branchId: string, amount: number): Figure[] {
+  return [1, 2].map((month) => ({ branchId, month, category: 'appliance', amount }))
+}
+
+async function openTab(page: Page, query = ''): Promise<void> {
+  await gotoReady(page, `/pos/reports?tab=category${query}`)
+  await expect(page.getByRole('heading', { name: 'Sales Category per Branch' })).toBeVisible({
+    timeout: 30_000,
+  })
+}
+
+async function openFigures(page: Page, year: number): Promise<void> {
+  await gotoReady(page, `/pos/reports/category-figures?year=${year}`)
+  await expect(page.getByText(`January ${year} — no unsaved changes`)).toBeVisible({
+    timeout: 30_000,
+  })
+}
+
+function cell(page: Page, branch: string, heading: string): Locator {
+  return page.getByLabel(`${branch} ${heading}`, { exact: true })
+}
+
+async function paste(target: Locator, text: string): Promise<void> {
+  await target.click()
+  await target.evaluate((el, data) => {
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/plain', data)
+    el.dispatchEvent(
+      new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true })
+    )
+  }, text)
+}
+
+/** The shared Modal carries no dialog role, so it is found by its heading: the
+ * innermost box holding that and a button. */
+function modal(page: Page, title: string): Locator {
+  return page
+    .locator('div')
+    .filter({ has: page.getByRole('heading', { name: title }) })
+    .filter({ has: page.getByRole('button', { name: 'Cancel' }) })
+    .last()
+}
+
+function rowNamed(page: Page, name: string): Locator {
+  return page.getByRole('row').filter({ has: page.getByRole('rowheader', { name, exact: true }) })
+}
+
+test.describe('POS — Category per Branch (Docket #125)', () => {
+  test.beforeEach(async ({ page }) => clearFigures(page))
+  test.afterEach(async ({ page }) => clearFigures(page))
+
+  test('CB-F01 shows the report columns, and keeps the item filters for the other tabs', async ({
+    page,
+  }) => {
+    await gotoReady(page, '/pos/reports?tab=report')
+    await expect(page.getByLabel('Brand', { exact: true })).toBeVisible({ timeout: 30_000 })
+    await pickSearchableOption(page, 'Brand')
+    const brand = await page.getByLabel('Brand', { exact: true }).inputValue()
+    expect(brand).not.toBe('')
+
+    await page.getByRole('tab', { name: 'Category per Branch' }).click()
+    for (const name of [
+      'Branch',
+      '(A) Appliance',
+      'Furniture (B)',
+      '3E',
+      'Non-3E',
+      '3E / Non-3E',
+      '(C) Small Items',
+      '(D) IT Products',
+      'Computer / Laptop',
+      'Cellphone',
+      'Total A+B+C+D',
+      'PAC (split-type aircon)',
+      'Units',
+      'Parts & Services',
+      'Grand Total',
+      '% Cont. of Branch',
+    ]) {
+      await expect(page.getByRole('columnheader', { name, exact: true })).toBeVisible({
+        timeout: 20_000,
+      })
+    }
+    for (const label of ['Type', 'Group', 'Brand']) {
+      await expect(page.getByLabel(label, { exact: true })).toHaveCount(0)
+    }
+    await expect(page.getByLabel('Compare with', { exact: true })).toBeVisible()
+
+    await page.getByRole('tab', { name: 'Sales Report' }).click()
+    await expect(page.getByLabel('Brand', { exact: true })).toHaveValue(brand)
+    await expect(page.getByLabel('Compare with', { exact: true })).toHaveCount(0)
+  })
+
+  test('CB-F02 turns "No data" into a comparison once the figures are entered', async ({
+    page,
+  }) => {
+    const { branches } = await readYear(page, 2025)
+    const branch = branches[0]
+    const query = `&from=2025-01-01&to=2025-02-28&branch=${branch.id}`
+    await writeFigures(page, 2025, janFeb(branch.id, 6_000))
+
+    await openTab(page, query)
+    await expect(rowNamed(page, branch.name)).toContainText('12,000')
+    await expect(rowNamed(page, 'Difference')).toContainText('No data')
+    await expect(page.getByText(/Figures are missing for Jan–Feb 2024/)).toContainText(branch.name)
+
+    // A server action still settling can put the old address back (see
+    // useSalesReportFilters), so the click is repeated until it takes.
+    await expect(async () => {
+      const link = page.getByRole('link', { name: 'Enter past figures' })
+      if (await link.isVisible()) await link.click()
+      await expect(page.getByText('January 2024 — no unsaved changes')).toBeVisible({
+        timeout: 10_000,
+      })
+    }).toPass({ timeout: 45_000 })
+    await cell(page, branch.name, '(A) Appliance').fill('10000')
+    await pickSearchableOption(page, 'Month', 'February')
+    await cell(page, branch.name, '(A) Appliance').fill('-500.5')
+    await expect(page.getByText('2 unsaved changes')).toBeVisible()
+    // January is still there after the move to February.
+    await pickSearchableOption(page, 'Month', 'January')
+    await expect(cell(page, branch.name, '(A) Appliance')).toHaveValue('10,000')
+    await pickSearchableOption(page, 'Month', 'February')
+    await page.getByRole('button', { name: 'Save figures' }).click()
+    await expect(page.getByText(/no unsaved changes/)).toBeVisible({ timeout: 20_000 })
+    // A negative reads in parentheses wherever it isn't being typed.
+    await expect(rowNamed(page, branch.name)).toContainText('(501)')
+
+    await openTab(page, query)
+    // 10,000 − 500.50 in 2024, 12,000 in 2025.
+    await expect(rowNamed(page, 'Difference')).toContainText('+2,501', { timeout: 20_000 })
+    await expect(page.getByText(/Figures are missing/)).toHaveCount(0)
+    await expect(page.getByText('+26.3% growth')).toBeVisible()
+  })
+
+  test('CB-F03 compares with each choice', async ({ page }) => {
+    const { branches } = await readYear(page, 2025)
+    const branch = branches[0]
+    const march = { branchId: branch.id, month: 3, category: 'appliance', amount: 9_000 }
+    await writeFigures(page, 2025, [...janFeb(branch.id, 6_000), march])
+    await writeFigures(page, 2024, [{ ...march, amount: 12_000 }])
+
+    await openTab(page, `&from=2025-03-01&to=2025-03-31&branch=${branch.id}`)
+    const difference = rowNamed(page, 'Difference')
+    // 9,000 against March 2024's 12,000, then February 2025's 6,000.
+    await expect(difference).toContainText('(3,000)', { timeout: 20_000 })
+    await pickSearchableOption(page, 'Compare with', 'Previous period')
+    await expect(difference).toContainText('+3,000', { timeout: 20_000 })
+
+    await pickSearchableOption(page, 'Compare with', 'No comparison')
+    await expect(difference).toHaveCount(0)
+
+    await pickSearchableOption(page, 'Compare with', 'Custom period')
+    const dates = page.getByRole('group', { name: 'Comparison dates' })
+    await dates.getByLabel('From', { exact: true }).fill('2025-01-01')
+    await dates.getByLabel('To', { exact: true }).fill('2025-02-28')
+    await expect(difference).toContainText('(3,000)', { timeout: 20_000 })
+    await expect(rowNamed(page, branch.name)).toContainText('9,000')
+  })
+
+  test('CB-F04 pastes from Excel by branch name, whatever the order', async ({ page }) => {
+    const { branches } = await readYear(page, 2024)
+    const [first, second] = branches
+    const mabini = branches.find((b) => b.name === 'Mabini')!
+    await openFigures(page, 2024)
+
+    // The report's own columns: A, 3E, Non-3E, (sum), C, Computer, Cellphone,
+    // (total), Units, Parts & Services, (Grand Total).
+    const heading =
+      'Branch\tAppliance\t3E\tNon-3E\t3E / Non-3E\tSmall Items\tComputer/Laptop\tCellphone\tTotal A+B+C+D\tUnits\tParts & Services\tGrand Total'
+    const rows = [
+      heading,
+      `${second.name}\t200\t20\t2\t22\t-\t(5,000)\t7\t999\t8\t9\t999`,
+      `${first.name}\t1,000\t\t\t\t\t\t\t999\t\t\t999`,
+      `Mabini-ASC\t77\t\t\t\t\t\t\t77\t\t\t77`,
+      `Total\t1,277\t\t\t\t\t\t\t\t\t\t`,
+    ]
+    await paste(cell(page, first.name, '(A) Appliance'), rows.join('\r\n'))
+
+    await expect(cell(page, first.name, '(A) Appliance')).toHaveValue('1,000')
+    await expect(cell(page, second.name, '(A) Appliance')).toHaveValue('200')
+    await expect(cell(page, second.name, '(C) Small Items')).toHaveValue('0')
+    await expect(cell(page, second.name, 'Computer / Laptop')).toHaveValue('-5,000')
+    await expect(cell(page, second.name, 'PAC Units')).toHaveValue('8')
+    await expect(cell(page, mabini.name, '(A) Appliance')).toHaveValue(
+      mabini.id === first.id ? '1,000' : mabini.id === second.id ? '200' : ''
+    )
+    const notice = page.getByRole('status').filter({ hasText: 'matched by name' })
+    await expect(notice).toContainText('Filled 2 branches')
+    await expect(notice).toContainText('No branch is named Mabini-ASC')
+
+    // Numbers alone go down from the cell; the computed column is skipped.
+    await page.getByRole('button', { name: 'Discard changes' }).click()
+    await expect(cell(page, second.name, 'PAC Units')).toHaveValue('')
+    await paste(cell(page, first.name, 'Non-3E'), '5\t999\t6\n7\t999\t8')
+    await expect(cell(page, first.name, 'Non-3E')).toHaveValue('5')
+    await expect(cell(page, first.name, '(C) Small Items')).toHaveValue('6')
+    await expect(cell(page, second.name, 'Non-3E')).toHaveValue('7')
+    await expect(page.getByText(`Filled ${first.name} to ${second.name}`)).toBeVisible()
+
+    // One bracketed amount, which the input alone can't read as negative.
+    await paste(cell(page, first.name, 'Cellphone'), '(5,000)')
+    await expect(cell(page, first.name, 'Cellphone')).toHaveValue('-5,000')
+    await page.getByRole('button', { name: 'Discard changes' }).click()
+  })
+
+  test('CB-F05 downloads a template, then imports it filled in', async ({ page }) => {
+    const { branches } = await readYear(page, 2024)
+    const branch = branches[0]
+    await openFigures(page, 2024)
+
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: 'Download template' }).click(),
+    ])
+    expect(download.suggestedFilename()).toBe('past-sales-figures-2024.xlsx')
+    const book = XLSX.readFile(await download.path())
+    expect(book.SheetNames).toHaveLength(12)
+    const march = book.Sheets['March 2024']
+    expect(march.A2.v).toBe(branch.name)
+    expect(march.B1.v).toBe('(A) Appliance')
+    XLSX.utils.sheet_add_aoa(march, [[1234.5]], { origin: 'B2' })
+    XLSX.utils.sheet_add_aoa(march, [['Somewhere Else', 50]], { origin: -1 })
+
+    await page.getByLabel('Excel file').setInputFiles({
+      name: 'filled.xlsx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      buffer: XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer,
+    })
+    const dialog = modal(page, 'Import 2024 figures')
+    await expect(dialog.getByRole('row', { name: /March 1 1,235/ })).toBeVisible()
+    await expect(dialog).toContainText('No branch is named Somewhere Else')
+    await dialog.getByRole('button', { name: 'Fill the grid' }).click()
+
+    // It opens on the month that was filled.
+    await expect(cell(page, branch.name, '(A) Appliance')).toHaveValue('1,234.5')
+    await expect(page.getByText('1 unsaved change')).toBeVisible()
+    await page.getByRole('button', { name: 'Save figures' }).click()
+    await expect(page.getByText('March 2024 — no unsaved changes')).toBeVisible({ timeout: 20_000 })
+    expect((await readYear(page, 2024)).figures).toEqual([
+      expect.objectContaining({ branchId: branch.id, month: 3, amount: 1234.5 }),
+    ])
+
+    await page.getByLabel('Excel file').setInputFiles({
+      name: 'wrong-year.xlsx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      buffer: ((): Buffer => {
+        const other = XLSX.utils.book_new()
+        const sheet = XLSX.utils.aoa_to_sheet([
+          ['Branch', 'Appliance'],
+          [branch.name, 5],
+        ])
+        XLSX.utils.book_append_sheet(other, sheet, 'March 2025')
+        return XLSX.write(other, { type: 'buffer', bookType: 'xlsx' }) as Buffer
+      })(),
+    })
+    await expect(dialog).toContainText('it is for 2025, not 2024')
+    await expect(dialog.getByRole('button', { name: 'Fill the grid' })).toBeDisabled()
+  })
+
+  test('CB-F06 asks before entered figures replace sales in the system', async ({ page }) => {
+    const year = new Date().getFullYear()
+    const { branches, systemMonths } = await readYear(page, year)
+    test.skip(systemMonths.length === 0, `No sales in ${year} in this database to replace`)
+    const { branchId, month } = systemMonths[0]
+    const name = branches.find((b) => b.id === branchId)!.name
+    const monthName = new Date(year, month - 1).toLocaleString('en-US', { month: 'long' })
+
+    await openFigures(page, year)
+    if (month !== 1) await pickSearchableOption(page, 'Month', monthName)
+    await expect(rowNamed(page, `${name}sales in system`)).toBeVisible()
+    await cell(page, name, '(A) Appliance').fill('1')
+    await page.getByRole('button', { name: 'Save figures' }).click()
+
+    const dialog = modal(page, 'Replace sales in this report?')
+    await expect(dialog).toContainText(`${name}, ${monthName} ${year}`)
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    expect((await readYear(page, year)).figures).toEqual([])
+
+    await page.getByRole('button', { name: 'Save figures' }).click()
+    await dialog.getByRole('button', { name: 'Save figures' }).click()
+    await expect(page.getByText(/no unsaved changes/)).toBeVisible({ timeout: 20_000 })
+    expect((await readYear(page, year)).figures).toHaveLength(1)
+  })
+
+  test('warns before leaving with unsaved figures', async ({ page }) => {
+    const { branches } = await readYear(page, 2024)
+    await openFigures(page, 2024)
+    await cell(page, branches[0].name, '(A) Appliance').fill('5')
+    await expect(page.getByLabel('Year', { exact: true })).toBeDisabled()
+    await page.getByRole('button', { name: 'Category per Branch' }).click()
+    await expect(page.getByText(/figures that aren't saved/)).toBeVisible()
+  })
+})
+
+test.describe('POS — Category per Branch, branch staff (Docket #125)', () => {
+  test.use({ storageState: { cookies: [], origins: [] } })
+
+  test('CB-F07 a Branch Manager reads their own branch and cannot enter figures', async ({
+    page,
+  }) => {
+    await loginAs(page, 'technova.b1.manager@test.com', PASSWORD)
+    await gotoReady(page, '/pos/reports')
+    await page.getByRole('tab', { name: 'Category Sales' }).click({ timeout: 30_000 })
+    await expect(page.getByRole('heading', { name: 'Sales Category per Branch' })).toBeVisible({
+      timeout: 30_000,
+    })
+    await expect(page.getByRole('link', { name: 'Enter past figures' })).toHaveCount(0)
+
+    await gotoReady(page, '/pos/reports/category-figures')
+    await expect(page).toHaveURL(/\/403/, { timeout: 15_000 })
+  })
+})
