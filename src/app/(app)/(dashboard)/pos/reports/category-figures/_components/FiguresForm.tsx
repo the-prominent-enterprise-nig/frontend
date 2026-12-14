@@ -13,7 +13,7 @@ import {
 } from '@/src/schema/pos/category-per-branch'
 import { cellKey, changedEntries, MONTH_NAMES, replacedMonths, toCells } from '../_lib/figures-grid'
 import {
-  parseAmount,
+  needsReading,
   readNamedRows,
   readPositionedBlock,
   splitBlock,
@@ -72,17 +72,21 @@ export default function FiguresForm(props: Props): React.JSX.Element {
 
   /** A block with branch names is placed by name, wherever it was pasted (the
    * clerk's report lists branches in its own order); numbers alone are laid
-   * down from the cell. A single plain number is left to the input, which
-   * can't read "(5,000)" as negative — that one is handled here. */
+   * down from the cell. A single plain number is left to the input. */
   function paste(row: number, column: number, text: string): boolean {
     const block = splitBlock(text)
     const single = block.length === 1 && block[0].length === 1
-    if (single && !(parseAmount(text) && text.includes('('))) return false
+    if (single && !needsReading(text)) return false
     const named = readNamedRows(block, data.branches)
     const placed = named ? null : readPositionedBlock(block, { row, column }, branches)
     const result = named ?? placed!
     fill(result.figures.map((f) => ({ ...f, month })))
-    setPasted(single ? null : { result, filled: describeFill(result, placed?.rows) })
+    // One cell that was read needs no notice; one that wasn't does.
+    setPasted(
+      single && result.figures.length
+        ? null
+        : { result, filled: describeFill(result, placed?.rows) }
+    )
     return true
   }
 

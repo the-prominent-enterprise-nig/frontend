@@ -40,17 +40,25 @@ function squash(text: string): string {
 /**
  * An amount as Excel shows it. '' when the cell is empty, null when it isn't
  * an amount. "(5,000)" is −5,000, and a dash is how Excel's accounting format
- * writes zero.
+ * writes zero. The peso sign may stand outside either: "₱ (5,000.00)", "₱ -".
  */
 export function parseAmount(cell: SheetCell): string | null {
   if (typeof cell === 'number') return Number.isFinite(cell) ? round(cell) : null
-  const text = (cell ?? '').trim()
-  if (!text) return ''
+  const text = (cell ?? '').replace(/[₱,\s]/g, '').replace(/^([-(]?)p(hp)?/i, '$1')
+  if (!asText(cell)) return ''
   if (/^[-–—]$/.test(text)) return '0'
   const inParentheses = /^\((.+)\)$/.exec(text)
-  const digits = (inParentheses?.[1] ?? text).replace(/[₱,\s]/g, '').replace(/^php?/i, '')
+  const digits = inParentheses?.[1] ?? text
   if (!/^-?(\d+\.?\d*|\.\d+)$/.test(digits)) return null
   return round(inParentheses ? -Math.abs(Number(digits)) : Number(digits))
+}
+
+/**
+ * A single cell the amount box would get wrong on its own: it keeps only the
+ * digits, so "(5,000)" would lose its sign and a dash would be blank.
+ */
+export function needsReading(text: string): boolean {
+  return text.includes('(') || (!/\d/.test(text) && Boolean(parseAmount(text)))
 }
 
 function round(value: number): string {

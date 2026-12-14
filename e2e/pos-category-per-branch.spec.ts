@@ -277,6 +277,26 @@ test.describe('POS — Category per Branch (Docket #125)', () => {
     await paste(cell(page, first.name, 'Cellphone'), '(5,000)')
     await expect(cell(page, first.name, 'Cellphone')).toHaveValue('-5,000')
     await page.getByRole('button', { name: 'Discard changes' }).click()
+
+    // Excel's accounting format puts the peso sign outside: alone and in a block.
+    for (const [text, value] of [
+      [' ₱ (5,000.25)', '-5,000.25'],
+      [' ₱ -   ', '0'],
+      ['-₱7,000.00', '-7,000'],
+      ['PHP (1,200)', '-1,200'],
+    ]) {
+      await paste(cell(page, first.name, '3E'), `${text}\t1`)
+      await expect(cell(page, first.name, '3E')).toHaveValue(value)
+    }
+    await paste(cell(page, first.name, 'Cellphone'), ' ₱ (5,000.25)')
+    await expect(cell(page, first.name, 'Cellphone')).toHaveValue('-5,000.25')
+    await paste(cell(page, first.name, 'Cellphone'), ' ₱ -   ')
+    await expect(cell(page, first.name, 'Cellphone')).toHaveValue('0')
+    // One that can't be read changes nothing, and says so.
+    await paste(cell(page, first.name, 'Cellphone'), '(5,0x0)')
+    await expect(cell(page, first.name, 'Cellphone')).toHaveValue('0')
+    await expect(page.getByRole('status').filter({ hasText: '(5,0x0)' })).toBeVisible()
+    await page.getByRole('button', { name: 'Discard changes' }).click()
   })
 
   test('CB-F05 downloads a template, then imports it filled in', async ({ page }) => {
