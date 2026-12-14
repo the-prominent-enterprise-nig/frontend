@@ -71,6 +71,9 @@ export interface PosSession {
    * nothing). The Daily Collection report files the session on that day. */
   lastSaleAt?: string | null
   handedOverTo?: string | null
+  /** Past date mode: set ('YYYY-MM-DDT00:00:00.000Z') on a Late Entry session,
+   * opened for a past business date that had no session. Null otherwise. */
+  lateEntryDate?: string | null
   status: PosSessionStatus
   createdAt: string
   updatedAt: string
@@ -366,6 +369,9 @@ export interface PosPayment {
   giftCardId?: string | null
   /** The bank / gateway / biller the cashier picked, where the method has any. */
   paymentMethodOption?: { name: string } | null
+  /** The POS payment method config and option rung up (Accounting's edit). */
+  paymentMethodConfigId?: string | null
+  paymentMethodOptionId?: string | null
   createdAt: string
 }
 
@@ -719,6 +725,12 @@ export interface CreateTransactionLineInput {
 
 export interface CreateTransactionInput {
   sessionId: string
+  /** Past date mode (NIG, 2026-12-01): the branch's open Head Office
+   * permission. The server dates the sale on its business date and files it
+   * under that date's session (or a Late Entry one). */
+  pastDateEntryId?: string
+  /** Required with pastDateEntryId: the cashier's reason for the late entry. */
+  pastDateRemarks?: string
   /** Default Price Use (WIP/CR-BR/SSC/PROMO/etc.) for lines that omit their
    * own priceUseTypeId — each line normally sets its own now, so checkout
    * doesn't send this; kept as a fallback for older callers. */

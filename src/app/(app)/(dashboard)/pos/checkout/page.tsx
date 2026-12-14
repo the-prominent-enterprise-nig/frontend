@@ -238,6 +238,13 @@ import type {
 } from '@/src/schema/pos'
 import { caravanPlaceLabel, terminalPlaceId } from '@/src/libs/format/locationLabel'
 import { useOutputVatCodes } from '@/src/hooks/useOutputVatCodes'
+import { drawerSessions } from '../_shared/drawer-sessions'
+import {
+  PastDateBanner,
+  PastDateEntryCard,
+  PastDateTopBarButton,
+  usePastDateMode,
+} from './_components/PastDateMode'
 import {
   OUTPUT_VAT_EXEMPT,
   OUTPUT_VAT_STANDARD,
@@ -841,7 +848,7 @@ export default function CheckoutPage() {
   // switcher's place: Ajuy's own under Ajuy, the caravan's under the caravan.
   const openSessions = useMemo(
     () =>
-      (rawSessions ?? []).filter(
+      drawerSessions(rawSessions).filter(
         (s) => !switcherBranchId || sessionPlaceId(s) === switcherBranchId
       ),
     [rawSessions, switcherBranchId]
@@ -1005,6 +1012,13 @@ export default function CheckoutPage() {
     const session = openSessions.find((s) => s.id === sessionId)
     return session?.terminal?.branchId ?? (session?.terminal as any)?.branch?.id ?? null
   }, [openSessions, sessionId, isBranchManager, authBranchId])
+
+  // Past date mode (NIG, 2026-12-01): Head Office's open permission for the
+  // session's own branch (the terminal's, never the manager's assigned one).
+  const pastDateMode = usePastDateMode(
+    openSessions.find((s) => s.id === sessionId)?.terminal?.branchId
+  )
+  const [showPastDateError, setShowPastDateError] = useState(false)
 
   // Scenario 60 — a caravan's terminal sells the stock physically at the
   // caravan, so stock lookups ask for the caravan. Everything else (prices,
@@ -5942,6 +5956,20 @@ export default function CheckoutPage() {
       return
     }
 
+    // Past date mode: the cashier's remarks are required, and the sale must
+    // reach the server now (an offline sale is dated when it syncs).
+    if (pastDateMode.active) {
+      if (pastDateMode.remarks.trim().length < 3) {
+        setShowPastDateError(true)
+        setError('Enter the remarks for this past date entry.')
+        return
+      }
+      if (isOffline) {
+        setError('A past date sale cannot be saved offline. Reconnect, then save it.')
+        return
+      }
+    }
+
     if (payTarget > 0) {
       if (payments.length === 0) {
         setError('Add at least one payment method.')
@@ -6078,6 +6106,12 @@ export default function CheckoutPage() {
         const txRes = await createTransaction({
           sessionId,
           transactionType: 'sale',
+          ...(pastDateMode.active && pastDateMode.entry
+            ? {
+                pastDateEntryId: pastDateMode.entry.id,
+                pastDateRemarks: pastDateMode.remarks.trim(),
+              }
+            : {}),
           // No transaction-level invoiceType/financingTermId/downPayment/
           // priceUseTypeId — every line below sends its own explicit value,
           // so the backend's transaction-level fallback (for older/other
@@ -7224,6 +7258,7 @@ export default function CheckoutPage() {
             disabled={submitting || !!cancellationReqId}
           />
         ) : null}
+        {activeSession && <PastDateTopBarButton mode={pastDateMode} />}
 
         {cart.length > 0 && (
           <div className="ml-auto flex items-center gap-2">
@@ -7251,6 +7286,8 @@ export default function CheckoutPage() {
           </div>
         )}
       </div>
+
+      <PastDateBanner mode={pastDateMode} />
 
       {/* Cancellation pending banner */}
       {cancellationReqId && (
@@ -7507,6 +7544,8 @@ export default function CheckoutPage() {
           )}
 
           <CheckoutSteps steps={checkoutSteps} />
+
+          <PastDateEntryCard mode={pastDateMode} showError={showPastDateError} />
 
           {/* Leads the panel, above Customer. Required on every sale — the
               number off the physical booklet: a Sales Invoice No., or a

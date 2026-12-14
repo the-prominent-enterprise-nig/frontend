@@ -4,6 +4,7 @@ import { MANILA_TZ, formatManilaDate } from '@/src/libs/format/manila-date'
 import { useState, useEffect, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useVoidRequests, useSubmitVoidRequest, useSessions } from '../_hooks/usePos'
+import { drawerSessions } from '../_shared/drawer-sessions'
 import Link from 'next/link'
 import {
   X,
@@ -40,7 +41,13 @@ import { TaxOverrideSummary } from '@/src/components/accounting/TaxOverride'
 import { saleDocNo } from '@/src/libs/format/saleDocNo'
 import { saleBranchLabel, saleTerminal } from '@/src/libs/format/locationLabel'
 import { useOwnerEdit } from '@/src/components/accounting/EditReasonSection'
-import { RECORDED_SALES_EDIT } from '@/src/libs/guards/explicit-only-permissions'
+import {
+  CASH_RECEIPTS_JOURNAL_EDIT,
+  RECORDED_SALES_EDIT,
+} from '@/src/libs/guards/explicit-only-permissions'
+import { useMe } from '@/src/hooks/useMe'
+import { isHeadOffice } from '@/src/libs/guards/permission'
+import { ClosedInvoiceEditModal } from './accounting-edit/ClosedInvoiceEditModal'
 import {
   AgentInput,
   EditEntryBar,
@@ -127,6 +134,18 @@ export function TransactionDetail({
   // read before and after.
   const canEditEntry = useOwnerEdit(RECORDED_SALES_EDIT) && isFull && tx.transactionType === 'sale'
   const editEntry = useEditEntryForm(tx)
+  // NIG 2026-12-01 (Scenario D): Accounting at Head Office edits a closed
+  // invoice's number, date and payment method — written through to the books.
+  // Beside "Edit entry", which only feeds the Sales Report.
+  const { data: me } = useMe()
+  const canAccountingEdit =
+    isFull &&
+    !!me &&
+    isHeadOffice(me) &&
+    can(me, CASH_RECEIPTS_JOURNAL_EDIT) &&
+    tx.transactionType === 'sale' &&
+    tx.status === 'completed'
+  const [accountingEditOpen, setAccountingEditOpen] = useState(false)
   const editing = canEditEntry && editEntry.editing
   // Price Used, Credit, CM and SMI show on every sale type; only the full view
   // has room. CM and SMI are the agent's pay, so they follow the card's gate.
@@ -791,7 +810,7 @@ export function TransactionDetail({
 
               {editing && <EditEntryBar form={editEntry} card={isFull ? card : ''} />}
 
-              {!editing && ((canRefund && isRefundable) || canEditEntry) && (
+              {!editing && ((canRefund && isRefundable) || canEditEntry || canAccountingEdit) && (
                 <div className={`flex gap-2 ${isFull ? '' : 'mt-4'}`}>
                   {canRefund && isRefundable && (
                     <button
@@ -811,7 +830,23 @@ export function TransactionDetail({
                       Edit entry
                     </button>
                   )}
+                  {canAccountingEdit && (
+                    <button
+                      onClick={() => setAccountingEditOpen(true)}
+                      className="flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-800 hover:bg-gray-50"
+                    >
+                      <PencilLine size={12} />
+                      Edit invoice (Accounting)
+                    </button>
+                  )}
                 </div>
+              )}
+              {canAccountingEdit && (
+                <ClosedInvoiceEditModal
+                  tx={tx}
+                  open={accountingEditOpen}
+                  onClose={() => setAccountingEditOpen(false)}
+                />
               )}
             </>
           )}
@@ -937,7 +972,7 @@ function RefundModal({
     status: 'open',
     branchId: branchId ?? undefined,
   })
-  const openSessions = openSessionsRes?.data ?? []
+  const openSessions = drawerSessions(openSessionsRes?.data)
 
   const [sessionId, setSessionId] = useState('')
   const [reason, setReason] = useState('')

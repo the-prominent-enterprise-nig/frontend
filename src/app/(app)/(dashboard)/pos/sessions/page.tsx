@@ -419,7 +419,10 @@ function SessionRow({
   const isOpen = session.status === 'open'
   const status = STATUS_CHIP[session.status] ?? STATUS_CHIP.closed
   const length = shiftLength(session.openedAt, session.closedAt)
-  const terminal = session.terminal?.name ?? session.terminalId
+  // Past date mode: a Late Entry session holds past-date sales for its date.
+  const terminal = `${session.terminal?.name ?? session.terminalId}${
+    session.lateEntryDate ? ' · Late Entry' : ''
+  }`
   const cashier = session.cashier?.name || session.cashierId
   const branch = terminalPlaceName(session.terminal)
 
@@ -1234,6 +1237,7 @@ function CloseSessionModal({
             {[
               terminalPlaceName(session.terminal),
               session.terminal?.name ?? session.terminalId,
+              session.lateEntryDate ? 'Late Entry' : null,
               session.cashier?.name,
             ]
               .filter(Boolean)

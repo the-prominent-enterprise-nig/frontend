@@ -20,6 +20,7 @@ import {
   useTerminals,
   useOpenSession,
 } from '../../_hooks/usePos'
+import { drawerSessions } from '../../_shared/drawer-sessions'
 import OpenSessionModal from '../../sessions/_components/OpenSessionModal'
 import { terminalPlaceId } from '@/src/libs/format/locationLabel'
 import { keepCheckoutSession } from '@/src/libs/pos/checkout-session-memory'
@@ -1252,7 +1253,7 @@ function PaymentPanel({
   // sessions API pins a branch-assigned caller to their own branch whatever
   // branchId is asked for. A caravan's terminal is stored on its host, the
   // same branch the picker offers.
-  const openSessionList = (openSessions?.success ? (openSessions.data ?? []) : []).filter(
+  const openSessionList = drawerSessions(openSessions?.success ? openSessions.data : []).filter(
     (s) => !form.branchId || s.terminal?.branchId === form.branchId
   )
   const ownOpenSession = me ? openSessionList.find((s) => s.cashierId === me.id) : undefined

@@ -56,6 +56,10 @@ export const WITHHOLDING_LOG_APPROVE = 'pos:withholding-log:approve'
  * (Head Office). */
 export const CASH_RECEIPTS_JOURNAL_EDIT = 'pos:cash-receipts-journal:edit'
 
+/** Turn Past date ON or OFF for a branch and business date, so its cashiers
+ * can encode sales for that past date (Accounting, Head Office). */
+export const PAST_DATE_MANAGE = 'pos:past-date:manage'
+
 const EXPLICIT_ONLY: ReadonlySet<string> = new Set([
   RECORDED_ENTRIES_EDIT,
   NEW_RECEIPTS_EDIT,
@@ -67,6 +71,7 @@ const EXPLICIT_ONLY: ReadonlySet<string> = new Set([
   WITHHOLDING_LOG_VERIFY,
   WITHHOLDING_LOG_APPROVE,
   CASH_RECEIPTS_JOURNAL_EDIT,
+  PAST_DATE_MANAGE,
   ...CRM_OWNER_ONLY_EDITS,
 ])
 

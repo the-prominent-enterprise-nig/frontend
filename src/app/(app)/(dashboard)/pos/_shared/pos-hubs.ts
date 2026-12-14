@@ -3,6 +3,7 @@ import {
   BarChart3,
   BookmarkCheck,
   BookOpen,
+  CalendarClock,
   Calculator,
   ClipboardCheck,
   ClipboardList,
@@ -475,6 +476,16 @@ export const APPROVALS_REVIEWS_HUB: PosHub = {
         POS_PERMISSIONS.WITHHOLDING_LOG_RECEIVE,
         POS_PERMISSIONS.WITHHOLDING_LOG_APPROVE,
       ],
+    },
+    {
+      // Past date mode (NIG, 2026-12-01): Accounting at Head Office lets a
+      // branch encode sales for one past business date. Never a wildcard.
+      id: 'past-date',
+      label: 'Past Date',
+      href: '/pos/past-date',
+      icon: CalendarClock,
+      permissions: [POS_PERMISSIONS.PAST_DATE_MANAGE],
+      headOfficeOnly: true,
     },
   ],
 }
