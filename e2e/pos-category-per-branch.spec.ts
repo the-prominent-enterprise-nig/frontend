@@ -153,6 +153,27 @@ test.describe('POS — Category per Branch (Docket #125)', () => {
     await expect(page.getByLabel('Compare with', { exact: true })).toHaveCount(0)
   })
 
+  test('names the host branch when a caravan was chosen on another tab', async ({ page }) => {
+    const { branches } = await readYear(page, 2025)
+    const [host, other] = branches
+    // This database may have no caravan, so the second branch is sent as one.
+    await page.route('**/pos/reports**', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      const response = await route.fetch()
+      const body = (await response.text()).replace(
+        new RegExp(`("id":"${other.id}","name":"[^"]*","region":[^,]*,"hostBranchId":)null`),
+        `$1"${host.id}"`
+      )
+      await route.fulfill({ response, body })
+    })
+    await openTab(page, `&branch=${other.id}`)
+    await expect(page.getByLabel('Branch', { exact: true })).toHaveValue(host.name, {
+      timeout: 20_000,
+    })
+    const heading = page.getByRole('heading', { name: 'Sales Category per Branch' })
+    await expect(heading.locator('..')).toContainText(`${host.name} · `)
+  })
+
   test('CB-F02 turns "No data" into a comparison once the figures are entered', async ({
     page,
   }) => {

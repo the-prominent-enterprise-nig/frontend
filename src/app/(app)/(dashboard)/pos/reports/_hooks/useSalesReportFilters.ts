@@ -3,7 +3,7 @@
 import { useCallback, useMemo, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import type { DateRange } from '@/src/components/common/ReportDateRange'
-import type { SalesReportsParams } from '@/src/schema/pos/sales-reports'
+import type { SalesFilterOptions, SalesReportsParams } from '@/src/schema/pos/sales-reports'
 import {
   COMPARE_MODES,
   type CategoryPerBranchParams,
@@ -105,6 +105,17 @@ function readFilters(params: URLSearchParams): SalesReportFilters {
  * on every sale. Kept while switching tabs, applied only on the report tab. */
 export function appliesInvoiceType(filters: SalesReportFilters): boolean {
   return filters.tab === 'report'
+}
+
+/** Docket #125 — the branch a tab is showing. Category per Branch counts a
+ * caravan's sales in its host's row, so one chosen on another tab reads as its
+ * host there. */
+export function branchShown(
+  filters: SalesReportFilters,
+  options: SalesFilterOptions | undefined
+): string {
+  const host = options?.branches.find((b) => b.id === filters.branch)?.hostBranchId
+  return (filters.tab === 'category' && host) || filters.branch
 }
 
 /** Docket #125 — Category per Branch's columns are the item categories and

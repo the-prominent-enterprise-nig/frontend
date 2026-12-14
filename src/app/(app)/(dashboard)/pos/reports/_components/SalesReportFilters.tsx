@@ -9,6 +9,7 @@ import {
   activeRange,
   appliesInvoiceType,
   appliesItemFilters,
+  branchShown,
   type SalesFilterKey,
   type SalesReportFilters,
 } from '../_hooks/useSalesReportFilters'
@@ -51,13 +52,11 @@ export default function SalesReportFilters({
   hasFilters,
 }: Props): React.JSX.Element {
   const onCategory = filters.tab === 'category'
-  // Category per Branch counts a caravan's sales in its host's row, so a
-  // caravan is not offered there, and one chosen on another tab reads as its host.
+  // A caravan has no row of its own on Category per Branch (see branchShown).
   const branches = (options?.branches ?? []).filter(
     (b) => (!filters.region || b.region === filters.region) && !(onCategory && b.hostBranchId)
   )
-  const host = options?.branches.find((b) => b.id === filters.branch)?.hostBranchId
-  const branchValue = (onCategory && host) || filters.branch
+  const branchValue = branchShown(filters, options)
 
   function changeRegion(region: string): void {
     const branch = options?.branches.find((b) => b.id === filters.branch)

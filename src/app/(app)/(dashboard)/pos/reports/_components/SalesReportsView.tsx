@@ -7,6 +7,7 @@ import { getSalesFilterOptions, getSalesSummary } from '../_actions/get-sales-re
 import {
   appliesInvoiceType,
   appliesItemFilters,
+  branchShown,
   useSalesReportFilters,
   type SalesReportFilters as Filters,
   type SalesReportsTab,
@@ -52,7 +53,8 @@ function scopeTitle(filters: Filters, options: SalesFilterOptions | undefined): 
   const name = (list: { id: string; name: string }[] | undefined, id: string) =>
     list?.find((o) => o.id === id)?.name
   if (options?.branchLocked) return options.branches[0]?.name ?? 'Your branch'
-  const branch = filters.branch && name(options?.branches, filters.branch)
+  const shown = branchShown(filters, options)
+  const branch = shown && name(options?.branches, shown)
   if (branch) return branch
   const region = filters.region && name(options?.regions, filters.region)
   return region ? `${region} Operations` : 'All Operations'
