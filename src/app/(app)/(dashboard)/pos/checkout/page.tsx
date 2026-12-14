@@ -2730,10 +2730,10 @@ export default function CheckoutPage() {
     downPayment: installmentDownPaymentsTotal - couponOnDownPayment,
     hasInstallment: inhouseInstallmentCartLines.length > 0,
   })
-  const whtResult = whtPlacement.issue
-    ? { entries: [], withheld: 0, issues: [whtPlacement.issue] }
-    : whtResolved
-  const withheldTotal = whtResult.withheld
+  const withheldTotal = whtResolved.withheld
+  // What comes off the money collected today: nothing when the tax went to the
+  // monthly dues instead.
+  const withheldToday = whtPlacement.onCash + whtPlacement.onDownPayment
   const regularTenderTarget =
     Math.round(
       (cashLinesTotal - whtPlacement.onCash - couponOnCash + tpfCollectedAtRegister) * 100
@@ -5823,8 +5823,8 @@ export default function CheckoutPage() {
       setError('Enter the tax withheld, or untick Has WHT.')
       return
     }
-    if (whtActive && whtResult.issues.length > 0) {
-      setError(whtResult.issues[0])
+    if (whtActive && whtResolved.issues.length > 0) {
+      setError(whtResolved.issues[0])
       return
     }
 
@@ -6254,7 +6254,7 @@ export default function CheckoutPage() {
           // Docket NIG #121 — tax the customer withholds; the server works the
           // amount out from rate and base and refuses it on a sale that is not
           // a plain cash one to a business customer.
-          withholdings: whtActive ? withholdingPayload(whtResult.entries) : undefined,
+          withholdings: whtActive ? withholdingPayload(whtResolved.entries) : undefined,
           vipCouponSerial: couponUse ? appliedCoupon?.serial : undefined,
           isEmployeeApplianceLoan: employeeApplianceLoanActive || undefined,
           hrApplianceLoanApplicationNumber: employeeApplianceLoanActive
@@ -6984,7 +6984,7 @@ export default function CheckoutPage() {
         activeTaxRate={activeTaxRate}
         inclusivePricing={inclusivePricing}
         isTaxExempt={isTaxExempt}
-        withholdings={whtResult.entries}
+        withholdings={whtResolved.entries}
         vipCoupon={
           couponTotal > 0 && appliedCoupon
             ? { serial: appliedCoupon.serial, amount: couponTotal }
@@ -8741,7 +8741,7 @@ export default function CheckoutPage() {
                     className="mt-2 space-y-0.5 border-t border-purple-200 pt-2"
                     data-testid="order-summary-withholding"
                   >
-                    {whtResult.entries.map((e) => (
+                    {whtResolved.entries.map((e) => (
                       <div
                         key={e.type}
                         className="flex justify-between text-sm text-gray-700"
@@ -9048,13 +9048,13 @@ export default function CheckoutPage() {
                           <Plus size={12} /> Add another withholding
                         </button>
                       )}
-                      {whtResult.issues.length > 0 && (
+                      {whtResolved.issues.length > 0 && (
                         <div
                           role="alert"
                           className="space-y-0.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700"
                           data-testid="withholding-issues"
                         >
-                          {whtResult.issues.map((msg) => (
+                          {whtResolved.issues.map((msg) => (
                             <p key={msg}>{msg}</p>
                           ))}
                         </div>
@@ -9062,7 +9062,9 @@ export default function CheckoutPage() {
                       <p className="text-xs text-gray-700">
                         {inhouseInstallmentCartLines.length === 0
                           ? 'The tax base starts at the total net of VAT. The customer pays the total less what is withheld; the invoice stays the full amount.'
-                          : 'The tax base starts at the total net of VAT. The tax comes off the down payment; the monthly dues stay the same.'}
+                          : whtPlacement.onDues > 0
+                            ? `The tax base starts at the total net of VAT. The down payment is not more than the tax, so the tax comes off the first monthly due instead: ${fmt(whtPlacement.onDues)} less to pay on it.`
+                            : 'The tax base starts at the total net of VAT. The tax comes off the down payment; the monthly dues stay the same.'}
                       </p>
                     </div>
                   )}
@@ -9855,7 +9857,7 @@ export default function CheckoutPage() {
                 <div className="rounded-xl bg-purple-50/60 p-4" data-testid="checkout-totals">
                   {/* Docket NIG #121 — what the customer withholds comes off the
                     total; the invoice itself stays the full amount. */}
-                  {withheldTotal > 0 && tenderTarget > 0 && (
+                  {withheldToday > 0 && tenderTarget > 0 && (
                     <div
                       className="mb-2 space-y-0.5 border-b border-purple-200 pb-2"
                       data-testid="checkout-withholding"
@@ -9880,7 +9882,7 @@ export default function CheckoutPage() {
                           </>
                         )}
                       </div>
-                      {whtResult.entries.map((e) => (
+                      {whtResolved.entries.map((e) => (
                         <div
                           key={e.type}
                           className="flex justify-between text-sm text-gray-700"
@@ -9908,7 +9910,7 @@ export default function CheckoutPage() {
                         data-testid="checkout-sale-amount"
                       >
                         <span>
-                          {withheldTotal > 0
+                          {withheldToday > 0
                             ? 'Amount to collect'
                             : Math.abs(tenderTarget - totalAmount) < 0.01
                               ? 'Amount'
@@ -9957,7 +9959,7 @@ export default function CheckoutPage() {
                   {tenderTarget > 0 && deliveryFeeAmount <= 0 && (
                     <div className="flex items-baseline justify-between">
                       <span className="text-sm font-semibold text-gray-700">
-                        {withheldTotal > 0
+                        {withheldToday > 0
                           ? 'Amount to collect'
                           : Math.abs(tenderTarget - totalAmount) < 0.01
                             ? 'Total'
