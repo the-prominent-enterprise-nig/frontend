@@ -37,8 +37,7 @@ import {
 } from './CaravanDestinationFields'
 import { DispatchDeliveryFields } from './DispatchDeliveryFields'
 import Tooltip from '@/src/components/ui/Tooltip'
-import { getSerialNumbers } from '../../serial-numbers/_actions/get-serial-numbers'
-import { getCrossBranchStock } from '@/src/app/(app)/(dashboard)/pos/_actions/pos-actions'
+import { getSourceAvailability } from '../_actions/get-source-availability'
 import { PLEX, MONO, CONTROL_CHROME } from '../../purchase-orders/_components/procurementTokens'
 import { manilaToday } from '@/src/libs/format/manila-date'
 import { transferRef } from '@/src/libs/format/transfer-ref'
@@ -249,6 +248,8 @@ type LineRowProps = {
   // user picked, so without this the row would show a bare, unlabeled id
   // until someone happened to re-search the same item.
   initialItemLabel?: string
+  // The request being edited: its own hold doesn't count against it.
+  editingTransferId?: string
 }
 
 function TransferLineRow({
@@ -259,6 +260,7 @@ function TransferLineRow({
   itemError,
   quantityError,
   initialItemLabel,
+  editingTransferId,
 }: LineRowProps) {
   const selectedItemId = useWatch({ control, name: `lines.${index}.itemId` })
   const fromWarehouseId = useWatch({ control, name: 'fromWarehouseId' })
@@ -285,42 +287,26 @@ function TransferLineRow({
   const itemName = storedLabel || initialItemLabel || itemDetailQuery.data?.data?.name || ''
   const itemSku = storedSku || itemDetailQuery.data?.data?.sku || ''
 
-  // How many units of a serial-tracked item are free at the source — a
-  // count only, never the list: the requester doesn't choose which one, so
-  // there's nothing to enumerate. limit:1 keeps it to `total` off the
-  // envelope rather than dragging hundreds of rows across for a number.
-  const serialAvailabilityQuery = useQuery({
-    queryKey: ['inventory-serials-available-count', fromWarehouseId, selectedItemId],
-    queryFn: () =>
-      getSerialNumbers({
-        warehouseId: fromWarehouseId,
-        itemId: selectedItemId,
-        status: 'in_stock',
-        freeForTransfer: true,
-        limit: 1,
-      }),
-    enabled: itemDetailQuery.isSuccess && isSerialTracked && !!fromWarehouseId && !!selectedItemId,
+  // How many units the source can still give — a count only, since the
+  // requester doesn't choose which one. The backend's own figure, so it is
+  // exactly what submit is checked against: units accepted requests are
+  // holding are not free. Keyed under 'inventory-transfers' so anything that
+  // changes a transfer, and with it the holds, refreshes this too.
+  const availabilityQuery = useQuery({
+    queryKey: [
+      'inventory-transfers',
+      'source-availability',
+      fromWarehouseId,
+      selectedItemId,
+      editingTransferId,
+    ],
+    queryFn: () => getSourceAvailability(fromWarehouseId, selectedItemId, editingTransferId),
+    enabled: !!fromWarehouseId && !!selectedItemId,
     staleTime: 30 * 1000,
   })
-  // Availability at the chosen source. A request can't ask for more than
-  // this (see the line schema's availableQty); dispatch re-checks, since
-  // actual stock can shift between a request and its dispatch.
-  const crossBranchStockQuery = useQuery({
-    queryKey: ['inventory-cross-branch-stock', selectedItemId],
-    queryFn: () => getCrossBranchStock(selectedItemId),
-    enabled: itemDetailQuery.isSuccess && !isSerialTracked && !!selectedItemId,
-    staleTime: 30 * 1000,
-  })
-  const available = isSerialTracked
-    ? serialAvailabilityQuery.data?.data?.total
-    : crossBranchStockQuery.isSuccess
-      ? // Decimal columns arrive as strings ("99.0000") — the line schema's
-        // availableQty is a number, and a string there silently fails it.
-        Number(
-          crossBranchStockQuery.data?.data?.find((b) => b.warehouse.id === fromWarehouseId)
-            ?.availableQty ?? 0
-        )
-      : undefined
+  const available = availabilityQuery.data?.data?.free ?? undefined
+  const reserved = availabilityQuery.data?.data?.reserved ?? 0
+  const reservedNote = reserved > 0 ? ` (${reserved} reserved for accepted requests)` : ''
   // A line pinned to one unit from the stockbook is that unit, not a draw on
   // the shelf — it may be one in repair, which the in-stock count leaves out.
   const pinnedSerialId = useWatch({ control, name: `lines.${index}.serialNumberId` })
@@ -407,8 +393,8 @@ function TransferLineRow({
           }`}
         >
           {exceedsAvailable
-            ? `Not enough stock. Available: ${available}`
-            : `Available at the source: ${available}`}
+            ? `Not enough stock. Available: ${available}${reservedNote}`
+            : `Available at the source: ${available}${reservedNote}`}
         </p>
       )}
     </div>
@@ -1248,6 +1234,7 @@ export default function CreateTransferModal({
                     control={control}
                     index={index}
                     canRemove
+                    editingTransferId={editing?.id}
                     onRemove={() => remove(index)}
                     itemError={errors.lines?.[index]?.itemId?.message}
                     quantityError={errors.lines?.[index]?.quantity?.message}
