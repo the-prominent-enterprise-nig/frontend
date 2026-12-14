@@ -7,6 +7,9 @@ export type SourceStockItem = {
   name: string
   sku: string
   availableQty: number
+  // Held by accepted stock requests, not in availableQty. Absent from a
+  // backend that predates it.
+  reservedQty?: number
 }
 
 // Stock request item picker: items in stock at the request's source

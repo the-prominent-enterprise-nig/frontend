@@ -177,7 +177,9 @@ async function searchStocked(
   return [...stocked.values()].sort((a, b) => b.qty - a.qty).map(({ qty: _qty, ...o }) => o)
 }
 
-/** Same "N in stock" rows, from another branch's warehouse (already sorted). */
+/** Same rows from another branch's warehouse (already sorted), counting only
+ * what a request can still ask for: units accepted requests hold are named
+ * as reserved instead. */
 async function searchSourceStock(
   query: string,
   warehouseId: string
@@ -187,7 +189,10 @@ async function searchSourceStock(
     id: row.itemId,
     primary: row.name,
     secondary: row.sku,
-    badge: `${row.availableQty} in stock`,
+    badge: row.reservedQty
+      ? `${row.availableQty} available · ${row.reservedQty} reserved`
+      : `${row.availableQty} in stock`,
+    badgeMuted: row.availableQty <= 0,
   }))
 }
 
