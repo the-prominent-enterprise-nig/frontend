@@ -118,6 +118,13 @@ type ColumnMap = Map<number, FigureCategory>
 
 const asText = (cell: SheetCell): string => (cell == null ? '' : String(cell).trim())
 
+/** A row of column headings and no amounts. Part of the report may be copied
+ * without its Appliance column. */
+function isHeadingRow(row: SheetCell[]): boolean {
+  const headings = row.map((cell) => categoryOfHeading(asText(cell)))
+  return headings.some((h) => h && h !== 'computed') && !row.some((cell) => parseAmount(cell))
+}
+
 /** The column of each category, read off the heading row and the one under
  * it (3E and Units sit in the second). Null when there is no heading. */
 function readHeadings(rows: SheetCell[][]): {
@@ -125,9 +132,10 @@ function readHeadings(rows: SheetCell[][]): {
   repeated: string[]
   end: number
 } | null {
-  const top = rows.findIndex((row) =>
+  const withAppliance = rows.findIndex((row) =>
     row.some((cell) => categoryOfHeading(asText(cell)) === 'appliance')
   )
+  const top = withAppliance === -1 ? rows.findIndex(isHeadingRow) : withAppliance
   if (top === -1) return null
   const columns: ColumnMap = new Map()
   const repeated = new Set<string>()
@@ -222,28 +230,33 @@ export function splitBlock(text: string): string[][] {
 /**
  * A block of numbers with no names, laid on the grid from the cell it was
  * pasted into. `column` counts the report's columns, computed ones included,
- * so a block copied across them lines up and theirs is dropped.
+ * so a block copied across them lines up and theirs is dropped. Headings
+ * copied with the block say which column is which, and take no branch's row.
  */
 export function readPositionedBlock(
   block: string[][],
   start: { row: number; column: number },
   branches: FigureBranch[]
 ): SheetResult & { rows: string[] } {
+  const headings = readHeadings(block)
+  const body = headings ? block.slice(headings.end) : block
   const result = {
     figures: [],
     unmatched: [],
     unreadable: [],
-    repeated: [],
+    repeated: headings?.repeated ?? [],
     rows: [],
   } as SheetResult & {
     rows: string[]
   }
-  block.forEach((cells, r) => {
+  body.forEach((cells, r) => {
     const branch = branches[start.row + r]
     if (!branch) return
     result.rows.push(branch.name)
     cells.forEach((cell, c) => {
-      const category = CATEGORY_COLUMNS[start.column + c]?.category
+      const category = headings
+        ? headings.columns.get(c)
+        : CATEGORY_COLUMNS[start.column + c]?.category
       if (!category) return
       const value = parseAmount(cell)
       if (value === null)

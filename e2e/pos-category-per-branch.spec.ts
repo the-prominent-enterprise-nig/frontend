@@ -299,6 +299,38 @@ test.describe('POS — Category per Branch (Docket #125)', () => {
     await page.getByRole('button', { name: 'Discard changes' }).click()
   })
 
+  test('pastes amounts with their headings but no branch names', async ({ page }) => {
+    const { branches } = await readYear(page, 2024)
+    const [first, second, third] = branches.map((b) => b.name)
+    await openFigures(page, 2024)
+    const notice = page.getByRole('status').filter({ hasText: `Filled ${first} to ${second}` })
+
+    // The report's two heading rows, copied from its Appliance column on.
+    const rows = [
+      '(A) Appliance\tFurniture (B)\t\t\t(C) Small Items',
+      '\t3E\tNon-3E\t3E / Non-3E\t',
+      '111\t1\t2\t3\t4',
+      '222\t5\t6\t11\t8',
+    ]
+    await paste(cell(page, first, '(A) Appliance'), rows.join('\r\n'))
+    await expect(cell(page, first, '(A) Appliance')).toHaveValue('111')
+    await expect(cell(page, second, '(A) Appliance')).toHaveValue('222')
+    await expect(cell(page, third, '(A) Appliance')).toHaveValue('')
+    await expect(cell(page, second, 'Non-3E')).toHaveValue('6')
+    await expect(cell(page, second, '(C) Small Items')).toHaveValue('8')
+    await expect(notice).toBeVisible()
+    await expect(notice).not.toContainText('Not an amount')
+    await page.getByRole('button', { name: 'Discard changes' }).click()
+
+    // Only some of the columns, pasted into another: the headings decide.
+    await paste(cell(page, first, '(A) Appliance'), 'Cellphone\tUnits\r\n7\t(8)\r\n9\t10')
+    await expect(cell(page, first, 'Cellphone')).toHaveValue('7')
+    await expect(cell(page, first, 'PAC Units')).toHaveValue('-8')
+    await expect(cell(page, second, 'PAC Units')).toHaveValue('10')
+    await expect(cell(page, first, '(A) Appliance')).toHaveValue('')
+    await page.getByRole('button', { name: 'Discard changes' }).click()
+  })
+
   test('CB-F05 downloads a template, then imports it filled in', async ({ page }) => {
     const { branches } = await readYear(page, 2024)
     const branch = branches[0]
