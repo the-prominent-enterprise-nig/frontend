@@ -178,6 +178,7 @@ function MonthTotals({ months }: { months: ImportedMonth[] }): React.JSX.Element
 function Problems({ preview }: { preview: ImportResult }): React.JSX.Element | null {
   const problems = [
     ...preview.skipped.map((s) => `Sheet left out. ${s}.`),
+    ...preview.overlaps.map((o) => `${o}.`),
     ...preview.months.flatMap((m) =>
       sheetProblems(m).map((p) => (preview.months.length > 1 ? `${m.sheet}: ${p}` : p))
     ),

@@ -191,6 +191,7 @@ export default function FiguresForm(props: Props): React.JSX.Element {
 
 /** `rows` is set for a block laid down by position, in the grid's order. */
 function describeFill(result: SheetResult, rows: string[] | undefined): string {
+  if (!result.figures.length) return 'Nothing was filled.'
   if (!rows) {
     const count = new Set(result.figures.map((f) => f.branchId)).size
     return `Filled ${count} ${count === 1 ? 'branch' : 'branches'}, matched by name.`

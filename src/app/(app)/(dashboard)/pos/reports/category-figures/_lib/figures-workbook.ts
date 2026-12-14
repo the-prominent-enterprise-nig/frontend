@@ -2,7 +2,13 @@ import * as XLSX from 'xlsx'
 import type { FigureBranch } from '@/src/schema/pos/category-per-branch'
 import { CATEGORY_COLUMNS } from '../../_components/category/category-columns'
 import { cellKey, MONTH_NAMES, type Cells } from './figures-grid'
-import { headingOf, readNamedRows, type SheetCell, type SheetResult } from './figures-sheet'
+import {
+  headingOf,
+  readNamedRows,
+  type SheetCell,
+  type SheetFigure,
+  type SheetResult,
+} from './figures-sheet'
 
 /**
  * Docket #125 — the Excel file past figures come in from: one sheet per
@@ -21,6 +27,8 @@ export interface ImportResult {
   months: ImportedMonth[]
   /** Sheets left out, and why. */
   skipped: string[]
+  /** Sheets whose figures an earlier sheet for the same month already gave. */
+  overlaps: string[]
   /** The only sheet named no month, so it goes to the month on screen. */
   assumedMonth: boolean
 }
@@ -79,6 +87,31 @@ function problemWith(
   return null
 }
 
+/** Drops the figures an earlier sheet for this month already gave, as a branch
+ * found twice in one sheet is read once, and says which sheet that was. */
+function withoutEarlier(
+  read: SheetResult,
+  month: number,
+  earlier: ImportedMonth[]
+): { figures: SheetFigure[]; overlap: string | null } {
+  const cellOf = (f: SheetFigure): string => `${f.branchId}:${f.category}`
+  const givenBy = new Map(
+    earlier
+      .filter((m) => m.month === month)
+      .flatMap((m) => m.figures.map((f) => [cellOf(f), m.sheet] as [string, string]))
+  )
+  const repeated = read.figures.filter((f) => givenBy.has(cellOf(f)))
+  if (!repeated.length) return { figures: read.figures, overlap: null }
+  const sheets = [...new Set(repeated.map((f) => givenBy.get(cellOf(f))))].join(', ')
+  const count = new Set(repeated.map((f) => f.branchId)).size
+  return {
+    figures: read.figures.filter((f) => !givenBy.has(cellOf(f))),
+    overlap: `${MONTH_NAMES[month - 1]} was already read from ${sheets}, so the figures here for ${count} ${
+      count === 1 ? 'branch' : 'branches'
+    } were left out`,
+  }
+}
+
 export function readWorkbook(
   data: ArrayBuffer,
   target: { year: number; month: number; lastMonth: number },
@@ -86,7 +119,7 @@ export function readWorkbook(
 ): ImportResult {
   const book = XLSX.read(data, { type: 'array' })
   const alone = book.SheetNames.length === 1
-  const result: ImportResult = { months: [], skipped: [], assumedMonth: false }
+  const result: ImportResult = { months: [], skipped: [], overlaps: [], assumedMonth: false }
 
   for (const name of book.SheetNames) {
     const problem = problemWith(name, target, alone)
@@ -104,9 +137,12 @@ export function readWorkbook(
       result.skipped.push(`${name}: no branch names found`)
       continue
     }
-    const [month] = readSheetName(name).months
-    if (!month) result.assumedMonth = true
-    result.months.push({ ...read, month: month ?? target.month, sheet: name })
+    const [named] = readSheetName(name).months
+    if (!named) result.assumedMonth = true
+    const month = named ?? target.month
+    const { figures, overlap } = withoutEarlier(read, month, result.months)
+    if (overlap) result.overlaps.push(`${name}: ${overlap}`)
+    result.months.push({ ...read, figures, month, sheet: name })
   }
   return result
 }

@@ -409,6 +409,37 @@ test.describe('POS — Category per Branch (Docket #125)', () => {
     await expect(dialog.getByRole('button', { name: 'Fill the grid' })).toBeDisabled()
   })
 
+  test('imports the first of two sheets for the same month, and says so', async ({ page }) => {
+    const { branches } = await readYear(page, 2024)
+    const [first, second] = branches.map((b) => b.name)
+    await openFigures(page, 2024)
+    const book = XLSX.utils.book_new()
+    const addSheet = (name: string, rows: (string | number)[][]): void =>
+      XLSX.utils.book_append_sheet(
+        book,
+        XLSX.utils.aoa_to_sheet([['Branch', 'Appliance'], ...rows]),
+        name
+      )
+    addSheet('January 2024', [[first, 100]])
+    addSheet('Jan 2024 draft', [
+      [first, 999],
+      [second, 50],
+    ])
+    await page.getByLabel('Excel file').setInputFiles({
+      name: 'two-januaries.xlsx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      buffer: XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer,
+    })
+    const dialog = modal(page, 'Import 2024 figures')
+    await expect(dialog).toContainText(
+      'Jan 2024 draft: January was already read from January 2024, so the figures here for 1 branch were left out.'
+    )
+    await dialog.getByRole('button', { name: 'Fill the grid' }).click()
+    await expect(cell(page, first, '(A) Appliance')).toHaveValue('100')
+    await expect(cell(page, second, '(A) Appliance')).toHaveValue('50')
+    await page.getByRole('button', { name: 'Discard changes' }).click()
+  })
+
   test('CB-F06 asks before entered figures replace sales in the system', async ({ page }) => {
     const year = new Date().getFullYear()
     const { branches, systemMonths } = await readYear(page, year)
