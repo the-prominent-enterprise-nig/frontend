@@ -462,6 +462,7 @@ function PriceSummary({ result }: { result: PriceListImportResult }): React.JSX.
     <div className="space-y-2">
       <p className={SECTION_LABEL}>
         Prices — {result.applied?.created ?? 0} added, {result.applied?.updated ?? 0} updated
+        {result.totals.unchanged > 0 && `, ${result.totals.unchanged} already matched`}
       </p>
       <TargetsTable targets={result.targets} />
       {sentForApproval && (

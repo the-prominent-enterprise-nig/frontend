@@ -18,7 +18,12 @@ import {
 } from '@/src/schema/crm/customer'
 import {
   CUSTOMER_TYPE_LABELS,
+  INSTITUTION_BUSINESS_TYPE_OPTIONS,
+  INSTITUTION_TYPE_OPTIONS,
+  institutionTypeErrors,
   type CustomerType,
+  type InstitutionBusinessType,
+  type InstitutionType,
   type CustomerSourceChannel,
   type CustomerAccountType,
   type DuplicateCheckResult,
@@ -35,6 +40,9 @@ type FormState = {
   middleName: string
   lastName: string
   customerType: CustomerType
+  // Docket #117 — an institution only, and the second a private one only.
+  businessCategory: InstitutionType | ''
+  businessType: InstitutionBusinessType | ''
   companyName: string
   incomeSources: string[]
   employeeNumber: string
@@ -101,6 +109,8 @@ const empty: FormState = {
   middleName: '',
   lastName: '',
   customerType: 'individual',
+  businessCategory: '',
+  businessType: '',
   companyName: '',
   incomeSources: [],
   employeeNumber: '',
@@ -234,6 +244,8 @@ export default function CustomerForm({
           middleName: c.middleName ?? '',
           lastName: c.lastName ?? splitLastParts.join(' '),
           customerType: c.customerType,
+          businessCategory: c.businessCategory ?? '',
+          businessType: c.businessType ?? '',
           // An institution loaded from the client's files has only a name,
           // some ending in the comma of "Last name, First name".
           companyName:
@@ -366,7 +378,7 @@ export default function CustomerForm({
     }
 
     if (isInstitution) {
-      const errs: Record<string, string> = {}
+      const errs: Record<string, string> = { ...institutionTypeErrors(form) }
       if (!form.companyName.trim()) errs.companyName = 'Company name is required'
       if (tinRequired && !form.taxId.trim()) errs.taxId = 'TIN is required'
       else if (
@@ -405,6 +417,12 @@ export default function CustomerForm({
     const shared = {
       ...person,
       customerType: form.customerType,
+      // Left out for anyone else: the server clears them when the type changes.
+      businessCategory: isInstitution ? form.businessCategory || undefined : undefined,
+      businessType:
+        isInstitution && form.businessCategory === 'private'
+          ? form.businessType || undefined
+          : undefined,
       // The company name of an institution, the employer of anyone else (see
       // the Customer type's comment).
       companyName: showsCompanyAndTin ? form.companyName.trim() : undefined,
@@ -569,30 +587,79 @@ export default function CustomerForm({
           />
         )}
 
-        <div data-testid="customer-type">
-          <label className="block text-[13px] font-medium text-gray-700">Type</label>
-          <div className="mt-1">
-            <Select
-              value={form.customerType}
-              onChange={(v) => {
-                setErrors({})
-                setForm((f) => ({
-                  ...f,
-                  customerType: v as CustomerType,
-                  // One column: a person's employer, an institution's own name.
-                  // Switching must not turn one into the other.
-                  companyName:
-                    (v === 'business') === (initialForm.customerType === 'business')
-                      ? initialForm.companyName
-                      : '',
-                  // The birthday boxes close with the switch, so a half-picked
-                  // one is gone.
-                  birthdayIncomplete: false,
-                }))
-              }}
-              options={typeOptions}
-            />
+        <div className="grid gap-4 sm:grid-cols-3">
+          <div data-testid="customer-type">
+            <label className="block text-[13px] font-medium text-gray-700">Type</label>
+            <div className="mt-1">
+              <Select
+                value={form.customerType}
+                onChange={(v) => {
+                  setErrors({})
+                  setForm((f) => ({
+                    ...f,
+                    customerType: v as CustomerType,
+                    // Docket #117 — cleared when they no longer apply.
+                    businessCategory: '',
+                    businessType: '',
+                    // One column: a person's employer, an institution's own name.
+                    // Switching must not turn one into the other.
+                    companyName:
+                      (v === 'business') === (initialForm.customerType === 'business')
+                        ? initialForm.companyName
+                        : '',
+                    // The birthday boxes close with the switch, so a half-picked
+                    // one is gone.
+                    birthdayIncomplete: false,
+                  }))
+                }}
+                options={typeOptions}
+              />
+            </div>
           </div>
+          {isInstitution && (
+            <div data-testid="institution-type">
+              <label className="block text-[13px] font-medium text-gray-700">
+                Institution type *
+              </label>
+              <div className="mt-1">
+                <Select
+                  value={form.businessCategory}
+                  onChange={(v) => {
+                    setErrors(({ businessCategory: _c, businessType: _t, ...rest }) => rest)
+                    setForm((f) => ({
+                      ...f,
+                      businessCategory: v as InstitutionType,
+                      businessType: v === 'private' ? f.businessType : '',
+                    }))
+                  }}
+                  options={[...INSTITUTION_TYPE_OPTIONS]}
+                  placeholder="Select"
+                />
+              </div>
+              {errors.businessCategory && (
+                <p className="mt-1 text-[12px] text-red-600">{errors.businessCategory}</p>
+              )}
+            </div>
+          )}
+          {isInstitution && form.businessCategory === 'private' && (
+            <div data-testid="business-type">
+              <label className="block text-[13px] font-medium text-gray-700">Business type *</label>
+              <div className="mt-1">
+                <Select
+                  value={form.businessType}
+                  onChange={(v) => {
+                    setErrors(({ businessType: _t, ...rest }) => rest)
+                    setField('businessType', v as InstitutionBusinessType)
+                  }}
+                  options={[...INSTITUTION_BUSINESS_TYPE_OPTIONS]}
+                  placeholder="Select"
+                />
+              </div>
+              {errors.businessType && (
+                <p className="mt-1 text-[12px] text-red-600">{errors.businessType}</p>
+              )}
+            </div>
+          )}
         </div>
 
         {isInstitution ? (
