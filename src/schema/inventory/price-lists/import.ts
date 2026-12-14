@@ -38,6 +38,8 @@ export type PriceListImportRow = z.infer<typeof PriceListImportRowSchema>
 export const PriceListImportTotalsSchema = z.object({
   toCreate: z.number(),
   toUpdate: z.number(),
+  // Rows already saying what their list says — counted, never listed in `rows`.
+  unchanged: z.number().default(0),
   otherPriceUse: z.number(),
   noList: z.number(),
   notInCatalog: z.number(),
@@ -55,6 +57,8 @@ export const PriceListImportTargetSchema = z.object({
   listStatus: PriceListStatusEnum,
   listStatusAfter: PriceListStatusEnum,
   candidateLists: z.number(),
+  // 0 = the list sells in every branch.
+  branchCount: z.number().default(0),
   toCreate: z.number(),
   toUpdate: z.number(),
   blockedReason: z.string().nullable(),

@@ -22,10 +22,16 @@ export function ReviewStep({ result, showTargets, isApplying, onApply, onCancel 
   const skipped = result.rows.filter((r) => !isImportable(r.status))
   const writeCount = changes.length
   const canApply = writeCount > 0 && !result.blockedReason
+  const allMatch = writeCount === 0 && skipped.length === 0 && result.totals.unchanged > 0
   return (
     <div className="space-y-4">
       <h2 className="text-base font-semibold text-prominent-purple-900">2. Review</h2>
       <ImportSummary result={result} bulkHint={!showTargets} />
+      {allMatch && (
+        <p className="rounded-lg border border-[#d7ebe2] bg-[#eef7f2] px-4 py-3 text-sm text-[#0b6644]">
+          Every price in this file is already in the system, so there is nothing to upload.
+        </p>
+      )}
       {showTargets && <TargetsTable targets={result.targets} />}
       <ChangesTable rows={changes} showPriceUse={showTargets} />
       <SkippedRowsTable rows={skipped} />

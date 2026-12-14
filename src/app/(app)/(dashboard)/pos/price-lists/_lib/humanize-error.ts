@@ -29,8 +29,11 @@ export function humanizePriceListError(message?: string): string | undefined {
 }
 
 const IMPORT_ERROR_MESSAGES: Record<string, string> = {
-  file_required: 'Choose a CSV file first.',
-  invalid_csv_format: 'This file could not be read as a CSV. Save it as CSV and try again.',
+  file_required: 'Choose a file first.',
+  invalid_csv_format: 'This file could not be read. Upload an Excel (.xlsx) or CSV file.',
+  unreadable_excel_file:
+    'This Excel file could not be opened. Open it, save it again as .xlsx and retry.',
+  old_excel_format: 'This is an old .xls file. Save it as .xlsx and upload that.',
   csv_has_no_rows: 'This file has a header row but no data rows.',
 }
 
@@ -42,6 +45,9 @@ function humanizeImportError(message: string): string {
   const detail = rest.join(': ')
   if (code === 'csv_headers_not_recognized') {
     return `The column headers weren't recognized (${detail}). Use the template's headers.`
+  }
+  if (code === 'several_price_sheets') {
+    return `More than one tab has price columns (${detail}). Keep one, or hide the others.`
   }
   if (code === 'too_many_rows') return `This file has too many rows — ${detail}.`
   if (code === 'nothing_to_import') return `Nothing to upload — ${detail}.`
