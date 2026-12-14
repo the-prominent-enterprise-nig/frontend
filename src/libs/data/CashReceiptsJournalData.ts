@@ -9,7 +9,14 @@ const params = (q: object | undefined): Params | undefined => q as unknown as Pa
 
 export type JournalSource = 'pos_sale' | 'cash_invoice' | 'credit_collection' | 'other_receipt'
 export type JournalMethod = 'cash' | 'check' | 'card' | 'bank_transfer' | 'qr' | 'other'
-export type EditableField = 'receiptNo' | 'stub' | 'payor' | 'amount'
+export type EditableField =
+  | 'receiptNo'
+  | 'stub'
+  | 'payor'
+  | 'amount'
+  /** A credit collection's method and date (Accounting, NIG 2026-12-01). */
+  | 'method'
+  | 'date'
 
 export interface JournalRow {
   key: string
@@ -94,7 +101,15 @@ export interface EditJournalEntryInput {
   stub?: string
   payor?: string
   amount?: number
+  /** A credit collection's new method; its entry is reclassified. */
+  paymentMethodConfigId?: string
+  paymentMethodOptionId?: string
+  /** 'YYYY-MM-DD' — a credit collection's new date; its entry moves with it. */
+  date?: string
 }
+
+/** The edit's answer: the line as it now reads, and what the edit touched. */
+export type EditedJournalRow = JournalRow & { updatedRecords: string[] }
 
 const BASE = '/pos/cash-receipts-journal'
 
@@ -102,7 +117,7 @@ export const CashReceiptsJournalApi = {
   list: (query?: JournalQuery) => api.get<CashReceiptsJournal>(BASE, params(query)),
   get: (source: JournalSource, id: string) => api.get<JournalRow>(`${BASE}/${source}/${id}`),
   edit: (source: JournalSource, id: string, body: EditJournalEntryInput) =>
-    api.patch<JournalRow>(`${BASE}/${source}/${id}`, body),
+    api.patch<EditedJournalRow>(`${BASE}/${source}/${id}`, body),
 }
 
 export const SOURCE_FILTERS: Array<{ value: JournalSource | 'all'; label: string }> = [

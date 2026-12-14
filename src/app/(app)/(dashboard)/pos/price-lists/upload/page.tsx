@@ -6,7 +6,7 @@ import { AllListsUploadPageView } from '../_components/upload/AllListsUploadPage
 
 export const metadata = {
   title: 'Bulk Upload Prices | NIG Central',
-  description: 'Upload one CSV that updates the price list for every price use',
+  description: 'Upload one file that updates the price list for every price use',
 }
 
 export default async function UploadPriceListPage() {

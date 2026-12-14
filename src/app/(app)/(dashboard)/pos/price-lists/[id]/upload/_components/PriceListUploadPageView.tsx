@@ -71,7 +71,7 @@ export function PriceListUploadPageView({ priceListId }: { priceListId: string }
           <BackLink priceListId={priceListId} label={`Back to ${priceList.name}`} />
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl font-bold text-prominent-purple-900 md:text-3xl">
-              Upload prices from CSV
+              Upload prices from a file
             </h1>
             {priceList.priceUseType && (
               <span className="inline-flex rounded-md bg-[#f0e9fc] px-2.5 py-1 text-xs font-medium text-[#3f1490]">
