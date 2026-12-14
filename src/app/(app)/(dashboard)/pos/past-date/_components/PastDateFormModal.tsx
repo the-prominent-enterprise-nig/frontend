@@ -9,9 +9,16 @@ import { DatePickerButton } from '../../_components/DatePickerButton'
 import { getBranches, type Branch } from '../../_actions/pos-actions'
 import { addDaysIso, manilaToday } from '@/src/libs/format/manila-date'
 import { turnOnPastDateSchema, type TurnOnPastDateForm } from '@/src/schema/pos/past-date'
-import { turnOnPastDate } from '../_actions/past-date'
+import { editPastDate, turnOnPastDate, type PastDateEntry } from '../_actions/past-date'
 
-function emptyForm(): TurnOnPastDateForm {
+function initialForm(entry?: PastDateEntry): TurnOnPastDateForm {
+  if (entry) {
+    return {
+      branchId: entry.branchId,
+      businessDate: entry.businessDate.slice(0, 10),
+      remarks: entry.remarks,
+    }
+  }
   return { branchId: '', businessDate: addDaysIso(manilaToday(), -1), remarks: '' }
 }
 
@@ -24,38 +31,47 @@ function useBranchOptions(open: boolean): Array<{ value: string; label: string }
   return useMemo(() => branches.map((b) => ({ value: b.id, label: b.name })), [branches])
 }
 
-/** Scenario A: Head Office picks the branch and business date, and records why. */
-export function TurnOnPastDateModal({
+/**
+ * Scenario A: Head Office picks the branch and business date, and records why.
+ * With `entry`, corrects that open Past date instead: its date and remarks,
+ * never its branch. Mount it per entry (key), so the form starts from it.
+ */
+export function PastDateFormModal({
   open,
+  entry,
   onClose,
   onDone,
 }: {
   open: boolean
+  entry?: PastDateEntry
   onClose: () => void
   onDone: () => void
 }): React.JSX.Element {
-  const branchOptions = useBranchOptions(open)
+  const branchOptions = useBranchOptions(open && !entry)
   const [serverError, setServerError] = useState<string | null>(null)
   const yesterday = addDaysIso(manilaToday(), -1)
   const { control, handleSubmit, reset, formState } = useForm<TurnOnPastDateForm>({
     resolver: zodResolver(turnOnPastDateSchema),
-    defaultValues: emptyForm(),
+    defaultValues: initialForm(entry),
   })
 
   function close(): void {
-    reset(emptyForm())
+    reset(initialForm(entry))
     setServerError(null)
     onClose()
   }
 
   const submit = handleSubmit(async (values) => {
     setServerError(null)
-    const res = await turnOnPastDate(values)
+    const { branchId, ...change } = values
+    const res = entry
+      ? await editPastDate(entry.id, change)
+      : await turnOnPastDate({ branchId, ...change })
     if (!res.success) {
-      setServerError(res.message || res.error || 'Could not turn on Past date')
+      setServerError(res.message || res.error || 'Could not save Past date')
       return
     }
-    reset(emptyForm())
+    reset(initialForm(entry))
     onDone()
   })
 
@@ -63,8 +79,13 @@ export function TurnOnPastDateModal({
     <Modal
       open={open}
       onClose={close}
-      title="Turn ON Past date"
-      description="Choose the branch and the business date the cashier will encode a transaction for, and record the reason."
+      size="lg"
+      title={entry ? 'Edit Past date' : 'Turn ON Past date'}
+      description={
+        entry
+          ? 'Correct the business date or the reason. This is only allowed while no sales have been added.'
+          : 'Choose the branch and the business date the cashier will encode a transaction for, and record the reason.'
+      }
       footer={
         <div className="flex justify-end gap-2">
           <button type="button" className="btn-secondary" onClick={close}>
@@ -76,42 +97,52 @@ export function TurnOnPastDateModal({
             disabled={formState.isSubmitting}
             onClick={submit}
           >
-            {formState.isSubmitting ? 'Turning ON…' : 'Turn ON'}
+            {submitLabel(!!entry, formState.isSubmitting)}
           </button>
         </div>
       }
     >
       <div className="space-y-4">
-        <Field label="Branch" error={formState.errors.branchId?.message}>
-          <Controller
-            control={control}
-            name="branchId"
-            render={({ field }) => (
-              <SearchableSelect
-                options={branchOptions}
-                value={field.value}
-                onChange={(v) => field.onChange(v)}
-                placeholder="Choose a branch"
-                ariaLabel="Branch"
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Field label="Branch" error={formState.errors.branchId?.message}>
+            {entry ? (
+              <p className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-900">
+                {entry.branch.name}
+              </p>
+            ) : (
+              <Controller
+                control={control}
+                name="branchId"
+                render={({ field }) => (
+                  <SearchableSelect
+                    portal
+                    options={branchOptions}
+                    value={field.value}
+                    onChange={(v) => field.onChange(v)}
+                    placeholder="Choose a branch"
+                    ariaLabel="Branch"
+                  />
+                )}
               />
             )}
-          />
-        </Field>
-        <Field label="Business date" error={formState.errors.businessDate?.message}>
-          <Controller
-            control={control}
-            name="businessDate"
-            render={({ field }) => (
-              <DatePickerButton
-                label="Business date"
-                value={field.value}
-                max={yesterday}
-                today={manilaToday()}
-                onChange={field.onChange}
-              />
-            )}
-          />
-        </Field>
+          </Field>
+          <Field label="Business date" error={formState.errors.businessDate?.message}>
+            <Controller
+              control={control}
+              name="businessDate"
+              render={({ field }) => (
+                <DatePickerButton
+                  inModal
+                  label="Business date"
+                  value={field.value}
+                  max={yesterday}
+                  today={manilaToday()}
+                  onChange={field.onChange}
+                />
+              )}
+            />
+          </Field>
+        </div>
         <Field label="Remarks (required)" error={formState.errors.remarks?.message}>
           <Controller
             control={control}
@@ -138,6 +169,11 @@ export function TurnOnPastDateModal({
       </div>
     </Modal>
   )
+}
+
+function submitLabel(editing: boolean, busy: boolean): string {
+  if (editing) return busy ? 'Saving…' : 'Save changes'
+  return busy ? 'Turning ON…' : 'Turn ON'
 }
 
 function Field({

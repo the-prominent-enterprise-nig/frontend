@@ -167,6 +167,7 @@ function EditFields({
             name="date"
             render={({ field }) => (
               <DatePickerButton
+                inModal
                 label="Date"
                 value={field.value}
                 max={manilaToday()}

@@ -56,6 +56,7 @@ export function PaymentMethodChoicePicker({
       <div className="flex flex-col gap-1 text-[12px] font-medium text-gray-700">
         {label}
         <SearchableSelect
+          portal
           ariaLabel={label}
           value={value.paymentMethodConfigId}
           options={methodOptions}
@@ -66,6 +67,7 @@ export function PaymentMethodChoicePicker({
         <div className="flex flex-col gap-1 text-[12px] font-medium text-gray-700">
           Provider / terminal / bank
           <SearchableSelect
+            portal
             ariaLabel="Provider, terminal or bank"
             value={value.paymentMethodOptionId ?? ''}
             options={subOptions}

@@ -729,6 +729,9 @@ export interface CreateTransactionInput {
    * permission. The server dates the sale on its business date and files it
    * under that date's session (or a Late Entry one). */
   pastDateEntryId?: string
+  /** Required with pastDateEntryId: the 'YYYY-MM-DD' on the cashier's screen.
+   * Refused if Head Office has changed it since. */
+  pastDateBusinessDate?: string
   /** Required with pastDateEntryId: the cashier's reason for the late entry. */
   pastDateRemarks?: string
   /** Default Price Use (WIP/CR-BR/SSC/PROMO/etc.) for lines that omit their

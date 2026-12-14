@@ -7,7 +7,7 @@ import { Skeleton } from '@/src/components/ui/Skeleton'
 import { showToast } from '@/src/components/ui/toast'
 import { listPastDates, turnOffPastDate, type PastDateEntry } from '../_actions/past-date'
 import { PastDateSwitch } from './PastDateSwitch'
-import { TurnOnPastDateModal } from './TurnOnPastDateModal'
+import { PastDateFormModal } from './PastDateFormModal'
 import { PastDateHistoryTable, businessDateLabel } from './PastDateHistoryTable'
 
 const QUERY_KEY = ['pos-past-date'] as const
@@ -37,13 +37,15 @@ function usePastDates(): PastDates {
 
 /**
  * Approvals & Reviews › Past Date (NIG, 2026-12-01). Accounting at Head Office
- * lets one branch encode sales for one past business date. OFF by default; ON
- * until turned OFF here. Several branches can be ON at once, one date each.
+ * lets a branch encode sales for a past business date. OFF by default; ON until
+ * turned OFF here. Several branches, and several dates of one branch, can be ON
+ * at once; each is its own record.
  */
 export default function PastDateSettings(): React.JSX.Element {
   const qc = useQueryClient()
   const { rows, isLoading, failed, isFetching, retry } = usePastDates()
   const [adding, setAdding] = useState(false)
+  const [editing, setEditing] = useState<PastDateEntry | null>(null)
   const [confirming, setConfirming] = useState<PastDateEntry | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
   const openRows = rows.filter((r) => r.status === 'open')
@@ -62,11 +64,15 @@ export default function PastDateSettings(): React.JSX.Element {
         title: res.message || res.error || 'Could not turn off Past date',
         status: 'error',
       })
-    else showToast({ title: `Past date is OFF for ${entry.branch.name}`, status: 'success' })
+    else
+      showToast({
+        title: `${businessDateLabel(entry)} is OFF for ${entry.branch.name}`,
+        status: 'success',
+      })
     refresh()
   }
 
-  /** OFF: open the Turn ON form. ON for one branch: confirm turning it OFF. */
+  /** OFF: open the Turn ON form. One date ON: confirm turning it OFF. */
   function onToggle(): void {
     if (openRows.length === 0) setAdding(true)
     else if (openRows.length === 1) setConfirming(openRows[0])
@@ -90,11 +96,16 @@ export default function PastDateSettings(): React.JSX.Element {
             <h2 className="mb-3 text-xs font-semibold tracking-wider text-ink-subtle uppercase">
               Past date history
             </h2>
-            <PastDateHistoryTable rows={rows} busyId={busyId} onTurnOff={setConfirming} />
+            <PastDateHistoryTable
+              rows={rows}
+              busyId={busyId}
+              onEdit={setEditing}
+              onTurnOff={setConfirming}
+            />
           </section>
         </>
       )}
-      <TurnOnPastDateModal
+      <PastDateFormModal
         open={adding}
         onClose={() => setAdding(false)}
         onDone={() => {
@@ -103,6 +114,19 @@ export default function PastDateSettings(): React.JSX.Element {
           refresh()
         }}
       />
+      {editing && (
+        <PastDateFormModal
+          key={editing.id}
+          open
+          entry={editing}
+          onClose={() => setEditing(null)}
+          onDone={() => {
+            setEditing(null)
+            showToast({ title: 'Past date updated', status: 'success' })
+            refresh()
+          }}
+        />
+      )}
       <ConfirmDialog
         open={!!confirming}
         title="Turn OFF Past date?"
@@ -180,7 +204,7 @@ function SettingsCard({
               onClick={onAdd}
               className="mt-2 text-sm font-medium text-purple-700 hover:underline"
             >
-              + Allow another branch
+              + Allow another branch or date
             </button>
           )}
         </div>
@@ -188,7 +212,7 @@ function SettingsCard({
       </div>
       {openRows.length > 1 && (
         <p className="mt-2 text-xs text-ink-subtle">
-          Several branches are ON. Turn each one OFF from the history below.
+          Several past dates are ON. Turn each one OFF from the history below.
         </p>
       )}
     </section>

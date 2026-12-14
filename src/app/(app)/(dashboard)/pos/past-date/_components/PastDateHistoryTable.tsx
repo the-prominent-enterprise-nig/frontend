@@ -1,5 +1,6 @@
 'use client'
 
+import Tooltip from '@/src/components/ui/Tooltip'
 import { formatManilaDate, formatManilaDateTime } from '@/src/libs/format/manila-date'
 import type { PastDateEntry } from '../_actions/past-date'
 
@@ -13,10 +14,12 @@ export function businessDateLabel(entry: Pick<PastDateEntry, 'businessDate'>): s
 export function PastDateHistoryTable({
   rows,
   busyId,
+  onEdit,
   onTurnOff,
 }: {
   rows: PastDateEntry[]
   busyId: string | null
+  onEdit: (entry: PastDateEntry) => void
   onTurnOff: (entry: PastDateEntry) => void
 }): React.JSX.Element {
   if (!rows.length) {
@@ -46,7 +49,13 @@ export function PastDateHistoryTable({
           </thead>
           <tbody>
             {rows.map((r) => (
-              <HistoryRow key={r.id} row={r} busy={busyId === r.id} onTurnOff={onTurnOff} />
+              <HistoryRow
+                key={r.id}
+                row={r}
+                busy={busyId === r.id}
+                onEdit={onEdit}
+                onTurnOff={onTurnOff}
+              />
             ))}
           </tbody>
         </table>
@@ -58,10 +67,12 @@ export function PastDateHistoryTable({
 function HistoryRow({
   row,
   busy,
+  onEdit,
   onTurnOff,
 }: {
   row: PastDateEntry
   busy: boolean
+  onEdit: (entry: PastDateEntry) => void
   onTurnOff: (entry: PastDateEntry) => void
 }): React.JSX.Element {
   const open = row.status === 'open'
@@ -88,17 +99,49 @@ function HistoryRow({
       </td>
       <td className="px-3 py-2.5 text-right">
         {open && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => onTurnOff(row)}
-            className="btn-secondary whitespace-nowrap py-1 text-xs"
-          >
-            {busy ? 'Turning OFF…' : 'Turn OFF'}
-          </button>
+          <div className="flex justify-end gap-2">
+            <EditButton row={row} busy={busy} onEdit={onEdit} />
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onTurnOff(row)}
+              className="btn-secondary whitespace-nowrap py-1 text-xs"
+            >
+              {busy ? 'Turning OFF…' : 'Turn OFF'}
+            </button>
+          </div>
         )}
       </td>
     </tr>
+  )
+}
+
+/** Only while no sale was added: the server refuses it after that. */
+function EditButton({
+  row,
+  busy,
+  onEdit,
+}: {
+  row: PastDateEntry
+  busy: boolean
+  onEdit: (entry: PastDateEntry) => void
+}): React.JSX.Element {
+  const used = row._count.transactions > 0
+  const button = (
+    <button
+      type="button"
+      disabled={busy || used}
+      onClick={() => onEdit(row)}
+      className="btn-secondary py-1 text-xs disabled:cursor-not-allowed disabled:opacity-50"
+    >
+      Edit
+    </button>
+  )
+  if (!used) return button
+  return (
+    <Tooltip label="Sales were already added, so it can’t be edited" align="end">
+      {button}
+    </Tooltip>
   )
 }
 

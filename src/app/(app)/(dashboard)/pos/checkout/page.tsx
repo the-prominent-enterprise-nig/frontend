@@ -243,6 +243,7 @@ import {
   PastDateBanner,
   PastDateEntryCard,
   PastDateTopBarButton,
+  pastDateIssue,
   usePastDateMode,
 } from './_components/PastDateMode'
 import {
@@ -1013,7 +1014,7 @@ export default function CheckoutPage() {
     return session?.terminal?.branchId ?? (session?.terminal as any)?.branch?.id ?? null
   }, [openSessions, sessionId, isBranchManager, authBranchId])
 
-  // Past date mode (NIG, 2026-12-01): Head Office's open permission for the
+  // Past date mode (NIG, 2026-12-01): Head Office's open permissions for the
   // session's own branch (the terminal's, never the manager's assigned one).
   const pastDateMode = usePastDateMode(
     openSessions.find((s) => s.id === sessionId)?.terminal?.branchId
@@ -5956,12 +5957,13 @@ export default function CheckoutPage() {
       return
     }
 
-    // Past date mode: the cashier's remarks are required, and the sale must
+    // Past date mode: the date (when several are ON) and remarks are required, and the sale must
     // reach the server now (an offline sale is dated when it syncs).
     if (pastDateMode.active) {
-      if (pastDateMode.remarks.trim().length < 3) {
+      const issue = pastDateIssue(pastDateMode)
+      if (issue) {
         setShowPastDateError(true)
-        setError('Enter the remarks for this past date entry.')
+        setError(issue)
         return
       }
       if (isOffline) {
@@ -6109,6 +6111,7 @@ export default function CheckoutPage() {
           ...(pastDateMode.active && pastDateMode.entry
             ? {
                 pastDateEntryId: pastDateMode.entry.id,
+                pastDateBusinessDate: pastDateMode.entry.businessDate.slice(0, 10),
                 pastDateRemarks: pastDateMode.remarks.trim(),
               }
             : {}),
@@ -6253,6 +6256,9 @@ export default function CheckoutPage() {
         })
 
         if (!txRes.success || !txRes.data) {
+          // Head Office may have changed or turned OFF the past date: show the
+          // one that stands now.
+          if (pastDateMode.active) pastDateMode.retry()
           const rawMsg =
             DR_SALE_ERRORS[(txRes.error ?? txRes.message ?? '').trim()] ??
             txRes.error ??
