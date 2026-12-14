@@ -6,6 +6,7 @@ import { useState } from 'react'
 import { hasPermission } from '@/src/hooks/usePermission'
 import { cn } from '@/src/libs/tailwind-merge/utils'
 import { MODULES } from '@/src/libs/guards/modules'
+import { hasAccountingPage } from '@/src/app/(app)/(dashboard)/accounting/_shared/first-page'
 import { Key, Lock, LogOut, ShieldCheck, Users, UserCircle } from 'lucide-react'
 import { logoutAndRedirect } from '@/src/libs/auth/actions'
 import ChangePasswordModal from '@/src/components/workspace/ChangePasswordModal'
@@ -35,7 +36,7 @@ export default function TopBar({ session }: { session: SessionUser | null }) {
     Array.isArray(mod.requiredPermission)
       ? mod.requiredPermission.some((p) => hasPermission(session, p))
       : hasPermission(session, mod.requiredPermission)
-  )
+  ).filter((mod) => mod.key !== 'accounting' || (!!session && hasAccountingPage(session)))
 
   // Each entry below is gated on what its own page actually checks, instead of
   // hiding all three behind admin:roles:manage. That is permission to
