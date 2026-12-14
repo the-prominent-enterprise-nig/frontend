@@ -113,64 +113,65 @@ export default function FiguresForm(props: Props): React.JSX.Element {
   )
 
   return (
-    <form
-      onSubmit={submit}
-      className="flex flex-col gap-3 rounded-xl border border-zinc-200 bg-white p-4"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-zinc-600">
-          {dirty
-            ? `${changes.length} unsaved change${changes.length === 1 ? '' : 's'}`
-            : `${MONTH_NAMES[month - 1]} ${data.year} — no unsaved changes`}
-        </p>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => downloadTemplate(data.year, lastMonth, data.branches, cells)}
-            className={SECONDARY}
-          >
-            Download template
-          </button>
-          <FiguresImport
-            target={{ year: data.year, month, lastMonth }}
-            branches={data.branches}
-            className={SECONDARY}
-            onAccept={acceptImport}
-          />
-          <button
-            type="button"
-            disabled={!dirty || saving}
-            onClick={() => {
-              form.reset({ cells: loaded })
-              setPasted(null)
-            }}
-            className={SECONDARY}
-          >
-            Discard changes
-          </button>
-          <button
-            type="submit"
-            disabled={!dirty || saving}
-            className="rounded-lg bg-prominent-purple-700 px-4 py-2 text-sm font-semibold text-white hover:bg-prominent-purple-800 disabled:opacity-50"
-          >
-            {saving ? 'Saving…' : 'Save figures'}
-          </button>
+    <form onSubmit={submit} className="rounded-xl border border-zinc-200 bg-white p-4">
+      {/* Locked while saving: the form is rebuilt from what was saved, so
+          anything typed meanwhile would be lost. */}
+      <fieldset disabled={saving} className="flex min-w-0 flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm text-zinc-600">
+            {dirty
+              ? `${changes.length} unsaved change${changes.length === 1 ? '' : 's'}`
+              : `${MONTH_NAMES[month - 1]} ${data.year} — no unsaved changes`}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => downloadTemplate(data.year, lastMonth, data.branches, cells)}
+              className={SECONDARY}
+            >
+              Download template
+            </button>
+            <FiguresImport
+              target={{ year: data.year, month, lastMonth }}
+              branches={data.branches}
+              className={SECONDARY}
+              onAccept={acceptImport}
+            />
+            <button
+              type="button"
+              disabled={!dirty}
+              onClick={() => {
+                form.reset({ cells: loaded })
+                setPasted(null)
+              }}
+              className={SECONDARY}
+            >
+              Discard changes
+            </button>
+            <button
+              type="submit"
+              disabled={!dirty}
+              className="rounded-lg bg-prominent-purple-700 px-4 py-2 text-sm font-semibold text-white hover:bg-prominent-purple-800 disabled:opacity-50"
+            >
+              {saving ? 'Saving…' : 'Save figures'}
+            </button>
+          </div>
         </div>
-      </div>
 
-      {pasted && <PasteNotice {...pasted} onClose={() => setPasted(null)} />}
-      <FiguresGrid
-        control={form.control}
-        cells={cells}
-        branches={branches}
-        month={month}
-        systemMonths={data.systemMonths}
-        onPaste={paste}
-      />
-      <p className="text-xs text-zinc-500">
-        Paste a block straight from Excel into any cell. Copy the branch names with it and each row
-        goes to its own branch, whatever the order. Type a minus sign for a negative amount.
-      </p>
+        {pasted && <PasteNotice {...pasted} onClose={() => setPasted(null)} />}
+        <FiguresGrid
+          control={form.control}
+          cells={cells}
+          branches={branches}
+          month={month}
+          systemMonths={data.systemMonths}
+          onPaste={paste}
+        />
+        <p className="text-xs text-zinc-500">
+          Paste a block straight from Excel into any cell. Copy the branch names with it and each
+          row goes to its own branch, whatever the order. Type a minus sign for a negative amount.
+        </p>
+      </fieldset>
 
       <ConfirmDialog
         open={confirming}

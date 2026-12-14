@@ -60,9 +60,12 @@ export default function CategoryFiguresView(): React.JSX.Element {
       if (!res.success || !res.data) throw new Error(res.message ?? 'Could not load the figures')
       return res.data
     },
-    // A background refetch would rebuild the form and drop what was typed.
+    // A background refetch would rebuild the form and drop what was typed. So
+    // nothing is kept either: a year opened again would show its old copy
+    // while the new one loads.
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
+    gcTime: 0,
   })
 
   const save = useCallback(

@@ -155,7 +155,7 @@ function AmountCell({
             onChange={field.onChange}
             allowNegative
             aria-label={label}
-            className="w-28 rounded-md border border-zinc-200 px-2 py-1.5 text-right text-xs tabular-nums focus:border-prominent-purple-500 focus:outline-none"
+            className="w-28 rounded-md border border-zinc-200 px-2 py-1.5 text-right text-xs tabular-nums disabled:bg-zinc-50 disabled:text-zinc-400 focus:border-prominent-purple-500 focus:outline-none"
           />
         )}
       />

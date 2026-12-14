@@ -358,6 +358,36 @@ test.describe('POS — Category per Branch (Docket #125)', () => {
     expect((await readYear(page, year)).figures).toHaveLength(1)
   })
 
+  test('keeps what is typed while the figures save or load', async ({ page }) => {
+    const { branches } = await readYear(page, 2024)
+    const first = cell(page, branches[0].name, '(A) Appliance')
+    const second = cell(page, branches[1].name, '(A) Appliance')
+    await page.clock.install()
+    await openFigures(page, 2024)
+    await page.route('**/category-figures**', async (route) => {
+      if (route.request().method() === 'POST') await new Promise((done) => setTimeout(done, 1_500))
+      await route.continue()
+    })
+
+    await first.fill('100')
+    await page.getByRole('button', { name: 'Save figures' }).click()
+    await expect(second).toBeDisabled()
+    await expect(page.getByText('January 2024 — no unsaved changes')).toBeVisible({
+      timeout: 20_000,
+    })
+    await expect(second).toBeEnabled()
+    await expect(first).toHaveValue('100')
+
+    // A year opened again a while later: no old copy to type into.
+    await pickSearchableOption(page, 'Year', '2025')
+    await expect(page.getByText('January 2025 — no unsaved changes')).toBeVisible()
+    await page.clock.fastForward('02:00')
+    await pickSearchableOption(page, 'Year', '2024')
+    await second.fill('200')
+    await page.waitForTimeout(3_000)
+    await expect(second).toHaveValue('200')
+  })
+
   test('warns before leaving with unsaved figures', async ({ page }) => {
     const { branches } = await readYear(page, 2024)
     await openFigures(page, 2024)
