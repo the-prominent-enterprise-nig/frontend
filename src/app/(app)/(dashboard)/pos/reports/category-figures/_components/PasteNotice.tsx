@@ -3,11 +3,19 @@ import type { SheetResult } from '../_lib/figures-sheet'
 
 /** What a paste or an import could not place. Empty when all of it landed. */
 export function sheetProblems(result: SheetResult): string[] {
-  const { unmatched, unreadable, repeated, assumedColumns } = result
+  const { unmatched, unreadable, repeated, unknownColumns, assumedColumns, extraRows } = result
   return [
     ...(assumedColumns
       ? [
           'No column headings came with it, so the amounts were read in the order of the columns here, the totals included. Check them, or copy the headings too.',
+        ]
+      : []),
+    ...(unknownColumns.length
+      ? [`No column here matches ${unknownColumns.join(', ')}, so those amounts were left out.`]
+      : []),
+    ...(extraRows
+      ? [
+          `${extraRows} more ${extraRows === 1 ? 'row was' : 'rows were'} left out: there are no more branches below.`,
         ]
       : []),
     ...(unmatched.length

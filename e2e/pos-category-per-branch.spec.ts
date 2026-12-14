@@ -352,6 +352,101 @@ test.describe('POS — Category per Branch (Docket #125)', () => {
     await page.getByRole('button', { name: 'Discard changes' }).click()
   })
 
+  test('reads a pasted heading that is on two lines', async ({ page }) => {
+    const { branches } = await readYear(page, 2024)
+    const [first, second] = branches.map((b) => b.name)
+    await openFigures(page, 2024)
+    // As Excel copies cells with Alt+Enter in them, or quotes.
+    const rows = [
+      'Branch\t(A) Appliance\t3E\tNon-3E\t3E / Non-3E\t"(C) Small\nItems"\t"Computer /\nLaptop"',
+      `${first}\t100\t200\t300\t500\t400\t600`,
+      `"${second}"\t1\t2\t3\t5\t4\t6`,
+    ]
+    await paste(cell(page, first, '(A) Appliance'), rows.join('\r\n'))
+    for (const [heading, value] of [
+      ['(A) Appliance', '100'],
+      ['3E', '200'],
+      ['Non-3E', '300'],
+      ['(C) Small Items', '400'],
+      ['Computer / Laptop', '600'],
+      ['Cellphone', ''],
+    ]) {
+      await expect(cell(page, first, heading)).toHaveValue(value)
+    }
+    await expect(cell(page, second, '(A) Appliance')).toHaveValue('1')
+    await page.getByRole('button', { name: 'Discard changes' }).click()
+  })
+
+  test('names the columns a paste left out', async ({ page }) => {
+    const { branches } = await readYear(page, 2024)
+    const first = branches[0].name
+    await openFigures(page, 2024)
+    const notice = page.getByRole('status').filter({ hasText: 'Filled' })
+
+    await paste(
+      cell(page, first, '(A) Appliance'),
+      `Branch\tAppliance\tTelevisions\tCellphone\tRemarks\tGrand Total\r\n${first}\t1\t2\t3\tlate\t6`
+    )
+    await expect(cell(page, first, 'Cellphone')).toHaveValue('3')
+    // Not Remarks, which holds no amounts, nor the total.
+    await expect(notice).toContainText('No column here matches Televisions, so')
+    await page.getByRole('button', { name: 'Discard changes' }).click()
+
+    await paste(cell(page, first, '(A) Appliance'), 'Appliance\tTelevisions\r\n1\t2')
+    await expect(notice).toContainText('No column here matches Televisions, so')
+    await page.getByRole('button', { name: 'Discard changes' }).click()
+  })
+
+  test('warns when amounts alone may be in the wrong columns, or run past the end', async ({
+    page,
+  }) => {
+    const { branches } = await readYear(page, 2024)
+    const first = branches[0].name
+    const last = branches.at(-1)!.name
+    await openFigures(page, 2024)
+    const notice = page.getByRole('status').filter({ hasText: 'Filled' })
+
+    // The template's eight columns: it has no computed ones.
+    await paste(cell(page, first, '(A) Appliance'), '1\t2\t3\t4\t5\t6\t7\t8')
+    await expect(notice).toContainText('No column headings came with it')
+    await paste(cell(page, first, '(A) Appliance'), '1\t2\t3')
+    await expect(notice).toContainText(`Filled ${first}`)
+    await expect(notice).not.toContainText('No column headings came with it')
+    await expect(notice).not.toContainText('left out')
+
+    await paste(cell(page, last, 'Cellphone'), '1\r\n2\r\n\r\n3')
+    await expect(cell(page, last, 'Cellphone')).toHaveValue('1')
+    await expect(notice).toContainText('2 more rows were left out')
+    await page.getByRole('button', { name: 'Discard changes' }).click()
+  })
+
+  test('keeps the minus sign of a single amount, wherever it stands', async ({ page }) => {
+    const { branches } = await readYear(page, 2024)
+    const first = branches[0].name
+    await openFigures(page, 2024)
+    const amount = cell(page, first, 'Cellphone')
+    for (const [text, value] of [
+      ['\u20b1-5,000.00', '-5,000'],
+      ['PHP -1,200', '-1,200'],
+      ['\u22127,000.50', '-7,000.5'],
+      ['-\u20b16,000', '-6,000'],
+    ]) {
+      await amount.fill('')
+      await paste(amount, text)
+      await expect(amount).toHaveValue(value)
+    }
+    // The same signs in a block.
+    await paste(amount, '\u20b1-5,000.00\r\n\u22127')
+    await expect(amount).toHaveValue('-5,000')
+    await expect(cell(page, branches[1].name, 'Cellphone')).toHaveValue('-7')
+
+    await paste(amount, '(5,0x0)')
+    const notice = page.getByRole('status').filter({ hasText: 'Nothing was filled' })
+    await expect(notice).toContainText(`Not an amount, left out: ${first}, Cellphone: (5,0x0)`)
+    await expect(notice).not.toContainText('No branch is named')
+    await page.getByRole('button', { name: 'Discard changes' }).click()
+  })
+
   test('marks a closed branch, and pastes onto the open one of the same name', async ({ page }) => {
     const { branches } = await readYear(page, 2024)
     const [first, second] = branches
@@ -459,6 +554,41 @@ test.describe('POS — Category per Branch (Docket #125)', () => {
     await expect(cell(page, first, '(A) Appliance')).toHaveValue('100')
     await expect(cell(page, second, '(A) Appliance')).toHaveValue('50')
     await page.getByRole('button', { name: 'Discard changes' }).click()
+  })
+
+  test('says which imported cells are Excel errors, and which year a sheet is for', async ({
+    page,
+  }) => {
+    const { branches } = await readYear(page, 2024)
+    const first = branches[0].name
+    await openFigures(page, 2024)
+    const book = XLSX.utils.book_new()
+    const add = (name: string): void => {
+      const sheet = XLSX.utils.aoa_to_sheet([
+        ['Branch', 'Appliance', 'Cellphone', 'Units'],
+        [first, 100, 0, 0],
+      ])
+      sheet.C2 = { t: 'e', v: 23, w: '#REF!' }
+      sheet.D2 = { t: 'e', v: 7, w: '#DIV/0!' }
+      XLSX.utils.book_append_sheet(book, sheet, name)
+    }
+    add('January 2024')
+    add('Feb 23')
+    add("Mar '23")
+    add('April 24')
+    await page.getByLabel('Excel file').setInputFiles({
+      name: 'errors.xlsx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      buffer: XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer,
+    })
+    const dialog = modal(page, 'Import 2024 figures')
+    await expect(dialog).toContainText(
+      `January 2024: Not an amount, left out: ${first}, Cellphone: #REF!; ${first}, PAC Units: #DIV/0!.`
+    )
+    await expect(dialog).toContainText('Feb 23: it is for 2023, not 2024')
+    await expect(dialog).toContainText("Mar '23: it is for 2023, not 2024")
+    await expect(dialog.getByRole('row', { name: /April 1 100/ })).toBeVisible()
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
   })
 
   test('CB-F06 asks before entered figures replace sales in the system', async ({ page }) => {

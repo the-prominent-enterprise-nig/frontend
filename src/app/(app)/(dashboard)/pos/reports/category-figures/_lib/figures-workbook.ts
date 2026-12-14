@@ -59,7 +59,13 @@ export function downloadTemplate(
   XLSX.writeFile(book, `past-sales-figures-${year}.xlsx`)
 }
 
-/** The months and year a sheet's name mentions: 'Jan 2025', 'SEPTEMBER'. */
+const SHORT_YEAR = new RegExp(
+  `(?:${MONTH_NAMES.map((m) => m.slice(0, 3)).join('|')})[a-z]*[\\s'’._-]*(\\d{2})(?![\\d-])`,
+  'i'
+)
+
+/** The months and year a sheet's name mentions: 'Jan 2025', 'SEPTEMBER',
+ * 'Jan 24'. */
 function readSheetName(name: string): { months: number[]; year: number | null } {
   const words = name.toLowerCase().match(/[a-z]+/g) ?? []
   const months = words.flatMap((word) => {
@@ -69,8 +75,18 @@ function readSheetName(name: string): { months: number[]; year: number | null } 
     })
     return at === -1 ? [] : [at + 1]
   })
-  const year = /(?:^|\D)(20\d{2})(?:\D|$)/.exec(name)
-  return { months: [...new Set(months)], year: year ? Number(year[1]) : null }
+  const year = /(?:^|\D)(20\d{2})(?:\D|$)/.exec(name)?.[1]
+  const short = SHORT_YEAR.exec(name)?.[1]
+  return { months: [...new Set(months)], year: Number(year ?? (short ? `20${short}` : 0)) || null }
+}
+
+/** A sheet's rows. An Excel error is kept as its text, so that it is reported:
+ * sheet_to_json alone gives it as an empty cell. */
+function rowsOf(sheet: XLSX.WorkSheet): SheetCell[][] {
+  for (const [at, cell] of Object.entries(sheet)) {
+    if (!at.startsWith('!') && cell.t === 'e') sheet[at] = { t: 's', v: cell.w ?? '#ERROR!' }
+  }
+  return XLSX.utils.sheet_to_json<SheetCell[]>(sheet, { header: 1, raw: true, defval: '' })
 }
 
 /** Why a sheet can't be read into this year, or null when it can. */
@@ -127,12 +143,7 @@ export function readWorkbook(
       result.skipped.push(problem)
       continue
     }
-    const rows = XLSX.utils.sheet_to_json<SheetCell[]>(book.Sheets[name], {
-      header: 1,
-      raw: true,
-      defval: '',
-    })
-    const read = readNamedRows(rows, branches)
+    const read = readNamedRows(rowsOf(book.Sheets[name]), branches)
     if (!read) {
       result.skipped.push(`${name}: no branch names found`)
       continue

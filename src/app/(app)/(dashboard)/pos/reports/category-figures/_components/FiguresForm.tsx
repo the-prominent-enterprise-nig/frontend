@@ -72,12 +72,12 @@ export default function FiguresForm(props: Props): React.JSX.Element {
 
   /** A block with branch names is placed by name, wherever it was pasted (the
    * clerk's report lists branches in its own order); numbers alone are laid
-   * down from the cell. A single plain number is left to the input. */
+   * down from the cell. A single number with no sign is left to the input. */
   function paste(row: number, column: number, text: string): boolean {
     const block = splitBlock(text)
     const single = block.length === 1 && block[0].length === 1
     if (single && !needsReading(text)) return false
-    const named = readNamedRows(block, data.branches)
+    const named = single ? null : readNamedRows(block, data.branches)
     const placed = named ? null : readPositionedBlock(block, { row, column }, branches)
     const result = named ?? placed!
     fill(result.figures.map((f) => ({ ...f, month })))

@@ -25,8 +25,12 @@ export interface SheetResult {
   unreadable: string[]
   /** Columns or branches that appear twice; the first is the one read. */
   repeated: string[]
-  /** Named rows came without headings, so the report's column order was used. */
+  /** Headings of columns with amounts in them that match none of ours. */
+  unknownColumns: string[]
+  /** No headings came, so the report's column order was used. */
   assumedColumns?: boolean
+  /** Rows of amounts below the last branch. */
+  extraRows?: number
 }
 
 /** Letters and digits only: case, spacing, hyphens and accents all vary. */
@@ -40,13 +44,17 @@ function squash(text: string): string {
 /**
  * An amount as Excel shows it. '' when the cell is empty, null when it isn't
  * an amount. "(5,000)" is −5,000, and a dash is how Excel's accounting format
- * writes zero. The peso sign may stand outside either: "₱ (5,000.00)", "₱ -".
+ * writes zero. The peso sign may stand outside either: "₱ (5,000.00)", "₱ -",
+ * "₱-5,000.00".
  */
 export function parseAmount(cell: SheetCell): string | null {
   if (typeof cell === 'number') return Number.isFinite(cell) ? round(cell) : null
-  const text = (cell ?? '').replace(/[₱,\s]/g, '').replace(/^([-(]?)p(hp)?/i, '$1')
+  const text = (cell ?? '')
+    .replace(/[₱,\s]/g, '')
+    .replace(/[−–—]/g, '-')
+    .replace(/^([-(]?)p(hp)?/i, '$1')
   if (!asText(cell)) return ''
-  if (/^[-–—]$/.test(text)) return '0'
+  if (text === '-') return '0'
   const inParentheses = /^\((.+)\)$/.exec(text)
   const digits = inParentheses?.[1] ?? text
   if (!/^-?(\d+\.?\d*|\.\d+)$/.test(digits)) return null
@@ -55,10 +63,11 @@ export function parseAmount(cell: SheetCell): string | null {
 
 /**
  * A single cell the amount box would get wrong on its own: it keeps only the
- * digits, so "(5,000)" would lose its sign and a dash would be blank.
+ * digits and a leading minus, so "(5,000)" and "₱-5,000" would lose their sign
+ * and a dash would be blank.
  */
 export function needsReading(text: string): boolean {
-  return text.includes('(') || (!/\d/.test(text) && Boolean(parseAmount(text)))
+  return /[(\-−–—]/.test(text)
 }
 
 function round(value: number): string {
@@ -139,13 +148,17 @@ function isHeadingRow(row: SheetCell[]): boolean {
   return headings.some((h) => h && h !== 'computed') && !row.some((cell) => parseAmount(cell))
 }
 
-/** The column of each category, read off the heading row and the one under
- * it (3E and Units sit in the second). Null when there is no heading. */
-function readHeadings(rows: SheetCell[][]): {
+interface Headings {
   columns: ColumnMap
   repeated: string[]
+  /** The columns whose heading isn't one of the report's, and what it says. */
+  unknown: Map<number, string>
   end: number
-} | null {
+}
+
+/** The column of each category, read off the heading row and the one under
+ * it (3E and Units sit in the second). Null when there is no heading. */
+function readHeadings(rows: SheetCell[][]): Headings | null {
   const withAppliance = rows.findIndex((row) =>
     row.some((cell) => categoryOfHeading(asText(cell)) === 'appliance')
   )
@@ -153,18 +166,26 @@ function readHeadings(rows: SheetCell[][]): {
   if (top === -1) return null
   const columns: ColumnMap = new Map()
   const repeated = new Set<string>()
-  const under = rows[top + 1] ?? []
+  const unknown = new Map<number, string>()
+  const next = rows[top + 1] ?? []
+  const under = next.some((cell) => categoryOfHeading(asText(cell))) ? next : []
   const width = Math.max(rows[top].length, under.length)
-  let end = top + 1
   for (let i = 0; i < width; i++) {
-    const below = categoryOfHeading(asText(under[i]))
-    if (below) end = top + 2
-    const category = below ?? categoryOfHeading(asText(rows[top][i]))
+    const heading = asText(under[i]) || asText(rows[top][i])
+    const category = categoryOfHeading(asText(under[i])) ?? categoryOfHeading(asText(rows[top][i]))
+    if (!category && heading) unknown.set(i, heading)
     if (!category || category === 'computed') continue
     if ([...columns.values()].includes(category)) repeated.add(headingOf(category))
     else columns.set(i, category)
   }
-  return { columns, repeated: [...repeated], end }
+  return { columns, repeated: [...repeated], unknown, end: top + (under.length ? 2 : 1) }
+}
+
+/** The unknown columns that hold amounts; one of notes is no loss. */
+function unknownColumns(headings: Headings | null, body: SheetCell[][]): string[] {
+  return [...(headings?.unknown ?? [])]
+    .filter(([i]) => body.some((row) => parseAmount(row[i])))
+    .map(([, heading]) => heading)
 }
 
 export function headingOf(category: FigureCategory): string {
@@ -204,6 +225,7 @@ export function readNamedRows(rows: SheetCell[][], branches: FigureBranch[]): Sh
     unmatched: [],
     unreadable: [],
     repeated: headings?.repeated ?? [],
+    unknownColumns: unknownColumns(headings, body),
     assumedColumns: !headings,
   }
   const seen = new Set<string>()
@@ -234,18 +256,28 @@ function readRow(
   }
 }
 
-/** A block copied from Excel: rows on newlines, cells on tabs. */
+/** A block copied from Excel: rows on newlines, cells on tabs. A cell with a
+ * line break of its own comes in quotes, the quotes inside it doubled. */
 export function splitBlock(text: string): string[][] {
-  const lines = text.replace(/\r/g, '').split('\n')
-  while (lines.length > 1 && lines.at(-1) === '') lines.pop()
-  return lines.map((line) => line.split('\t'))
+  const rows: string[][] = [[]]
+  const cells = text.replace(/\r/g, '').matchAll(/(?:"((?:[^"]|"")*)"|([^\t\n]*))(\t|\n|$)/g)
+  for (const [, quoted, plain, end] of cells) {
+    rows.at(-1)!.push(quoted === undefined ? plain : quoted.replace(/""/g, '"').replace(/\n/g, ' '))
+    if (end === '') break
+    if (end === '\n') rows.push([])
+  }
+  const isEnd = ([first, ...rest]: string[]): boolean => first === '' && !rest.length
+  while (rows.length > 1 && isEnd(rows.at(-1)!)) rows.pop()
+  return rows
 }
 
 /**
  * A block of numbers with no names, laid on the grid from the cell it was
  * pasted into. `column` counts the report's columns, computed ones included,
- * so a block copied across them lines up and theirs is dropped. Headings
- * copied with the block say which column is which, and take no branch's row.
+ * so a block copied across them lines up and theirs is dropped. A block that
+ * never had them (the template's) looks the same, so the result says the order
+ * was assumed. Headings copied with the block say which column is which, and
+ * take no branch's row.
  */
 export function readPositionedBlock(
   block: string[][],
@@ -254,14 +286,19 @@ export function readPositionedBlock(
 ): SheetResult & { rows: string[] } {
   const headings = readHeadings(block)
   const body = headings ? block.slice(headings.end) : block
-  const result = {
+  const width = Math.max(...block.map((cells) => cells.length))
+  const covered = CATEGORY_COLUMNS.slice(start.column, start.column + width)
+  const result: SheetResult & { rows: string[] } = {
     figures: [],
     unmatched: [],
     unreadable: [],
     repeated: headings?.repeated ?? [],
+    unknownColumns: unknownColumns(headings, body),
+    assumedColumns: !headings && covered.some((c) => !c.category),
+    extraRows: body
+      .slice(Math.max(0, branches.length - start.row))
+      .filter((cells) => cells.some((cell) => parseAmount(cell))).length,
     rows: [],
-  } as SheetResult & {
-    rows: string[]
   }
   body.forEach((cells, r) => {
     const branch = branches[start.row + r]
