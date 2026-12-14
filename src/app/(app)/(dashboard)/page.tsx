@@ -2,6 +2,7 @@ import { getSessionOrNull } from '@/src/libs/auth/actions'
 import { isAdmin, canNavigateModule } from '@/src/libs/guards/permission'
 import { MODULES } from '@/src/libs/guards/modules'
 import { landingModuleForHome, landsOnDashboard } from '@/src/libs/guards/home-module'
+import { hasAccountingPage } from './accounting/_shared/first-page'
 import { redirect } from 'next/navigation'
 
 export default async function RootPage() {
@@ -20,13 +21,18 @@ export default async function RootPage() {
     redirect('/dashboard')
   }
 
+  // A module is only somewhere to land if it has a page for this person.
+  const opens = (moduleKey: string) =>
+    canNavigateModule(session, moduleKey) &&
+    (moduleKey !== 'accounting' || hasAccountingPage(session))
+
   // A role whose work is one module lands there, whatever else it holds: its
   // home page setting (Roles & Access). The Cashier works the till, so POS, not
   // Accounting (which sorts first) now that the sheet gives them Expenses, CRM
   // and Inventory too.
   const home = landingModuleForHome(session.homeModule)
   const homeModule = home && MODULES.find((m) => m.key === home)
-  if (homeModule && canNavigateModule(session, homeModule.key)) {
+  if (homeModule && opens(homeModule.key)) {
     redirect(homeModule.href)
   }
 
@@ -35,7 +41,7 @@ export default async function RootPage() {
   // its features bring (Aircool Staff's CRM brings Accounting reads) isn't sent to
   // an /accounting with nothing of theirs in it (403 right after login).
   for (const mod of MODULES) {
-    if (canNavigateModule(session, mod.key)) {
+    if (opens(mod.key)) {
       redirect(mod.href)
     }
   }
