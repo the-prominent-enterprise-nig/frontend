@@ -5,6 +5,8 @@
  * carry up to two withholdings (income tax, VAT). The customer pays the total
  * LESS what they withhold; the invoice itself stays the full amount. On
  * installment it comes off the down payment, and the monthly dues do not change.
+ * With no down payment, or one not more than the tax, the sale still goes
+ * through and the tax comes off the first monthly due.
  *
  * The backend rules and the journal entry are covered by
  * backend/test/pos-sale-withholding.e2e-spec.ts; this spec drives the register:
@@ -208,19 +210,19 @@ test.describe('POS checkout — withholding tax (Docket NIG #121)', () => {
     await expect(page.getByTestId('installment-plan')).toContainText('/mo')
     const plan = await page.getByTestId('installment-plan').innerText()
 
-    // A down payment no bigger than the tax is refused before Checkout.
+    // A down payment no bigger than the tax: the tax goes to the first due.
     await fillStable(downPaymentInput, '10')
     await downPaymentInput.blur()
     await page.getByTestId('withholding-has-wht').check()
     await page.getByTestId('withholding-1-rate-2').click()
     await page.getByTestId('withholding-add').click()
     await page.getByTestId('withholding-2-rate-5').click()
-    await expect(page.getByText(/down payment must be more than the tax/i).first()).toBeVisible()
+    await expect(page.getByText(/comes off the first monthly due/i)).toBeVisible()
     await page.screenshot({ path: 'test-results/wht04-small-down-payment.png', fullPage: true })
 
     await fillStable(downPaymentInput, '500')
     await downPaymentInput.blur()
-    await expect(page.getByText(/down payment must be more than the tax/i)).toHaveCount(0)
+    await expect(page.getByText(/comes off the first monthly due/i)).toHaveCount(0)
     const base = peso(await page.getByTestId('withholding-1-tax-base').inputValue())
     const withheld =
       Math.round((Math.round(base * 2) / 100 + Math.round(base * 5) / 100) * 100) / 100
@@ -379,5 +381,42 @@ test.describe('POS checkout — withholding tax (Docket NIG #121)', () => {
     expect(Number(tx.withholdingTotal)).toBeCloseTo(65.63, 2)
     expect(Number(tx.vipCouponAmount)).toBeCloseTo(100, 2)
     expect(tx.journalEntryId).toBeTruthy()
+  })
+  test('WHT-07: with no down payment the sale checks out and the tax comes off the first due', async ({
+    page,
+  }) => {
+    const business = await makeCustomer(page, 'business')
+    const si = `SI-WHT07-${Date.now()}`
+    await readyCart(page, business.name)
+    await clickStable(
+      page.getByRole('button', { name: 'Installment', exact: true }),
+      page.getByRole('button', { name: 'Inhouse Installment' })
+    )
+    await openCustomSelect(page.getByRole('combobox', { name: 'Select a term…' }))
+    await page.getByRole('listbox').getByRole('option').first().click()
+    const downPaymentInput = page.getByTestId('down-payment-input').first()
+    await fillStable(downPaymentInput, '0')
+    await downPaymentInput.blur()
+    await fillStable(page.getByLabel('Sales Invoice No.'), si)
+    await page.getByTestId('withholding-has-wht').check()
+    await page.getByTestId('withholding-1-rate-2').click()
+    await page.getByTestId('withholding-add').click()
+    await page.getByTestId('withholding-2-rate-5').click()
+    await expect(page.getByText(/comes off the first monthly due/i)).toBeVisible()
+    await page.screenshot({ path: 'test-results/wht07-checkout.png', fullPage: true })
+    await completePlan(page)
+    await page.screenshot({ path: 'test-results/wht07-done.png', fullPage: true })
+
+    const tx = await saleDetail(page, si)
+    expect(tx.payments).toHaveLength(0)
+    expect(Number(tx.withholdingTotal)).toBeCloseTo(65.63, 2)
+
+    await page.goto(`/pos/customers/${business.id}/ledger?transactionId=txn:${tx.id}`, {
+      waitUntil: 'domcontentloaded',
+    })
+    await expect(page.getByText(/Withholding Tax \(2307\)/).first()).toBeVisible({
+      timeout: 45_000,
+    })
+    await page.screenshot({ path: 'test-results/wht07-ledger.png', fullPage: true })
   })
 })
