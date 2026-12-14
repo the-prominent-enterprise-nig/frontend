@@ -167,6 +167,46 @@ function LoadError({
   )
 }
 
+/** Lines, and dates on a line, before the rest becomes "+N more". */
+const SUMMARY_LIMIT = 5
+
+/** Open dates per branch, oldest first; branches by name. */
+function groupByBranch(rows: PastDateEntry[]): { id: string; name: string; dates: string[] }[] {
+  const groups = new Map<string, { id: string; name: string; dates: string[] }>()
+  const byDate = [...rows].sort((a, b) => a.businessDate.localeCompare(b.businessDate))
+  for (const row of byDate) {
+    const group = groups.get(row.branchId) ?? { id: row.branchId, name: row.branch.name, dates: [] }
+    group.dates.push(businessDateLabel(row))
+    groups.set(row.branchId, group)
+  }
+  return [...groups.values()].sort((a, b) => a.name.localeCompare(b.name))
+}
+
+/** What is ON, one line per branch. Kept short: the history below lists every
+ * open date, with its Edit and Turn OFF. */
+function OpenDatesSummary({ rows }: { rows: PastDateEntry[] }): React.JSX.Element {
+  const branches = groupByBranch(rows)
+  const hidden = branches.length - SUMMARY_LIMIT
+  return (
+    <ul className="mt-2 space-y-0.5 text-sm text-gray-800">
+      {branches.slice(0, SUMMARY_LIMIT).map((b) => (
+        <li key={b.id}>
+          ON for <span className="font-medium">{b.name}</span> ·{' '}
+          {b.dates.slice(0, SUMMARY_LIMIT).join(' · ')}
+          {b.dates.length > SUMMARY_LIMIT && (
+            <span className="text-ink-subtle"> +{b.dates.length - SUMMARY_LIMIT} more</span>
+          )}
+        </li>
+      ))}
+      {hidden > 0 && (
+        <li className="text-ink-subtle">
+          +{hidden} more {hidden === 1 ? 'branch' : 'branches'}
+        </li>
+      )}
+    </ul>
+  )
+}
+
 function SettingsCard({
   openRows,
   onToggle,
@@ -188,16 +228,7 @@ function SettingsCard({
           <p className="text-sm text-ink-muted">
             Allows cashiers to add a transaction for a past business date, for one branch and date.
           </p>
-          {on && (
-            <ul className="mt-2 space-y-0.5 text-sm text-gray-800">
-              {openRows.map((r) => (
-                <li key={r.id}>
-                  ON for <span className="font-medium">{r.branch.name}</span> ·{' '}
-                  {businessDateLabel(r)}
-                </li>
-              ))}
-            </ul>
-          )}
+          {on && <OpenDatesSummary rows={openRows} />}
           {on && (
             <button
               type="button"
