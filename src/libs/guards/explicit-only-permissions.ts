@@ -56,7 +56,12 @@ export const WITHHOLDING_LOG_APPROVE = 'pos:withholding-log:approve'
  * (Head Office). */
 export const CASH_RECEIPTS_JOURNAL_EDIT = 'pos:cash-receipts-journal:edit'
 
+/** The AR edit screen on the customer ledger (status, assignment, Credit and
+ * Debit Memos). Business Owner and AR Clerks, from Head Office. */
+export const ACCOUNT_ADJUST = 'crm:installment-accounts:adjust'
+
 const EXPLICIT_ONLY: ReadonlySet<string> = new Set([
+  ACCOUNT_ADJUST,
   RECORDED_ENTRIES_EDIT,
   NEW_RECEIPTS_EDIT,
   RECORDED_SALES_EDIT,

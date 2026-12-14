@@ -8,7 +8,7 @@ import { useMe } from '@/src/hooks/useMe'
 import { hasPermission } from '@/src/hooks/usePermission'
 import { customersApi, installmentAccountsApi } from '@/src/libs/api/crm'
 import { fmtDate, fmtMoney } from '@/src/libs/data/AccountingV2Data'
-import { CRM_PERMISSIONS } from '@/src/libs/guards/crm-permissions'
+import { canAdjustAccounts, CRM_PERMISSIONS } from '@/src/libs/guards/crm-permissions'
 import { InstallmentLedgerBody } from '@/src/components/crm/InstallmentLedgerView'
 import CustomerCommissionHistory from '@/src/components/crm/CustomerCommissionHistory'
 import {
@@ -112,6 +112,11 @@ export default function CustomerLedgerView({
             (transactionId.startsWith('txn:') && tx.saleId === transactionId.slice('txn:'.length))
         )
       : undefined
+
+  const canAdjust = showAccountLink && !!me && canAdjustAccounts(me)
+  const plans = ledger?.transactions.filter((tx) => tx.kind === 'inhouse') ?? []
+  const adjustableId =
+    plans.length === 1 && !transactionId ? plans[0].id.slice('acct:'.length) : null
 
   function setTransaction(next: string) {
     const params = new URLSearchParams(searchParams.toString())
@@ -369,9 +374,24 @@ export default function CustomerLedgerView({
                       </span>
                     </p>
                   </div>
-                  <button type="button" onClick={handlePrint} className={LEDGER_ACTION}>
-                    <Printer className="h-4 w-4" /> Print
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {canAdjust && adjustableId && (
+                      <Link
+                        href={`/crm/installment-accounts/${adjustableId}/adjust`}
+                        className={LEDGER_ACTION}
+                      >
+                        <Pencil className="h-4 w-4" /> Edit
+                      </Link>
+                    )}
+                    {canAdjust && !adjustableId && plans.length > 1 && (
+                      <span className="text-[12px] text-gray-500">
+                        Pick a transaction to edit its account
+                      </span>
+                    )}
+                    <button type="button" onClick={handlePrint} className={LEDGER_ACTION}>
+                      <Printer className="h-4 w-4" /> Print
+                    </button>
+                  </div>
                 </>
               }
               figures={[
