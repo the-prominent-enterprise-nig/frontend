@@ -21,7 +21,10 @@ import FiguresForm from './FiguresForm'
  * imported from a file.
  */
 
+/** The years offered, and the earliest the API takes: the report can be asked
+ * to compare with a year before these, and then links here for it. */
 const FIRST_YEAR = 2024
+const OLDEST_YEAR = 2000
 const BACK_TO = '/pos/reports?tab=category'
 
 const REGION_OPTIONS = [
@@ -39,13 +42,14 @@ function toOptions(
 /** The year asked for in the link when it is one that can be entered. */
 function initialYear(asked: string | null, thisYear: number): number {
   const year = Number(asked)
-  return year >= FIRST_YEAR && year <= thisYear ? year : thisYear - 1
+  return year >= OLDEST_YEAR && year <= thisYear ? year : thisYear - 1
 }
 
 export default function CategoryFiguresView(): React.JSX.Element {
   const searchParams = useSearchParams()
   const [thisYear, thisMonth] = manilaToday().split('-').map(Number)
   const [year, setYear] = useState(() => initialYear(searchParams.get('year'), thisYear))
+  const [firstYear] = useState(Math.min(FIRST_YEAR, year))
   const [month, setMonth] = useState(1)
   const [region, setRegion] = useState('')
   const [dirty, setDirty] = useState(false)
@@ -114,7 +118,7 @@ export default function CategoryFiguresView(): React.JSX.Element {
               value={String(year)}
               onChange={changeYear}
               options={toOptions(
-                Array.from({ length: thisYear - FIRST_YEAR + 1 }, (_, i) => thisYear - i),
+                Array.from({ length: thisYear - firstYear + 1 }, (_, i) => thisYear - i),
                 String
               )}
               disabled={dirty}

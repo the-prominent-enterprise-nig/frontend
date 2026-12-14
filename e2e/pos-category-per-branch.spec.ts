@@ -495,6 +495,18 @@ test.describe('POS — Category per Branch (Docket #125)', () => {
     await expect(second).toHaveValue('200')
   })
 
+  test('opens the year the report is missing, even an early one', async ({ page }) => {
+    await openTab(page, '&from=2024-01-01&to=2024-12-31')
+    const link = page.getByRole('link', { name: 'Enter past figures' })
+    await expect(link).toHaveAttribute('href', /year=2023$/)
+    await openFigures(page, 2023)
+    await expect(page.getByLabel('Year', { exact: true })).toHaveValue('2023')
+    await pickSearchableOption(page, 'Year', '2024')
+    await expect(page.getByText('January 2024 — no unsaved changes')).toBeVisible()
+    await pickSearchableOption(page, 'Year', '2023')
+    await expect(page.getByText('January 2023 — no unsaved changes')).toBeVisible()
+  })
+
   test('warns before leaving with unsaved figures', async ({ page }) => {
     const { branches } = await readYear(page, 2024)
     await openFigures(page, 2024)
