@@ -70,28 +70,52 @@ function branchList(names: string[]): string {
   return shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}` : shown[0]
 }
 
-function pick(
+function missingFor(
   report: CategoryPerBranch,
   scope: MissingFigures['scope'],
   reason: MissingFigures['reason']
-): { months: string; branches: string } | null {
-  const found = report.missing.filter((m) => m.scope === scope && m.reason === reason)
-  if (!found.length) return null
-  return {
-    months: monthList(found.flatMap((m) => m.months)),
-    branches: branchList(found.map((m) => m.branch)),
+): MissingFigures[] {
+  return report.missing.filter((m) => m.scope === scope && m.reason === reason)
+}
+
+/** Notes shown before the rest are only counted. */
+const MAX_GROUPS = 3
+
+/** One note per set of months, so no branch is said to miss a month it has.
+ * The months most branches miss come first. */
+function blankNotes(
+  found: MissingFigures[],
+  write: (months: string, branches: string) => string
+): string[] {
+  const groups = new Map<string, string[]>()
+  for (const { months, branch } of found) {
+    const key = monthList(months)
+    groups.set(key, [...(groups.get(key) ?? []), branch])
   }
+  const sorted = [...groups].sort(([, a], [, b]) => b.length - a.length)
+  const rest = sorted.slice(MAX_GROUPS).flatMap(([, branches]) => branches)
+  return [
+    ...sorted.slice(0, MAX_GROUPS).map(([months, names]) => write(months, branchList(names))),
+    ...(rest.length ? [`Other months are missing for ${branchList(rest)}.`] : []),
+  ]
+}
+
+function partialMonths(report: CategoryPerBranch, scope: MissingFigures['scope']): string | null {
+  const found = missingFor(report, scope, 'partial_month')
+  return found.length ? monthList(found.flatMap((m) => m.months)) : null
 }
 
 /** Why the comparison reads "No data" — empty once it is complete. */
 export function comparisonNotes(report: CategoryPerBranch): string[] {
-  const blank = pick(report, 'comparison', 'no_data')
-  const partial = pick(report, 'comparison', 'partial_month')
+  const partial = partialMonths(report, 'comparison')
   return [
-    ...(blank ? [`Figures are missing for ${blank.months}: ${blank.branches}.`] : []),
+    ...blankNotes(
+      missingFor(report, 'comparison', 'no_data'),
+      (months, branches) => `Figures are missing for ${months}: ${branches}.`
+    ),
     ...(partial
       ? [
-          `${partial.months} was entered as whole months, so part of a month can't be compared. Choose From and To dates that cover whole months.`,
+          `${partial} was entered as whole months, so part of a month can't be compared. Choose From and To dates that cover whole months.`,
         ]
       : []),
   ]
@@ -99,17 +123,19 @@ export function comparisonNotes(report: CategoryPerBranch): string[] {
 
 /** What to know about the report period's own figures. */
 export function periodNotes(report: CategoryPerBranch): string[] {
-  const blank = pick(report, 'period', 'no_data')
-  const partial = pick(report, 'period', 'partial_month')
+  const partial = partialMonths(report, 'period')
   return [
     ...(report.enteredMonths.length
       ? [`Includes figures entered by hand for ${monthList(report.enteredMonths)}.`]
       : []),
     ...(partial
       ? [
-          `${partial.months} has entered figures, but only part of it is in this period, so the system's own sales are shown for those days.`,
+          `${partial} has entered figures, but only part of it is in this period, so the system's own sales are shown for those days.`,
         ]
       : []),
-    ...(blank ? [`No sales or entered figures for ${blank.months} in ${blank.branches}.`] : []),
+    ...blankNotes(
+      missingFor(report, 'period', 'no_data'),
+      (months, branches) => `No sales or entered figures for ${months} in ${branches}.`
+    ),
   ]
 }

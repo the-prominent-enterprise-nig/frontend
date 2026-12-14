@@ -195,6 +195,19 @@ test.describe('POS — Category per Branch (Docket #125)', () => {
     await expect(page.getByText('+26.3% growth')).toBeVisible()
   })
 
+  test('names each branch with only the months it is missing', async ({ page }) => {
+    const { branches } = await readYear(page, 2024)
+    const { id: branchId, name } = branches[0]
+    // This one has January; every other branch has neither month.
+    await writeFigures(page, 2024, [{ branchId, month: 1, category: 'appliance', amount: 1_000 }])
+
+    await openTab(page, '&from=2025-01-01&to=2025-02-28')
+    await expect(page.getByText(`Figures are missing for Feb 2024: ${name}.`)).toBeVisible({
+      timeout: 20_000,
+    })
+    await expect(page.getByText(/Figures are missing for Jan–Feb 2024: /)).not.toContainText(name)
+  })
+
   test('CB-F03 compares with each choice', async ({ page }) => {
     const { branches } = await readYear(page, 2025)
     const branch = branches[0]
