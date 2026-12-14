@@ -87,6 +87,8 @@ export const POS_PERMISSIONS = {
   NEW_RECEIPTS_EDIT: 'pos:new-receipts:edit',
   /** "Edit entry" on a recorded sale. Business Owner and Sales Admin Clerk; never a wildcard. */
   RECORDED_SALES_EDIT: 'pos:recorded-sales:edit',
+  /** Turn Past date ON/OFF per branch and date. Accounting at Head Office; never a wildcard. */
+  PAST_DATE_MANAGE: 'pos:past-date:manage',
   /** POS › Reservations; the routes also take Inventory's sku-reservations. */
   RESERVATIONS_READ: 'pos:reservations:read',
   RESERVATIONS_CREATE: 'pos:reservations:create',
@@ -168,6 +170,8 @@ export const POS_PERMISSION_DESCRIPTIONS: Record<
     'View the Cash Receipts Journal under Cash & Receipts (a branch user sees only their own branch)',
   'pos:cash-receipts-journal:edit':
     "Correct a recorded collection on the Cash Receipts Journal (receipt number, stub owner, payor, a New Receipt's amount), with a reason (Head Office)",
+  'pos:past-date:manage':
+    'Turn Past date ON or OFF for a branch and business date, so its cashiers can encode sales for that past date (Accounting, Head Office)',
   'pos:recorded-sales:edit':
     "Edit a recorded sale's invoice date and agent, and each item's price used, credit, commission and SMI, for the POS Sales Report (Business Owner and Sales Admin Clerk)",
   'pos:reservations:read': 'View reservations on POS',

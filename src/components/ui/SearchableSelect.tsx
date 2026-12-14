@@ -41,6 +41,9 @@ export type SearchableSelectOption = {
 export type SearchableSelectEmptyAction = {
   label: (typed: string) => string
   onSelect: (typed: string) => Promise<unknown> | void
+  /** Offer it under the matches too, until the text is exactly one of them —
+   * otherwise "Driver" can't be added once "Tricycle driver" exists. */
+  unlessExact?: boolean
 }
 
 /** Same label ignoring case; and for numbers, the same number ("09" = "9"). */
@@ -302,6 +305,14 @@ export default function SearchableSelect(props: Props) {
   const unmatchedTyped =
     emptyAction && !loading && !querySeeded && filtered.length === 0 ? query.trim() : ''
 
+  /** The typed text, when it only partly matches and can still be added. */
+  const partlyMatchedTyped =
+    emptyAction?.unlessExact && !loading && filtered.length > 0 && !scannedMatch()
+      ? querySeeded
+        ? ''
+        : query.trim()
+      : ''
+
   async function runEmptyAction(typed: string) {
     if (!emptyAction || actionPending) return
     setActionPending(true)
@@ -441,11 +452,14 @@ export default function SearchableSelect(props: Props) {
                 setQuerySeeded(false)
                 return
               }
-              // With commitOnBlur, an exact label wins over whichever option
-              // happens to be listed first.
+              // With commitOnBlur or unlessExact, an exact label wins over
+              // whichever option happens to be listed first.
               const pick =
-                (commitOnBlur ? typedMatch() : pickOnScan ? scannedMatch() : undefined) ??
-                filtered[0]
+                (commitOnBlur
+                  ? typedMatch()
+                  : pickOnScan || emptyAction?.unlessExact
+                    ? scannedMatch()
+                    : undefined) ?? filtered[0]
               if (pick) toggle(pick.value)
               return
             }
@@ -528,21 +542,27 @@ export default function SearchableSelect(props: Props) {
             ))}
           </div>
         )}
-        <button
-          type="button"
-          disabled={actionPending}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => runEmptyAction(typed)}
-          className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm font-medium text-prominent-purple-700 transition-colors hover:bg-prominent-purple-50 disabled:cursor-wait disabled:opacity-60"
-        >
-          {actionPending ? (
-            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
-          ) : (
-            <Plus className="h-3.5 w-3.5 shrink-0" />
-          )}
-          {emptyAction?.label(typed)}
-        </button>
+        {renderActionButton(typed)}
       </div>
+    )
+  }
+
+  function renderActionButton(typed: string) {
+    return (
+      <button
+        type="button"
+        disabled={actionPending}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => runEmptyAction(typed)}
+        className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm font-medium text-prominent-purple-700 transition-colors hover:bg-prominent-purple-50 disabled:cursor-wait disabled:opacity-60"
+      >
+        {actionPending ? (
+          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+        ) : (
+          <Plus className="h-3.5 w-3.5 shrink-0" />
+        )}
+        {emptyAction?.label(typed)}
+      </button>
     )
   }
 
@@ -608,6 +628,9 @@ export default function SearchableSelect(props: Props) {
               </button>
             </div>
           ))
+        )}
+        {partlyMatchedTyped && (
+          <div className="border-t border-gray-100">{renderActionButton(partlyMatchedTyped)}</div>
         )}
       </div>
     )

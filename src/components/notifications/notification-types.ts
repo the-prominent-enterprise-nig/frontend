@@ -46,6 +46,9 @@ const stockAdjustmentHref = (): string => '/inventory/reports?tab=physical-inven
 // /pos/reservations (not /inventory/reservations, a different list).
 const skuReservationHref = (): string => '/pos/reservations'
 const priceListHref = (): string => '/pos/price-lists'
+// An upload sends one notice for all its lists, with `pending` for an id.
+const priceListApprovalHref = (entityId: string): string =>
+  entityId === 'pending' ? '/pos/price-lists/approve' : '/pos/price-lists'
 const batchHoldHref = (): string => '/inventory/batches'
 const purchaseRequestHref = (): string => '/inventory/purchase-requests'
 const purchaseOrderHref = (): string => '/inventory/stock-transaction?tab=purchase-orders'
@@ -160,7 +163,7 @@ export const NOTIFICATION_TYPE_META: Record<NotificationType, NotificationTypeMe
   price_list_approval_needed: {
     icon: Tags,
     status: 'needs-action',
-    getHref: priceListHref,
+    getHref: priceListApprovalHref,
   },
   price_list_resolved: {
     icon: Tags,

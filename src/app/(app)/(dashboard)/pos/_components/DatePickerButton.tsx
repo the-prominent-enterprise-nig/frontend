@@ -16,6 +16,19 @@ function toIso(d: Date): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }
 
+/** The calendar's size at its tallest: six weeks and the Today shortcut. */
+const CALENDAR = { width: 288, height: 390, gap: 8 }
+
+/** Under the button, moved only as far as needed to stay on the screen. */
+function floatingPosition(anchor: HTMLElement): { top: number; left: number } {
+  const rect = anchor.getBoundingClientRect()
+  const { width, height, gap } = CALENDAR
+  return {
+    top: Math.max(gap, Math.min(rect.bottom + gap, window.innerHeight - height - gap)),
+    left: Math.max(gap, Math.min(rect.left, window.innerWidth - width - gap)),
+  }
+}
+
 /**
  * Scenario 84 Part 5 — one end of the POS Overview's date range, picked from
  * a calendar in the app's own style rather than the browser's date box
@@ -32,6 +45,7 @@ export function DatePickerButton({
   today,
   rangeFrom,
   rangeTo,
+  inModal = false,
   onChange,
 }: {
   /** "From" / "To" — the trigger's accessible name. */
@@ -46,25 +60,42 @@ export function DatePickerButton({
   today: string
   rangeFrom?: string
   rangeTo?: string
+  /** In a pop-up: fills its column, and the calendar floats over the pop-up
+   * instead of being cut off by its scrolling body. */
+  inModal?: boolean
   onChange: (value: string) => void
 }) {
   const [open, setOpen] = useState(false)
   const [view, setView] = useState(() => value.slice(0, 7))
   const root = useRef<HTMLDivElement>(null)
+  const [floatAt, setFloatAt] = useState<{ top: number; left: number } | null>(null)
 
   useEffect(() => {
     if (!open) return
     const onDown = (e: MouseEvent) => {
       if (!root.current?.contains(e.target as Node)) setOpen(false)
     }
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      // The pop-up listens on window: Escape closes the calendar, not both.
+      e.stopPropagation()
+      setOpen(false)
+    }
     document.addEventListener('mousedown', onDown)
     document.addEventListener('keydown', onKey)
+    // A floating calendar is placed once, so it closes when its button moves.
+    const onMove = () => setOpen(false)
+    if (inModal) {
+      window.addEventListener('scroll', onMove, true)
+      window.addEventListener('resize', onMove)
+    }
     return () => {
+      window.removeEventListener('scroll', onMove, true)
+      window.removeEventListener('resize', onMove)
       document.removeEventListener('mousedown', onDown)
       document.removeEventListener('keydown', onKey)
     }
-  }, [open])
+  }, [open, inModal])
 
   const [vy, vm] = view.split('-').map(Number)
   const first = new Date(vy, vm - 1, 1)
@@ -103,9 +134,10 @@ export function DatePickerButton({
         data-value={value}
         onClick={() => {
           setView(value.slice(0, 7))
+          if (inModal && root.current) setFloatAt(floatingPosition(root.current))
           setOpen((o) => !o)
         }}
-        className={`inline-flex items-center gap-2 rounded-lg border bg-white px-3 py-1.5 text-sm font-semibold text-prominent-purple-900 shadow-sm transition-colors hover:bg-prominent-purple-50 ${
+        className={`${inModal ? 'flex w-full py-2' : 'inline-flex py-1.5'} items-center gap-2 rounded-lg border bg-white px-3 text-sm font-semibold text-prominent-purple-900 shadow-sm transition-colors hover:bg-prominent-purple-50 ${
           open
             ? 'border-prominent-purple-300 ring-2 ring-prominent-purple-100'
             : 'border-prominent-purple-200'
@@ -114,7 +146,7 @@ export function DatePickerButton({
         <CalendarDays className="h-4 w-4 text-prominent-purple-500" />
         {shown}
         <ChevronDown
-          className={`h-3.5 w-3.5 text-prominent-purple-400 transition-transform ${
+          className={`h-3.5 w-3.5 text-prominent-purple-400 transition-transform ${inModal ? 'ml-auto' : ''} ${
             open ? 'rotate-180' : ''
           }`}
         />
@@ -124,8 +156,10 @@ export function DatePickerButton({
         <div
           role="dialog"
           aria-label={`Pick the ${label.toLowerCase()} date`}
-          style={{ transformOrigin: 'top left' }}
-          className="animate-notif-dropdown absolute left-0 top-full z-20 mt-2 w-72 overflow-hidden rounded-xl border border-prominent-purple-100 bg-white shadow-xl shadow-prominent-purple-900/10"
+          style={{ transformOrigin: 'top left', ...(inModal ? floatAt : null) }}
+          className={`animate-notif-dropdown ${
+            inModal ? 'fixed z-[60]' : 'absolute left-0 top-full z-20 mt-2'
+          } w-72 overflow-hidden rounded-xl border border-prominent-purple-100 bg-white shadow-xl shadow-prominent-purple-900/10`}
         >
           <div className="flex items-center justify-between border-b border-prominent-purple-100 bg-prominent-purple-50/60 px-3 py-2">
             <button

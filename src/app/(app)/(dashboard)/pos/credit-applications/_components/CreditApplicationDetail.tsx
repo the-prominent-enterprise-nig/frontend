@@ -14,6 +14,7 @@ import { parseCoMakerRelation } from './RelatedPeopleFields'
 import { Select } from '@/src/components/ui/Select'
 import { readCheckoutHandoff, writeCheckoutHandoff } from '@/src/libs/pos/checkout-handoff'
 import { useSessions } from '../../_hooks/usePos'
+import { drawerSessions } from '../../_shared/drawer-sessions'
 import { PhAddressText } from '@/src/components/common/PhAddressText'
 import { CUSTOMER_TYPE_LABELS } from '@/src/schema/crm/types'
 import { hasPermission } from '@/src/hooks/usePermission'
@@ -133,7 +134,7 @@ export default function CreditApplicationDetail({
   // has not loaded, and a hook below that runs on some renders and not
   // others.
   const { data: openSessionsData } = useSessions({ status: 'open' })
-  const openSessions = openSessionsData?.data ?? []
+  const openSessions = drawerSessions(openSessionsData?.data)
   // ANY open till enables the button — the rule as asked: no session open, no
   // button. Deliberately not "a session I opened myself": a branch commonly
   // runs one till that a manager or an earlier shift opened, and checkout
