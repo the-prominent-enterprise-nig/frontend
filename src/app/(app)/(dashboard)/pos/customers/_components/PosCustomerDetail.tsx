@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { ArrowLeft, Pencil, Loader2, ShieldCheck, ShieldAlert } from 'lucide-react'
 import { posCustomersApi } from '@/src/libs/api/pos-customers'
-import type { Customer } from '@/src/schema/crm/types'
+import { customerTypeLine, type Customer } from '@/src/schema/crm/types'
 
 const SOURCE_LABELS: Record<string, string> = {
   pos_walkin: 'POS walk-in',
@@ -173,7 +173,7 @@ export default function PosCustomerDetail({ id, canUpdate }: { id: string; canUp
           <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field label="Full name" value={fullName} />
             <Field label="Birthday" value={formatDate(c.birthday)} />
-            <Field label="Customer type" value={c.customerType} />
+            <Field label="Customer type" value={customerTypeLine(c)} />
             {c.companyName ? <Field label="Company" value={c.companyName} /> : null}
             {c.employeeNumber ? <Field label="Employee number" value={c.employeeNumber} /> : null}
             <Field label="Payment terms" value={c.paymentTerms} />

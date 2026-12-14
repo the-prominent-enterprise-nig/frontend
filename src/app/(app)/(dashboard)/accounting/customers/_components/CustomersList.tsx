@@ -15,7 +15,14 @@ import { SessionUser, can } from '@/src/libs/guards/permission'
 import { ACCOUNTING_PERMISSIONS } from '@/src/libs/guards/accounting-permissions'
 import PhilippineAddressPicker from '@/src/components/common/PhilippineAddressPicker'
 import { PhoneField } from '@/src/components/ui/PhoneField'
-import { CUSTOMER_TYPE_LABELS } from '@/src/schema/crm/types'
+import {
+  CUSTOMER_TYPE_LABELS,
+  INSTITUTION_BUSINESS_TYPE_OPTIONS,
+  INSTITUTION_TYPE_OPTIONS,
+  institutionTypeErrors,
+  type InstitutionBusinessType,
+  type InstitutionType,
+} from '@/src/schema/crm/types'
 
 const FIELD_LIMITS = {
   firstName: 150,
@@ -252,12 +259,27 @@ function CustomerFormDialog({
 }) {
   const [form, setForm] = useState<Partial<CustomerInput>>(defaultFormInput())
   const [saving, setSaving] = useState(false)
-  const [errors, setErrors] = useState<{ email?: string; companyName?: string; taxId?: string }>({})
+  const [errors, setErrors] = useState<{
+    email?: string
+    companyName?: string
+    taxId?: string
+    businessCategory?: string
+    businessType?: string
+  }>({})
   const isInstitution = form.customerType === 'business'
   const set = <K extends keyof CustomerInput>(k: K, v: CustomerInput[K]) => {
-    setForm((p) => ({ ...p, [k]: v }))
-    if (k === 'email' || k === 'companyName' || k === 'taxId')
-      setErrors((p) => ({ ...p, [k]: undefined }))
+    setForm((p) => ({
+      ...p,
+      [k]: v,
+      // Docket #117 — cleared when they no longer apply.
+      ...(k === 'customerType' ? { businessCategory: undefined, businessType: undefined } : {}),
+      ...(k === 'businessCategory' && v !== 'private' ? { businessType: undefined } : {}),
+    }))
+    setErrors((p) => ({
+      ...p,
+      [k]: undefined,
+      ...(k === 'businessCategory' ? { businessType: undefined } : {}),
+    }))
   }
 
   const submit = async (e: React.FormEvent) => {
@@ -268,9 +290,9 @@ function CustomerFormDialog({
       return
     }
     if (isInstitution) {
-      const errs: typeof errors = {}
+      const errs: typeof errors = { ...institutionTypeErrors(form) }
       if (!form.companyName?.trim()) errs.companyName = 'Company name is required'
-      if ((form.taxId ?? '').replace(/D/g, '').length < 9)
+      if ((form.taxId ?? '').replace(/\D/g, '').length < 9)
         errs.taxId = form.taxId?.trim() ? 'A TIN has at least 9 digits' : 'TIN is required'
       if (Object.keys(errs).length > 0) {
         setErrors(errs)
@@ -318,6 +340,47 @@ function CustomerFormDialog({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {isInstitution ? (
               <>
+                <Field label="Institution Type *" error={errors.businessCategory}>
+                  <select
+                    aria-label="Institution Type"
+                    value={form.businessCategory ?? ''}
+                    onChange={(e) =>
+                      set('businessCategory', (e.target.value || undefined) as InstitutionType)
+                    }
+                    className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm"
+                  >
+                    <option value="">Select</option>
+                    {INSTITUTION_TYPE_OPTIONS.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                {form.businessCategory === 'private' ? (
+                  <Field label="Business Type *" error={errors.businessType}>
+                    <select
+                      aria-label="Business Type"
+                      value={form.businessType ?? ''}
+                      onChange={(e) =>
+                        set(
+                          'businessType',
+                          (e.target.value || undefined) as InstitutionBusinessType
+                        )
+                      }
+                      className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm"
+                    >
+                      <option value="">Select</option>
+                      {INSTITUTION_BUSINESS_TYPE_OPTIONS.map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {o.label}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                ) : (
+                  <div className="hidden md:block" />
+                )}
                 {/* Docket #117 — an institution is its company name and TIN. */}
                 <Field label="Company Name *" error={errors.companyName}>
                   <input
