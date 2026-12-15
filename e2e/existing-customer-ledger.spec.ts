@@ -192,7 +192,7 @@ test('an account not yet matured: months-running band, Billing row at the cut-of
   await expect(ledger.getByRole('heading', { level: 1 })).toContainText(CUSTOMER)
   await expect(ledger).toContainText(`SI ${SI_PREFIX}-1`)
   await expect(ledger.getByRole('button', { name: 'Print' })).toBeVisible()
-  await expect(ledger.getByRole('link', { name: 'Edit' })).toBeVisible()
+  await expect(ledger.getByRole('link', { name: 'Edit', exact: true })).toBeVisible()
   await expect(page.getByTestId('ledger-status')).toHaveCount(0)
   await expect(ledger.getByRole('checkbox', { name: 'W/tax received' })).not.toBeChecked()
 

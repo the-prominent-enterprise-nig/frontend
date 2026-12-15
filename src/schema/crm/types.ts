@@ -495,6 +495,9 @@ export interface InstallmentAccount {
   legalEscalationNotes?: string | null
   legalEscalationUpdatedAt?: string | null
   status: InstallmentAccountStatus
+  /** The AR edit screen's recorded-only status; the account stays active. */
+  arStatus?: import('./account-adjustment').ArStatus | null
+  remarks?: string | null
   /** Scenario 67 — set when this account came from an X-Deal (barter) sale. */
   isXDeal?: boolean
   xDealReference?: string | null

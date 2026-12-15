@@ -9,7 +9,7 @@ import { fmtDate, fmtMoney } from '@/src/libs/data/AccountingV2Data'
 import { MANILA_TZ } from '@/src/libs/format/manila-date'
 import { ledgerScheme } from '@/src/libs/format/ledgerScheme'
 import { ACCOUNTING_PERMISSIONS } from '@/src/libs/guards/accounting-permissions'
-import { CRM_PERMISSIONS } from '@/src/libs/guards/crm-permissions'
+import { canAdjustAccounts, CRM_PERMISSIONS } from '@/src/libs/guards/crm-permissions'
 import { can } from '@/src/libs/guards/permission'
 import { POS_PERMISSIONS } from '@/src/libs/guards/pos-permissions'
 import { printCustomerLedgerDocument } from '@/src/libs/print/printInventoryDocument'
@@ -33,6 +33,7 @@ import type {
   InstallmentLedgerRow,
   WithholdingTaxReceivedMarker,
 } from '@/src/schema/crm/types'
+import { AR_STATUS_LABELS } from '@/src/schema/crm/account-adjustment'
 
 // Docket NIG #38 — "Interface for Existing customer ledger": the ledger of an
 // account carried over from the client's aging sheet. The server works every
@@ -169,6 +170,8 @@ export default function ExistingAccountLedger({
   // has no such rule: a Cashier's or Branch Manager's `crm:*:*` passed it, and
   // the Edit button showed on a page that then refused them (Docket NIG #44, QA).
   const canEdit = showAccountLink && !!me && can(me, CRM_PERMISSIONS.INSTALLMENT_ACCOUNTS_UPDATE)
+  const canAdjust = showAccountLink && !!me && canAdjustAccounts(me)
+  const arStatus = account.arStatus ? AR_STATUS_LABELS[account.arStatus] : null
   // The "W/tax received" box shows only to whoever can tick it: the Business
   // Owner, Branch Managers and AR (by role name, as hasPermission reads the
   // Business Owner — no role's grants changed for it), on their own branch's
@@ -197,6 +200,11 @@ export default function ExistingAccountLedger({
                 data-testid="ledger-status"
               >
                 {status.label}
+              </span>
+            )}
+            {arStatus && (
+              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
+                {arStatus}
               </span>
             )}
             {account.isXDeal && <XDealBadge reference={account.xDealReference} />}
@@ -240,9 +248,14 @@ export default function ExistingAccountLedger({
           >
             Print
           </button>
+          {canAdjust && (
+            <Link href={`/crm/installment-accounts/${accountId}/adjust`} className={LEDGER_ACTION}>
+              Edit
+            </Link>
+          )}
           {canEdit && (
             <Link href={`/crm/installment-accounts/${accountId}/edit`} className={LEDGER_ACTION}>
-              Edit
+              {canAdjust ? 'Financing setup' : 'Edit'}
             </Link>
           )}
         </div>

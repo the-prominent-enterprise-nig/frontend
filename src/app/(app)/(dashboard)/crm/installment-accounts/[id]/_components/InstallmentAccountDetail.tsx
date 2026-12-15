@@ -39,6 +39,7 @@ import type {
   Reminder,
   ReminderType,
 } from '@/src/schema/crm/types'
+import { AR_STATUS_LABELS } from '@/src/schema/crm/account-adjustment'
 
 const LEGAL_ESCALATION_LABELS: Record<LegalEscalationStatus, string> = {
   none: 'Not started',
@@ -420,6 +421,11 @@ export default function InstallmentAccountDetail({
             <div className="mt-1 flex flex-wrap items-center gap-2 text-[13px]">
               <span className="font-medium text-gray-700">{account.customer.name}</span>
               <Badge value={account.status} colors={STATUS_COLORS} />
+              {account.arStatus && (
+                <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-inset ring-amber-200">
+                  {AR_STATUS_LABELS[account.arStatus]}
+                </span>
+              )}
               <Badge value={account.category} colors={CATEGORY_COLORS} />
               {account.inDam && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-700 ring-1 ring-inset ring-red-200">
