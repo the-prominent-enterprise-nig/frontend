@@ -6,6 +6,8 @@ import type { SalesFilterOptions, SalesReportsParams } from '@/src/schema/pos/sa
 import { getSalesFilterOptions, getSalesSummary } from '../_actions/get-sales-reports'
 import {
   appliesInvoiceType,
+  appliesItemFilters,
+  branchShown,
   useSalesReportFilters,
   type SalesReportFilters as Filters,
   type SalesReportsTab,
@@ -14,30 +16,37 @@ import SalesReportFilters from './SalesReportFilters'
 import SalesReportTab from './SalesReportTab'
 import DashboardTab from './dashboard/DashboardTab'
 import SalesPerBranchTab from './branch/SalesPerBranchTab'
+import CategoryPerBranchTab from './category/CategoryPerBranchTab'
 import SalesStatCards from './SalesStatCards'
+import AgentCategoryPanel from './AgentCategoryPanel'
 
 /**
  * Scenario 85 — Sales Reports: "Units and sales by model and brand, month by
- * month." One filter bar and one row of stat cards shared by three tabs.
- * Export to Excel follows the active tab: the Dashboard's month tables, the
- * Branch Scorecard with Daily Sales Monitoring, or every unit sold.
+ * month." One filter bar, one row of stat cards and Agent Sales by category
+ * (Docket NIG #130) shared by the tabs; Category per Branch (Docket #125) has
+ * cards of its own, as entered figures name no agent. Export to Excel
+ * follows the active tab: the Dashboard's month tables, the Branch Scorecard
+ * with Daily Sales Monitoring, every unit sold, or the category report.
  */
 
 const EXPORT_ENDPOINTS: Record<SalesReportsTab, string> = {
   dashboard: '/pos/reports/sales/by-month/export',
   branch: '/pos/reports/sales/scorecard/export',
   report: '/pos/reports/sales/lines/export',
+  category: '/pos/reports/sales/category-per-branch/export',
 }
 
 const TABS: { key: SalesReportsTab; label: string }[] = [
   { key: 'dashboard', label: 'Dashboard' },
   { key: 'branch', label: 'Sales per Branch' },
   { key: 'report', label: 'Sales Report' },
+  { key: 'category', label: 'Category per Branch' },
 ]
 
 /** A branch-locked user sees one branch, so "per Branch" would mislead. */
 function tabLabel(tab: SalesReportsTab, label: string, branchLocked: boolean): string {
-  return tab === 'branch' && branchLocked ? 'Branch Sales' : label
+  if (!branchLocked) return label
+  return { branch: 'Branch Sales', category: 'Category Sales' }[tab as string] ?? label
 }
 
 /** What the Sales per Branch views are scoped to: the caller's own branch,
@@ -46,7 +55,8 @@ function scopeTitle(filters: Filters, options: SalesFilterOptions | undefined): 
   const name = (list: { id: string; name: string }[] | undefined, id: string) =>
     list?.find((o) => o.id === id)?.name
   if (options?.branchLocked) return options.branches[0]?.name ?? 'Your branch'
-  const branch = filters.branch && name(options?.branches, filters.branch)
+  const shown = branchShown(filters, options)
+  const branch = shown && name(options?.branches, shown)
   if (branch) return branch
   const region = filters.region && name(options?.regions, filters.region)
   return region ? `${region} Operations` : 'All Operations'
@@ -56,11 +66,18 @@ function scopeTitle(filters: Filters, options: SalesFilterOptions | undefined): 
  * Owner and Head Office staff (NIG UAT 2026-11-09). A branch-tied user is
  * held to their own branch by the API, so theirs are left out of every query
  * and export. */
-function withoutScope(params: SalesReportsParams): SalesReportsParams {
+function withoutScope<T extends Pick<SalesReportsParams, 'regions' | 'branchIds'>>(params: T): T {
   return { ...params, regions: undefined, branchIds: undefined }
 }
 
-export default function SalesReportsView(): React.JSX.Element {
+export default function SalesReportsView({
+  canEnterFigures,
+  canOpenAgents = false,
+}: {
+  /** Holds pos:sales-category-figures:manage (Docket #125). */
+  canEnterFigures: boolean
+  canOpenAgents?: boolean
+}): React.JSX.Element {
   const report = useSalesReportFilters()
 
   const options = useQuery({
@@ -73,11 +90,18 @@ export default function SalesReportsView(): React.JSX.Element {
   })
   const branchLocked = Boolean(options.data?.branchLocked)
   const params = branchLocked ? withoutScope(report.apiParams) : report.apiParams
+  const onCategory = report.filters.tab === 'category'
+  const categoryParams =
+    branchLocked && report.categoryParams
+      ? withoutScope(report.categoryParams)
+      : report.categoryParams
   const hasFilters = branchLocked
-    ? Boolean(
+    ? appliesItemFilters(report.filters) &&
+      Boolean(
         report.filters.type ||
         report.filters.group ||
         report.filters.brand ||
+        report.filters.agentCategory ||
         (appliesInvoiceType(report.filters) && report.filters.invoiceType)
       )
     : report.hasFilters
@@ -90,6 +114,7 @@ export default function SalesReportsView(): React.JSX.Element {
       return res.data
     },
     placeholderData: keepPreviousData,
+    enabled: !onCategory,
   })
 
   return (
@@ -105,8 +130,12 @@ export default function SalesReportsView(): React.JSX.Element {
             per Branch export is the scorecard month, so it is never empty. */}
         <ExportButton
           endpoint={EXPORT_ENDPOINTS[report.filters.tab]}
-          params={params}
-          disabled={report.filters.tab !== 'branch' && !summary.data?.lineCount}
+          params={onCategory ? (categoryParams ?? {}) : params}
+          disabled={
+            onCategory
+              ? !categoryParams
+              : report.filters.tab !== 'branch' && !summary.data?.lineCount
+          }
         />
       </header>
 
@@ -136,19 +165,31 @@ export default function SalesReportsView(): React.JSX.Element {
         onRange={report.setRange}
         onFilter={report.setFilter}
         onRegion={report.setRegion}
+        onCompare={report.setCompare}
         onClear={report.clearFilters}
         hasFilters={hasFilters}
       />
 
-      {summary.isError && (
+      {!onCategory && summary.isError && (
         <p className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
           Could not load sales for these filters. Try again, or widen the date range.
         </p>
       )}
 
-      <SalesStatCards summary={summary.data} loading={summary.isLoading} />
+      {!onCategory && (
+        <>
+          <SalesStatCards summary={summary.data} loading={summary.isLoading} />
+          <AgentCategoryPanel params={params} canOpenAgents={canOpenAgents} />
+        </>
+      )}
 
-      {report.filters.tab === 'report' ? (
+      {onCategory ? (
+        <CategoryPerBranchTab
+          params={categoryParams}
+          title={scopeTitle(report.filters, options.data)}
+          canEnterFigures={canEnterFigures}
+        />
+      ) : report.filters.tab === 'report' ? (
         <SalesReportTab params={params} showCost={!branchLocked} />
       ) : report.filters.tab === 'dashboard' ? (
         <DashboardTab params={params} />

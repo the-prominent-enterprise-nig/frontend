@@ -1,3 +1,5 @@
+import { can, isHeadOffice, type SessionUser } from './permission'
+
 export const CRM_PERMISSIONS = {
   LEADS_READ: 'crm:leads:read',
   LEADS_CREATE: 'crm:leads:create',
@@ -25,6 +27,8 @@ export const CRM_PERMISSIONS = {
   INSTALLMENT_ACCOUNTS_READ: 'crm:installment-accounts:read',
   INSTALLMENT_ACCOUNTS_CREATE: 'crm:installment-accounts:create',
   INSTALLMENT_ACCOUNTS_UPDATE: 'crm:installment-accounts:update',
+  // The AR edit screen on the customer ledger. Held through no wildcard.
+  INSTALLMENT_ACCOUNTS_ADJUST: 'crm:installment-accounts:adjust',
   INSTALLMENT_ACCOUNTS_DELETE: 'crm:installment-accounts:delete',
   INSTALLMENT_ACCOUNTS_EARLY_PAYOFF: 'crm:installment-accounts:early_payoff',
   INSTALLMENT_ACCOUNTS_RECORD_PAYMENT: 'crm:installment-accounts:record_payment',
@@ -51,3 +55,12 @@ export const CRM_PERMISSIONS = {
 } as const
 
 export type CrmPermission = (typeof CRM_PERMISSIONS)[keyof typeof CRM_PERMISSIONS]
+
+/** Who gets the AR "Edit account" screen: the permission, and Head Office (no
+ * branch, or a branch marked Head Office). The server checks the same. */
+export function canAdjustAccounts(user: SessionUser): boolean {
+  return (
+    can(user, CRM_PERMISSIONS.INSTALLMENT_ACCOUNTS_ADJUST) &&
+    (isHeadOffice(user) || !!user.branchIsHeadOffice)
+  )
+}

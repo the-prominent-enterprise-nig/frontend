@@ -2,6 +2,11 @@
 
 import { api, type ApiResponse } from '@/src/libs/api/client'
 import type {
+  CategoryPerBranch,
+  CategoryPerBranchParams,
+} from '@/src/schema/pos/category-per-branch'
+import type {
+  AgentCategorySales,
   DailyMonitoring,
   SalesByMonth,
   SalesFilterOptions,
@@ -25,6 +30,15 @@ export async function getSalesSummary(
 ): Promise<ApiResponse<SalesSummary>> {
   return api.get<SalesSummary>('/pos/reports/sales/summary', params, {
     tags: ['pos-sales-report-summary'],
+  })
+}
+
+/** Docket NIG #130 — agent sales per category, with the agents under each. */
+export async function getAgentCategorySales(
+  params: SalesReportsParams
+): Promise<ApiResponse<AgentCategorySales[]>> {
+  return api.get<AgentCategorySales[]>('/pos/reports/sales/agents', params, {
+    tags: ['pos-sales-report-agents'],
   })
 }
 
@@ -62,5 +76,14 @@ export async function getSalesDailyMonitoring(
 ): Promise<ApiResponse<DailyMonitoring>> {
   return api.get<DailyMonitoring>('/pos/reports/sales/daily-monitoring', params, {
     tags: ['pos-sales-report-daily-monitoring'],
+  })
+}
+
+/** Docket #125 — one row per branch by item category, with its comparison. */
+export async function getCategoryPerBranch(
+  params: CategoryPerBranchParams
+): Promise<ApiResponse<CategoryPerBranch>> {
+  return api.get<CategoryPerBranch>('/pos/reports/sales/category-per-branch', params, {
+    tags: ['pos-category-per-branch'],
   })
 }

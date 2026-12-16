@@ -58,6 +58,11 @@ import type {
   UpdateInstallmentAccountInput,
   EarlyPayoffInput,
 } from '@/src/schema/crm/installment-account'
+import type {
+  AccountAdjustmentContext,
+  AccountMemoRecord,
+  SaveAccountAdjustmentInput,
+} from '@/src/schema/crm/account-adjustment'
 import type { CreateAgentInput, UpdateAgentInput } from '@/src/schema/crm/agent'
 import type { InstallmentSchedule } from '@/src/schema/pos'
 import type {
@@ -404,6 +409,13 @@ export const installmentAccountsApi = {
   update: (id: string, body: UpdateInstallmentAccountInput) =>
     api.patch<InstallmentAccountDetail>(`/crm/installment-accounts/${id}`, body),
   remove: (id: string) => api.delete(`/crm/installment-accounts/${id}`),
+  getAdjustment: (id: string) =>
+    api.get<AccountAdjustmentContext>(`/crm/installment-accounts/${id}/ar-edit`),
+  adjust: (id: string, body: SaveAccountAdjustmentInput) =>
+    api.patch<{ account: InstallmentAccountDetail; memo: AccountMemoRecord | null }>(
+      `/crm/installment-accounts/${id}/ar-edit`,
+      body
+    ),
   suggestCollector: (customerId: string) =>
     api.get<{ collectorId: string | null; reason: string }>(
       '/crm/installment-accounts/suggest-collector',
@@ -514,6 +526,8 @@ export const segmentsApi = {
 export type AgentFilters = {
   search?: string
   status?: string
+  /** Docket NIG #130 — sales_agent, promodiser or employee. */
+  category?: string
   branchId?: string
   page?: number
   limit?: number

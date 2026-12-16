@@ -514,6 +514,8 @@ export const REPORTS_HUB: PosHub = {
       href: '/pos/reports',
       icon: BarChart3,
       permissions: [POS_PERMISSIONS.REPORTS_READ],
+      // Docket #125 — Enter past figures, reached from Category per Branch.
+      prefixes: ['/pos/reports/'],
     },
     {
       // Scenario 85 — the monthly targets the Sales Reports' Branch Scorecard
