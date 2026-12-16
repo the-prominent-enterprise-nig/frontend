@@ -64,6 +64,9 @@ export const ACCOUNT_ADJUST = 'crm:installment-accounts:adjust'
  * can encode sales for that past date (Accounting, Head Office). */
 export const PAST_DATE_MANAGE = 'pos:past-date:manage'
 
+/** Enter past sales figures for the Category per Branch report (Docket #125). */
+export const SALES_CATEGORY_FIGURES_MANAGE = 'pos:sales-category-figures:manage'
+
 const EXPLICIT_ONLY: ReadonlySet<string> = new Set([
   ACCOUNT_ADJUST,
   RECORDED_ENTRIES_EDIT,
@@ -77,6 +80,7 @@ const EXPLICIT_ONLY: ReadonlySet<string> = new Set([
   WITHHOLDING_LOG_APPROVE,
   CASH_RECEIPTS_JOURNAL_EDIT,
   PAST_DATE_MANAGE,
+  SALES_CATEGORY_FIGURES_MANAGE,
   ...CRM_OWNER_ONLY_EDITS,
 ])
 

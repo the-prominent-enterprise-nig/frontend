@@ -7,7 +7,13 @@ const OptionSchema = z.object({ id: z.string(), name: z.string() })
 
 export const SalesFilterOptionsSchema = z.object({
   regions: z.array(OptionSchema),
-  branches: z.array(OptionSchema.extend({ region: z.string().nullable() })),
+  branches: z.array(
+    OptionSchema.extend({
+      region: z.string().nullable(),
+      /** Set on a caravan only. */
+      hostBranchId: z.string().nullish(),
+    })
+  ),
   types: z.array(OptionSchema),
   groups: z.array(OptionSchema),
   brands: z.array(OptionSchema),

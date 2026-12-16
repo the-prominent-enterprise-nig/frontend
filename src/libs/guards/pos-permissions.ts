@@ -19,6 +19,8 @@ export const POS_PERMISSIONS = {
   // Scenario 85 — the monthly sales quotas the Branch Scorecard reads.
   // Business Owner only: see canManageSalesQuotas().
   SALES_QUOTAS_MANAGE: 'pos:sales-quotas:manage',
+  /** Past figures for Category per Branch. Business Owner and Sales Admin Clerk; never a wildcard. */
+  SALES_CATEGORY_FIGURES_MANAGE: 'pos:sales-category-figures:manage',
   // Scenario 53 — its own permission, not pos:reports:read. The sales reports
   // expose unit cost and margin (Branch-Manager tier, withheld from Cashier);
   // this one exposes neither, and the cashier closing the shift is the person
@@ -192,6 +194,8 @@ export const POS_PERMISSION_DESCRIPTIONS: Record<
     'Complete a service job: deduct actual materials used from stock and close the job',
   'pos:sales-quotas:manage':
     'Set the monthly sales quota for each branch and the AC Unit + Services line',
+  'pos:sales-category-figures:manage':
+    'Enter past sales figures per branch, month and category for the Category per Branch report (Business Owner and Sales Admin Clerk)',
   'pos:*': 'Wildcard full POS access',
 }
 

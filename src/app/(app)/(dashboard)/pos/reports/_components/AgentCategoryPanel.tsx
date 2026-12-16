@@ -9,7 +9,7 @@ import { money } from './SalesStatCards'
 
 /**
  * Docket NIG #130 — the Agent Sales card broken down by agent category, under
- * the stat cards of every Sales Reports tab. Picking a category lists the
+ * the stat cards of every Sales Reports tab that has them. Picking a category lists the
  * agents who sold under it, each with their own sales. The category is the one
  * each sale kept, so an agent who changed category in the period is under both.
  */
