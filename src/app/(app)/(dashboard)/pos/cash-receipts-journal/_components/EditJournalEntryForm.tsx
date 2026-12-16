@@ -157,6 +157,7 @@ function EditFields({
   const [payor, setPayor] = useState(line.payor)
   const [amount, setAmount] = useState(String(line.amount))
   const [reason, setReason] = useState('')
+  const isCashInvoice = line.source === 'cash_invoice'
 
   const amountValue = Number(amount)
   const amountValid = Number.isFinite(amountValue) && amountValue > 0
@@ -199,7 +200,10 @@ function EditFields({
         })
         return
       }
-      showToast({ title: 'Collection updated', status: 'success' })
+      showToast({
+        title: isCashInvoice ? 'Invoice number updated' : 'Collection updated',
+        status: 'success',
+      })
       await onSaved()
       setUpdatedRecords(res.data?.updatedRecords ?? [])
     },
@@ -216,7 +220,9 @@ function EditFields({
     <div className="space-y-5 px-6 py-5" data-testid="journal-edit-page">
       <BackLink />
       <div>
-        <h1 className="text-lg font-bold text-prominent-purple-900">Edit collection</h1>
+        <h1 className="text-lg font-bold text-prominent-purple-900">
+          {isCashInvoice ? 'Edit cash invoice' : 'Edit collection'}
+        </h1>
         <p className="text-[13px] text-gray-700">
           {line.sourceLabel} · {line.receiptNo ?? 'no receipt no.'}
         </p>
@@ -270,7 +276,7 @@ function EditFields({
           <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
             {can('receiptNo') && (
               <label className="flex flex-col gap-1 text-[12px] font-medium text-gray-700">
-                Receipt no.
+                {isCashInvoice ? 'Sales Invoice No.' : 'Receipt no.'}
                 <input
                   className={INPUT}
                   value={receiptNo}
@@ -353,16 +359,26 @@ function EditFields({
           </label>
 
           <p className="text-[12px] text-gray-600" data-testid="edit-note">
-            {can('date')
-              ? 'A new date moves the receipt’s journal entry to that day; the receipt keeps its session. Dates in a locked accounting period are refused. A new method posts a reclassification entry and restates a closed session’s figures; it is refused once the session is in a recorded deposit.'
-              : 'The date it was taken stays as recorded, so the line keeps its day.'}
+            {isCashInvoice
+              ? 'This changes the Sales Invoice No. on the sale itself. Its date and payment method change on the sale; its amount does not change.'
+              : can('date')
+                ? 'A new date moves the receipt’s journal entry to that day; the receipt keeps its session. Dates in a locked accounting period are refused. A new method posts a reclassification entry and restates a closed session’s figures; it is refused once the session is in a recorded deposit.'
+                : 'The date it was taken stays as recorded, so the line keeps its day.'}
             {can('amount')
               ? ' A changed amount posts the difference to today’s books as a correction entry (earlier days stay as they were); a receipt counted in a drawer that has closed cannot be changed.'
               : ''}{' '}
             The change, who made it and when are kept in the audit trail, and the customer&apos;s
             ledger shows the corrected details.
           </p>
-          {moneyLocked && (
+          {isCashInvoice && line.transactionId && (
+            <Link
+              href={`/pos/transactions?id=${line.transactionId}`}
+              className="inline-flex text-[13px] font-semibold text-prominent-purple-700 hover:underline"
+            >
+              Open the sale
+            </Link>
+          )}
+          {moneyLocked && !isCashInvoice && (
             <p
               className="rounded-lg bg-amber-50 px-3 py-2 text-[12px] text-amber-800"
               data-testid="edit-money-locked"
