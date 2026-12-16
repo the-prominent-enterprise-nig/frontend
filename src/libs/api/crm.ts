@@ -323,6 +323,8 @@ export const remindersApi = {
 export type CollectorFilters = {
   search?: string
   branchId?: string
+  /** With branchId: also the collectors assigned to no branch. */
+  includeUnassigned?: 'true'
   status?: string
   page?: number
   limit?: number

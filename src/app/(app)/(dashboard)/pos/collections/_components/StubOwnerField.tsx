@@ -28,8 +28,9 @@ function collectorOption(c: Collector): SearchableSelectOption {
   return { value: c.id, label: area ? `${c.name} · ${area}` : c.name }
 }
 
-/** The branch's active collectors, fetched only while Field is chosen. The
- * server already narrows a branch-assigned cashier to their own branch. */
+/** The branch's active collectors and those assigned to no branch, fetched
+ * only while Field is chosen. The server already narrows a branch-assigned
+ * cashier to their own branch. */
 function useBranchCollectors(
   branchId: string,
   enabled: boolean
@@ -41,7 +42,11 @@ function useBranchCollectors(
     let cancelled = false
     setLoading(true)
     collectorsApi
-      .list({ status: 'active', limit: 200, ...(branchId ? { branchId } : {}) })
+      .list({
+        status: 'active',
+        limit: 200,
+        ...(branchId ? { branchId, includeUnassigned: 'true' as const } : {}),
+      })
       .then((res) => {
         if (cancelled) return
         setOptions(res.success && res.data ? res.data.data.map(collectorOption) : [])
