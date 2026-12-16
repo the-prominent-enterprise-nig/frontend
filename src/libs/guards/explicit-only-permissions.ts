@@ -52,8 +52,8 @@ export const WITHHOLDING_LOG_VERIFY = 'pos:withholding-log:verify'
 /** Deciding a request to take a 2307 back to Pending (Head Office AR). */
 export const WITHHOLDING_LOG_APPROVE = 'pos:withholding-log:approve'
 /** Correct a recorded collection on the Cash Receipts Journal (Docket #109):
- * receipt number, stub owner, payor, a New Receipt's amount, with a reason
- * (Head Office). */
+ * receipt or invoice number, stub owner, payor, amount, or delete a mistaken
+ * collection, with a reason (Head Office). */
 export const CASH_RECEIPTS_JOURNAL_EDIT = 'pos:cash-receipts-journal:edit'
 
 /** The AR edit screen on the customer ledger (status, assignment, Credit and

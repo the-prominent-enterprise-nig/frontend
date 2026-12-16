@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { useQuery } from '@tanstack/react-query'
-import { Pencil } from 'lucide-react'
+import { Pencil, Trash2 } from 'lucide-react'
 import SearchableSelect from '@/src/components/ui/SearchableSelect'
 import { Skeleton } from '@/src/components/ui/Skeleton'
 import ExportButton from '@/src/components/common/ExportButton'
@@ -488,7 +488,7 @@ function RowGroup({
           {peso(row.amount)}
         </td>
         {canEdit && (
-          <td className="sticky right-0 border-l border-gray-100 bg-white px-3 py-3 group-hover:bg-gray-50">
+          <td className="sticky right-0 whitespace-nowrap border-l border-gray-100 bg-white px-3 py-3 group-hover:bg-gray-50">
             <Link
               // A sale's own payment has nothing to correct on the journal: its
               // Edit opens the sale, where its own Edit entry lives.
@@ -506,6 +506,17 @@ function RowGroup({
               <Pencil className="h-3.5 w-3.5" />
               Edit
             </Link>
+            {/* A collection keyed in by mistake; the page says if it cannot go. */}
+            {row.source === 'credit_collection' && (
+              <Link
+                href={`/pos/cash-receipts-journal/${row.source}/${row.recordId}/delete`}
+                data-testid="journal-delete"
+                className="ml-2 inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-1.5 text-[13px] font-semibold text-red-600 hover:bg-red-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Delete
+              </Link>
+            )}
           </td>
         )}
       </tr>

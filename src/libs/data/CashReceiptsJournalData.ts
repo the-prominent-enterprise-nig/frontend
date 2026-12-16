@@ -95,7 +95,7 @@ export interface JournalQuery {
   page?: number
 }
 
-/** One line as its Edit page opens it. */
+/** One line as its Edit and Delete pages open it. */
 export type JournalLine = JournalRow & {
   collectors: JournalCollector[]
   /** A credit collection's stored POS method, for the method picker. */
@@ -109,6 +109,11 @@ export type JournalLine = JournalRow & {
     penalty: number
     rebate: number
     lockedWhy: string | null
+  } | null
+  /** What Delete would take, or why it cannot. Null off a credit collection. */
+  removal: {
+    lockedWhy: string | null
+    receipts: Array<{ receiptNo: string | null; method: string; amount: number }>
   } | null
 }
 
@@ -136,6 +141,10 @@ const BASE = '/pos/cash-receipts-journal'
 export const CashReceiptsJournalApi = {
   list: (query?: JournalQuery) => api.get<CashReceiptsJournal>(BASE, params(query)),
   get: (source: JournalSource, id: string) => api.get<JournalLine>(`${BASE}/${source}/${id}`),
+  remove: (source: JournalSource, id: string, reason: string) =>
+    api.post<{ deleted: boolean; updatedRecords: string[] }>(`${BASE}/${source}/${id}/delete`, {
+      reason,
+    }),
   edit: (source: JournalSource, id: string, body: EditJournalEntryInput) =>
     api.patch<EditedJournalRow>(`${BASE}/${source}/${id}`, body),
 }

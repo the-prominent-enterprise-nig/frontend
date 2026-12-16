@@ -171,7 +171,7 @@ export const POS_PERMISSION_DESCRIPTIONS: Record<
   'pos:cash-receipts-journal:read':
     'View the Cash Receipts Journal under Cash & Receipts (a branch user sees only their own branch)',
   'pos:cash-receipts-journal:edit':
-    "Correct a recorded collection on the Cash Receipts Journal (receipt number, stub owner, payor, a New Receipt's amount), with a reason (Head Office)",
+    'Correct a recorded collection on the Cash Receipts Journal (receipt or invoice number, stub owner, payor, amount) or delete a mistaken one, with a reason (Head Office)',
   'pos:past-date:manage':
     'Turn Past date ON or OFF for a branch and business date, so its cashiers can encode sales for that past date (Accounting, Head Office)',
   'pos:recorded-sales:edit':
