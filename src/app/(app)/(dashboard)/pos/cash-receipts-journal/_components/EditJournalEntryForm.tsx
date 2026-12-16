@@ -18,7 +18,7 @@ import { UpdatedRecordsList } from '../../_components/accounting-edit/UpdatedRec
 import {
   CashReceiptsJournalApi,
   type EditableField,
-  type JournalCollector,
+  type JournalLine,
   type JournalRow,
   type JournalSource,
 } from '@/src/libs/data/CashReceiptsJournalData'
@@ -29,16 +29,7 @@ const peso = (n: number) =>
 const INPUT =
   'w-full rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-900 focus:border-prominent-purple-500 focus:outline-none focus:ring-1 focus:ring-prominent-purple-500'
 
-type Line = JournalRow & {
-  collectors: JournalCollector[]
-  /** A credit collection's stored POS method, for the method picker. */
-  methodChoice: {
-    paymentMethodConfigId: string | null
-    paymentMethodOptionId: string | null
-  } | null
-}
-
-function Fact({ label, value, testId }: { label: string; value: string; testId: string }) {
+export function Fact({ label, value, testId }: { label: string; value: string; testId: string }) {
   return (
     <div className="min-w-0" data-testid={testId}>
       <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-700">{label}</p>
@@ -51,14 +42,13 @@ function Fact({ label, value, testId }: { label: string; value: string; testId: 
  * Cash Receipts Journal › Edit (Docket NIG #109) — Head Office only.
  *
  * A collection's receipt number, stub owner and payor can be corrected, with a
- * reason that goes to the audit trail with who made the change and when. A New
- * Receipt's amount can too: that is the New Receipt's own correction, which posts
- * the difference as a new entry and is refused once its drawer has closed. A
- * credit collection's method and date are Accounting's (NIG, 2026-12-01): a new
- * method posts a reclassification entry (refused once its session is in a
- * recorded deposit) and a new date moves its entry; it keeps its session. Its money is
- * applied to the customer's dues, so it changes by cancelling the receipt and
- * recording it again; a sale's own payment is changed through the sale.
+ * reason that goes to the audit trail with who made the change and when. So can
+ * the amount of a New Receipt (its own correction, which posts the difference)
+ * and of a credit collection (with its penalty and rebate: the old figures are
+ * taken back and the new ones recorded on the same receipt), both while the
+ * drawer they were counted in is open. A credit collection's method and date are
+ * Accounting's (NIG, 2026-12-01). A cash invoice's Sales Invoice No. is the
+ * sale's; the rest of a sale's own payment is changed through the sale.
  */
 export default function EditJournalEntryForm({
   source,
@@ -74,7 +64,7 @@ export default function EditJournalEntryForm({
     queryFn: () => CashReceiptsJournalApi.get(source, id),
     staleTime: 0,
   })
-  const line: Line | undefined = data?.success ? (data.data as Line) : undefined
+  const line: JournalLine | undefined = data?.success ? data.data : undefined
 
   if (isLoading) {
     return (
@@ -100,7 +90,7 @@ export default function EditJournalEntryForm({
   return (
     <EditFields
       // Re-keyed on what is saved, so the fields start from the stored values.
-      key={`${line.receiptNo}:${line.stubOwner}:${line.payor}:${line.amount}`}
+      key={`${line.receiptNo}:${line.stubOwner}:${line.payor}:${line.amount}:${line.date}`}
       line={line}
       onSaved={async () => {
         await qc.invalidateQueries({ queryKey: ['pos-cash-receipts-journal'] })
@@ -110,7 +100,7 @@ export default function EditJournalEntryForm({
   )
 }
 
-function BackLink(): React.JSX.Element {
+export function BackLink(): React.JSX.Element {
   return (
     <Link
       href="/pos/cash-receipts-journal"
@@ -122,7 +112,7 @@ function BackLink(): React.JSX.Element {
   )
 }
 
-function storedChoice(line: Line): MethodChoice {
+function storedChoice(line: JournalLine): MethodChoice {
   return {
     paymentMethodConfigId: line.methodChoice?.paymentMethodConfigId ?? '',
     paymentMethodOptionId: line.methodChoice?.paymentMethodOptionId ?? null,
@@ -141,7 +131,7 @@ function EditFields({
   onSaved,
   onDone,
 }: {
-  line: Line
+  line: JournalLine
   onSaved: () => Promise<void>
   onDone: () => void
 }): React.JSX.Element {
@@ -149,26 +139,47 @@ function EditFields({
   const [method, setMethod] = useState<MethodChoice>(() => storedChoice(line))
   const [date, setDate] = useState(() => manilaDateOf(line.date))
   const [updatedRecords, setUpdatedRecords] = useState<string[] | null>(null)
+  // What the line reads now, once saved: the summary must not keep the old figures.
+  const [saved, setSaved] = useState<JournalRow | null>(null)
+  const shown = saved ?? line
   const methodChanged =
     can('method') && !!method.paymentMethodConfigId && !sameChoice(method, storedChoice(line))
   const dateChanged = can('date') && date !== manilaDateOf(line.date)
   const [receiptNo, setReceiptNo] = useState(line.receiptNo ?? '')
   const [stub, setStub] = useState(line.stubOwner)
   const [payor, setPayor] = useState(line.payor)
-  const [amount, setAmount] = useState(String(line.amount))
+  // A credit collection's line adds its penalty to the amount, so it is edited
+  // in its parts.
+  const { money } = line
+  const storedAmount = money?.amount ?? line.amount
+  const [amount, setAmount] = useState(String(storedAmount))
+  const [penalty, setPenalty] = useState(String(money?.penalty ?? 0))
+  const [rebate, setRebate] = useState(String(money?.rebate ?? 0))
   const [reason, setReason] = useState('')
+  const isCashInvoice = line.source === 'cash_invoice'
 
   const amountValue = Number(amount)
+  const penaltyValue = Number(penalty || 0)
+  const rebateValue = Number(rebate || 0)
+  const notNegative = (n: number) => Number.isFinite(n) && n >= 0
   const amountValid = Number.isFinite(amountValue) && amountValue > 0
-  const amountChanged = can('amount') && amountValid && amountValue !== line.amount
+  const partsValid = !money || (notNegative(penaltyValue) && notNegative(rebateValue))
+  const amountChanged = can('amount') && amountValid && amountValue !== storedAmount
+  const penaltyChanged =
+    can('amount') && !!money && notNegative(penaltyValue) && penaltyValue !== money.penalty
+  const rebateChanged =
+    can('amount') && !!money && notNegative(rebateValue) && rebateValue !== money.rebate
+  const toCentavos = (n: number) => Math.round(n * 100) / 100
   const changed =
     (can('receiptNo') && receiptNo.trim() !== (line.receiptNo ?? '')) ||
     (can('stub') && stub !== line.stubOwner) ||
     (can('payor') && payor.trim() !== line.payor) ||
     amountChanged ||
+    penaltyChanged ||
+    rebateChanged ||
     methodChanged ||
     dateChanged
-  const valid = !can('amount') || amountValid
+  const valid = !can('amount') || (amountValid && partsValid)
 
   const save = useMutation({
     mutationFn: () =>
@@ -179,7 +190,9 @@ function EditFields({
           : {}),
         ...(can('stub') && stub !== line.stubOwner ? { stub } : {}),
         ...(can('payor') && payor.trim() !== line.payor ? { payor: payor.trim() } : {}),
-        ...(amountChanged ? { amount: Math.round(amountValue * 100) / 100 } : {}),
+        ...(amountChanged ? { amount: toCentavos(amountValue) } : {}),
+        ...(penaltyChanged ? { penaltyAmount: toCentavos(penaltyValue) } : {}),
+        ...(rebateChanged ? { rebateAmount: toCentavos(rebateValue) } : {}),
         ...(methodChanged
           ? {
               paymentMethodConfigId: method.paymentMethodConfigId,
@@ -199,14 +212,18 @@ function EditFields({
         })
         return
       }
-      showToast({ title: 'Collection updated', status: 'success' })
+      showToast({
+        title: isCashInvoice ? 'Invoice number updated' : 'Collection updated',
+        status: 'success',
+      })
       await onSaved()
+      setSaved(res.data ?? null)
       setUpdatedRecords(res.data?.updatedRecords ?? [])
     },
   })
 
   const readOnly = line.editableFields.length === 0
-  const moneyLocked = !readOnly && !can('amount')
+  const moneyLockedWhy = can('amount') ? null : (money?.lockedWhy ?? null)
   const stubOptions = [
     { value: 'office', label: 'Office' },
     ...line.collectors.map((c) => ({ value: c.id, label: c.name })),
@@ -216,7 +233,9 @@ function EditFields({
     <div className="space-y-5 px-6 py-5" data-testid="journal-edit-page">
       <BackLink />
       <div>
-        <h1 className="text-lg font-bold text-prominent-purple-900">Edit collection</h1>
+        <h1 className="text-lg font-bold text-prominent-purple-900">
+          {isCashInvoice ? 'Edit cash invoice' : 'Edit collection'}
+        </h1>
         <p className="text-[13px] text-gray-700">
           {line.sourceLabel} · {line.receiptNo ?? 'no receipt no.'}
         </p>
@@ -225,14 +244,14 @@ function EditFields({
       <div className="grid grid-cols-2 gap-4 rounded-xl border border-gray-200 bg-white p-5 md:grid-cols-3 xl:grid-cols-6">
         <Fact
           label="Date"
-          value={formatManilaDate(line.date, { year: 'numeric', month: 'short', day: 'numeric' })}
+          value={formatManilaDate(shown.date, { year: 'numeric', month: 'short', day: 'numeric' })}
           testId="fact-date"
         />
-        <Fact label="Source" value={line.sourceLabel} testId="fact-source" />
-        <Fact label="Branch" value={line.branch} testId="fact-branch" />
-        <Fact label="Cashier" value={line.cashier} testId="fact-cashier" />
-        <Fact label="Method" value={line.method} testId="fact-method" />
-        <Fact label="Amount" value={peso(line.amount)} testId="fact-amount" />
+        <Fact label="Source" value={shown.sourceLabel} testId="fact-source" />
+        <Fact label="Branch" value={shown.branch} testId="fact-branch" />
+        <Fact label="Cashier" value={shown.cashier} testId="fact-cashier" />
+        <Fact label="Method" value={shown.method} testId="fact-method" />
+        <Fact label="Amount" value={peso(shown.amount)} testId="fact-amount" />
       </div>
 
       {updatedRecords ? (
@@ -270,7 +289,7 @@ function EditFields({
           <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
             {can('receiptNo') && (
               <label className="flex flex-col gap-1 text-[12px] font-medium text-gray-700">
-                Receipt no.
+                {isCashInvoice ? 'Sales Invoice No.' : 'Receipt no.'}
                 <input
                   className={INPUT}
                   value={receiptNo}
@@ -305,7 +324,7 @@ function EditFields({
             )}
             {can('amount') && (
               <label className="flex flex-col gap-1 text-[12px] font-medium text-gray-700">
-                Amount
+                {money ? 'Amount (without penalty)' : 'Amount'}
                 <input
                   className={INPUT}
                   type="number"
@@ -317,6 +336,36 @@ function EditFields({
                   onChange={(e) => setAmount(e.target.value)}
                 />
               </label>
+            )}
+            {can('amount') && money && (
+              <>
+                <label className="flex flex-col gap-1 text-[12px] font-medium text-gray-700">
+                  Penalty
+                  <input
+                    className={INPUT}
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    step="0.01"
+                    value={penalty}
+                    data-testid="edit-penalty"
+                    onChange={(e) => setPenalty(e.target.value)}
+                  />
+                </label>
+                <label className="flex flex-col gap-1 text-[12px] font-medium text-gray-700">
+                  Rebate
+                  <input
+                    className={INPUT}
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    step="0.01"
+                    value={rebate}
+                    data-testid="edit-rebate"
+                    onChange={(e) => setRebate(e.target.value)}
+                  />
+                </label>
+              </>
             )}
           </div>
 
@@ -353,22 +402,33 @@ function EditFields({
           </label>
 
           <p className="text-[12px] text-gray-600" data-testid="edit-note">
-            {can('date')
-              ? 'A new date moves the receipt’s journal entry to that day; the receipt keeps its session. Dates in a locked accounting period are refused. A new method posts a reclassification entry and restates a closed session’s figures; it is refused once the session is in a recorded deposit.'
-              : 'The date it was taken stays as recorded, so the line keeps its day.'}
-            {can('amount')
-              ? ' A changed amount posts the difference to today’s books as a correction entry (earlier days stay as they were); a receipt counted in a drawer that has closed cannot be changed.'
-              : ''}{' '}
+            {isCashInvoice
+              ? 'This changes the Sales Invoice No. on the sale itself. Its date and payment method change on the sale; its amount does not change.'
+              : can('date')
+                ? 'A new date moves the receipt’s journal entry to that day; the receipt keeps its session. Dates in a locked accounting period are refused. A new method posts a reclassification entry and restates a closed session’s figures; it is refused once the session is in a recorded deposit.'
+                : 'The date it was taken stays as recorded, so the line keeps its day.'}
+            {can('amount') && money
+              ? ' A changed amount takes the old figures back and records the new ones on the same receipt, so the dues, the customer ledger and the books follow. It cannot be changed once the drawer it was counted in has closed.'
+              : can('amount')
+                ? ' A changed amount posts the difference to today’s books as a correction entry (earlier days stay as they were); a receipt counted in a drawer that has closed cannot be changed.'
+                : ''}{' '}
             The change, who made it and when are kept in the audit trail, and the customer&apos;s
             ledger shows the corrected details.
           </p>
-          {moneyLocked && (
+          {isCashInvoice && line.transactionId && (
+            <Link
+              href={`/pos/transactions?id=${line.transactionId}`}
+              className="inline-flex text-[13px] font-semibold text-prominent-purple-700 hover:underline"
+            >
+              Open the sale
+            </Link>
+          )}
+          {moneyLockedWhy && (
             <p
               className="rounded-lg bg-amber-50 px-3 py-2 text-[12px] text-amber-800"
               data-testid="edit-money-locked"
             >
-              The amount cannot be changed here: this collection is applied to the customer&apos;s
-              dues. To change it, cancel the receipt and record it again.
+              The amount cannot be changed here. {moneyLockedWhy}
             </p>
           )}
 
