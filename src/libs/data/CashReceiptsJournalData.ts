@@ -95,12 +95,32 @@ export interface JournalQuery {
   page?: number
 }
 
+/** One line as its Edit page opens it. */
+export type JournalLine = JournalRow & {
+  collectors: JournalCollector[]
+  /** A credit collection's stored POS method, for the method picker. */
+  methodChoice: {
+    paymentMethodConfigId: string | null
+    paymentMethodOptionId: string | null
+  } | null
+  /** A credit collection's amount (penalty apart), and why it is locked. */
+  money: {
+    amount: number
+    penalty: number
+    rebate: number
+    lockedWhy: string | null
+  } | null
+}
+
 export interface EditJournalEntryInput {
   editReason: string
   receiptNo?: string
   stub?: string
   payor?: string
   amount?: number
+  /** A credit collection only. */
+  penaltyAmount?: number
+  rebateAmount?: number
   /** A credit collection's new method; its entry is reclassified. */
   paymentMethodConfigId?: string
   paymentMethodOptionId?: string
@@ -115,7 +135,7 @@ const BASE = '/pos/cash-receipts-journal'
 
 export const CashReceiptsJournalApi = {
   list: (query?: JournalQuery) => api.get<CashReceiptsJournal>(BASE, params(query)),
-  get: (source: JournalSource, id: string) => api.get<JournalRow>(`${BASE}/${source}/${id}`),
+  get: (source: JournalSource, id: string) => api.get<JournalLine>(`${BASE}/${source}/${id}`),
   edit: (source: JournalSource, id: string, body: EditJournalEntryInput) =>
     api.patch<EditedJournalRow>(`${BASE}/${source}/${id}`, body),
 }
