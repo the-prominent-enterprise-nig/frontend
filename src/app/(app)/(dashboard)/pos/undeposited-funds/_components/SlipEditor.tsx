@@ -549,14 +549,15 @@ const namesProvider = (s: Slip): boolean =>
 
 /** Slips naming a provider for more than it has left to bank — the extra
  * clears nothing (Pandan, Nov 14 2026: ₱6,000 named for BPI-Central's
- * ₱1,842.01). */
+ * ₱1,842.01; Tanjay, Dec 15 2026: a Maya card settlement picked from Maya
+ * Clearing, so named QR — Maya a second time). */
 function providerOverWarnings(slips: Slip[], providers: SlipProvider[]): string[] {
   return providers.flatMap((p) => {
     const picked = slips.filter((s) => namesProvider(s) && s.clearsTender === p.key)
     const over = round2(total(picked) - p.amount)
     if (over < 0.005) return []
     return [
-      `${slipNumbers(slips, picked)}: ${fmtMoney(total(picked))} for ${p.label}, which has only ${fmtMoney(p.amount)} left to bank. The extra ${fmtMoney(over)} won't clear anything — check the provider or the amount.`,
+      `${slipNumbers(slips, picked)}: ${fmtMoney(total(picked))} for ${p.label}, which has only ${fmtMoney(p.amount)} left to bank. The extra ${fmtMoney(over)} won't clear anything — check the amount, or whether a slip banked another provider (a card payment empties its card clearing account, not the e-wallet's).`,
     ]
   })
 }
