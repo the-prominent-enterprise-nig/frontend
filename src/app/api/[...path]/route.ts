@@ -18,7 +18,8 @@ async function forward(req: NextRequest, ctx: { params: Promise<{ path: string[]
   const accessToken = cookieStore.get('authToken')?.value
 
   if (!accessToken) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    // Same message as the backend's JWT guard, so the API client recognises it.
+    return NextResponse.json({ error: 'Unauthorized', message: 'No auth token' }, { status: 401 })
   }
 
   const search = req.nextUrl.search
