@@ -4,6 +4,7 @@ import { getSessionState } from '@/src/libs/auth/actions'
 import { isSuperAdmin } from '@/src/libs/guards/permission'
 import { SuperAdminSideBar } from '@/src/components/super-admin/SuperAdminSideBar'
 import SessionUnavailable from '@/src/components/shell/SessionUnavailable'
+import IdleSessionGuard from '@/src/components/shell/IdleSessionGuard'
 import { Toaster } from '@/src/components/ui/sonner'
 
 export function generateMetadata() {
@@ -43,6 +44,7 @@ export default async function SuperAdminLayout({ children }: { children: React.R
         <main className="flex-1 overflow-y-auto p-6">{children}</main>
       </div>
       <Toaster position="top-right" richColors />
+      <IdleSessionGuard />
     </div>
   )
 }

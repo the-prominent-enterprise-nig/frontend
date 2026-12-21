@@ -8,9 +8,9 @@ import { cn } from '@/src/libs/tailwind-merge/utils'
 import { MODULES } from '@/src/libs/guards/modules'
 import { hasAccountingPage } from '@/src/app/(app)/(dashboard)/accounting/_shared/first-page'
 import { Key, Lock, LogOut, ShieldCheck, Users, UserCircle } from 'lucide-react'
-import { logoutAndRedirect } from '@/src/libs/auth/actions'
+import { signOut } from '@/src/libs/auth/sign-out'
+import { showToast } from '@/src/components/ui/toast'
 import ChangePasswordModal from '@/src/components/workspace/ChangePasswordModal'
-import { clearClientSession } from '@/src/libs/auth/clear-client-session'
 import NotificationBell from '@/src/components/notifications/NotificationBell'
 
 interface SessionUser {
@@ -173,11 +173,15 @@ export default function TopBar({ session }: { session: SessionUser | null }) {
                       <button
                         onClick={async () => {
                           setProfileOpen(false)
-                          // Query cache + localStorage-persisted stores aren't
-                          // scoped per account — clear them so the next login
-                          // on this browser doesn't see this account's data.
-                          clearClientSession()
-                          await logoutAndRedirect()
+                          try {
+                            await signOut()
+                          } catch {
+                            showToast({
+                              title: 'Could not log you out',
+                              description: 'Check your connection and try again.',
+                              status: 'error',
+                            })
+                          }
                         }}
                         className="flex w-full items-center gap-2.5 px-3 py-2.5 text-sm font-medium text-red-600 transition-colors hover:bg-red-50 cursor-pointer"
                       >

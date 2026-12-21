@@ -1,6 +1,6 @@
 'use server'
 
-import { cookies } from 'next/headers'
+import { setAuthCookie } from '@/src/libs/auth/auth-cookie'
 
 const API_URL = (process.env.API_URL ?? 'http://localhost:3001').replace(/\/$/, '')
 
@@ -26,14 +26,7 @@ export async function claimInvite(
 
     const data = (await res.json()) as { access_token: string }
 
-    const cookieStore = await cookies()
-    cookieStore.set('authToken', data.access_token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      path: '/',
-      maxAge: 60 * 60 * 24,
-    })
+    await setAuthCookie(data.access_token)
 
     return { success: true }
   } catch {

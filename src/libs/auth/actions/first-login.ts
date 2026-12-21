@@ -1,6 +1,6 @@
 'use server'
 
-import { cookies } from 'next/headers'
+import { setAuthCookie } from '@/src/libs/auth/auth-cookie'
 import {
   FirstLoginEmailSchema,
   FirstLoginSchema,
@@ -69,14 +69,7 @@ export async function createFirstPassword(input: FirstLoginInput) {
     return { success: false as const, error: message }
   }
 
-  const cookieStore = await cookies()
-  cookieStore.set('authToken', result.data.access_token, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax',
-    path: '/',
-    maxAge: 60 * 60 * 24, // 24h — matches the JWT expiry set in auth.module.ts
-  })
+  await setAuthCookie(result.data.access_token)
 
   const redirectTo = result.data.user?.isSuperAdmin ? '/super-admin/dashboard' : '/'
   return { success: true as const, redirectTo }
