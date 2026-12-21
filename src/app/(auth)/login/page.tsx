@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { Suspense, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Controller, useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -8,6 +8,7 @@ import { login } from '@/src/libs/auth/actions/login'
 import { clearClientSession } from '@/src/libs/auth/clear-client-session'
 import { LoginSchema, type LoginInput } from '@/src/schema/auth/login'
 import Link from 'next/link'
+import SignedOutNotice from './_components/SignedOutNotice'
 import {
   AlertCircle,
   Building2,
@@ -193,6 +194,10 @@ export default function LoginPage() {
               Enter your credentials to access your workspace.
             </p>
           </div>
+
+          <Suspense fallback={null}>
+            <SignedOutNotice />
+          </Suspense>
 
           <form className="space-y-5" onSubmit={handleSubmit(onSubmit)}>
             {/* Email */}

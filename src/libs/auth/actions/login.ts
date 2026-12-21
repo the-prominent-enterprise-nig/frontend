@@ -1,6 +1,7 @@
 'use server'
 
 import { cookies } from 'next/headers'
+import { setAuthCookie } from '@/src/libs/auth/auth-cookie'
 import { revalidateTag } from 'next/cache'
 import { LoginSchema, type LoginInput } from '@/src/schema/auth/login'
 import { redirect } from 'next/navigation'
@@ -46,14 +47,7 @@ export async function login(input: LoginInput) {
     }
   }
 
-  const cookieStore = await cookies()
-  cookieStore.set('authToken', result.data.access_token, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax',
-    path: '/',
-    maxAge: 60 * 60 * 24, // 24h — matches the JWT expiry set in auth.module.ts
-  })
+  await setAuthCookie(result.data.access_token)
 
   const redirectTo = result.data.user?.isSuperAdmin ? '/super-admin/dashboard' : '/'
   return { success: true, redirectTo }

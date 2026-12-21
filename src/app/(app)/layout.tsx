@@ -6,6 +6,7 @@ import { QueryProvider } from '@/src/provider/query-provider'
 import { redirect } from 'next/navigation'
 import ShellProviders from '@/src/components/shell/ShellProviders'
 import SessionUnavailable from '@/src/components/shell/SessionUnavailable'
+import IdleSessionGuard from '@/src/components/shell/IdleSessionGuard'
 import { isSuperAdmin } from '@/src/libs/guards/permission'
 
 export function generateMetadata() {
@@ -58,6 +59,7 @@ export default async function AppLayout({
       </div>
       <Toaster position="top-right" richColors />
       <ShellProviders />
+      <IdleSessionGuard />
     </QueryProvider>
   )
 }

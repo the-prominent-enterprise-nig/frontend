@@ -34,6 +34,22 @@ export interface ApiResponse<T = any> {
   errorCode?: string
 }
 
+// What the backend's JWT guard (and the /api proxy) says when the login itself
+// is gone. Matched by message, not by the 401 alone: a wrong cashier PIN or
+// password is a 401 too, and has to keep its own message.
+const EXPIRED_SESSION_MESSAGES = new Set(['no auth token', 'jwt expired'])
+
+function expiredSessionMessage(
+  status: number,
+  message: unknown,
+  method: ApiClientOptions['method']
+): string | null {
+  if (status !== 401 || typeof message !== 'string') return null
+  if (!EXPIRED_SESSION_MESSAGES.has(message.toLowerCase())) return null
+  const notice = 'Your session has expired. Sign in again in a new tab, then retry.'
+  return method === 'GET' ? notice : `${notice} Your entries are still here.`
+}
+
 /**
  * Reusable API client for all HTTP methods
  * Handles query params, body, headers, and error handling
@@ -136,7 +152,9 @@ export async function apiClient<T = any>(
       // failed field) — join it into readable text so callers never have to
       // guess whether `message`/`error` is a string or an array.
       const rawMessage = errorData.message ?? errorData.error
-      const normalizedMessage = Array.isArray(rawMessage) ? rawMessage.join(' ') : rawMessage
+      const backendMessage = Array.isArray(rawMessage) ? rawMessage.join(' ') : rawMessage
+      const normalizedMessage =
+        expiredSessionMessage(response.status, backendMessage, method) ?? backendMessage
 
       return {
         success: false,
