@@ -10,8 +10,8 @@ import {
   LogOut,
   ShieldCheck,
 } from 'lucide-react'
-import { logoutAndRedirect } from '@/src/libs/auth/actions'
-import { stopRenewing } from '@/src/libs/auth/session-renewal'
+import { signOut } from '@/src/libs/auth/sign-out'
+import { showToast } from '@/src/components/ui/toast'
 
 interface NavSection {
   label: string
@@ -112,8 +112,15 @@ export function SuperAdminSideBar({ email }: { email: string }) {
         </div>
         <form
           action={async () => {
-            await stopRenewing()
-            await logoutAndRedirect()
+            try {
+              await signOut()
+            } catch {
+              showToast({
+                title: 'Could not log you out',
+                description: 'Check your connection and try again.',
+                status: 'error',
+              })
+            }
           }}
         >
           <button

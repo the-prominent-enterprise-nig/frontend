@@ -12,6 +12,9 @@ async function openPage(page: Page, path = '/dashboard'): Promise<{ renewals: ()
   const renewed = page.waitForResponse('**/api/auth-session/renew')
   await page.goto(path, { waitUntil: 'domcontentloaded' })
   expect((await renewed).status()).toBe(200)
+  // Jumping the clock while the page is still loading crashes Next's router
+  // (React error #310), which has nothing to do with what is tested here.
+  await page.waitForLoadState('networkidle')
   return { renewals: () => count }
 }
 
@@ -141,3 +144,17 @@ test('logging out is not undone by a renewal still on its way', async ({ page, c
   await page.waitForTimeout(2_000)
   expect(await hasLogin(context)).toBe(false)
 })
+
+for (const path of ['/dashboard', '/pos', '/workspace/profile']) {
+  test(`Logout leaves the page: ${path}`, async ({ page, context }) => {
+    const errors: string[] = []
+    page.on('pageerror', (e) => errors.push(e.message))
+    await openPage(page, path)
+    await page.locator('header button.prominent-gradient').click()
+    await page.getByRole('button', { name: 'Logout' }).click()
+    await expect(page).toHaveURL(/\/login$/)
+    await expect(page.locator('#email')).toBeVisible()
+    expect(await hasLogin(context)).toBe(false)
+    expect(errors).toEqual([])
+  })
+}

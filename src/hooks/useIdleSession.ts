@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from 'react'
 import { showToast } from '@/src/components/ui/toast'
-import { clearClientSession } from '@/src/libs/auth/clear-client-session'
 import { renewSession, resumeRenewing } from '@/src/libs/auth/session-renewal'
+import { leaveForLogin, requestSignOut } from '@/src/libs/auth/sign-out'
 import {
   IDLE_KEYS,
   IDLE_LIMIT_MS,
@@ -26,30 +26,6 @@ export interface IdleSession {
   /** Time left before the sign-out while the warning is up, else null. */
   msLeft: number | null
   signingOut: boolean
-}
-
-async function requestSignOut(): Promise<void> {
-  const res = await fetch('/api/auth-session/sign-out', {
-    method: 'POST',
-    signal: AbortSignal.timeout(20_000),
-  })
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-}
-
-// Unsaved-changes prompts would hold the signed-out page on screen, waiting for
-// an answer from someone who has left. Listeners run in the order they were
-// added, so this one goes in as the module loads, ahead of any form's.
-let leaving = false
-if (typeof window !== 'undefined') {
-  window.addEventListener('beforeunload', (e) => {
-    if (leaving) e.stopImmediatePropagation()
-  })
-}
-
-function leaveForLogin(): void {
-  clearClientSession()
-  leaving = true
-  window.location.replace('/login?reason=idle')
 }
 
 function noticeSessionEnd(): void {
@@ -78,7 +54,7 @@ function startIdleSession(onChange: (state: IdleSession) => void): () => void {
     try {
       await requestSignOut()
       writeTime(IDLE_KEYS.signedOut, Date.now())
-      leaveForLogin()
+      leaveForLogin('idle')
     } catch {
       // Offline, say. The cookie is still there, so keep the page covered and
       // try again.
@@ -145,7 +121,7 @@ function startIdleSession(onChange: (state: IdleSession) => void): () => void {
   }
 
   const onStorage = (e: StorageEvent): void => {
-    if (e.key === IDLE_KEYS.signedOut && e.newValue) leaveForLogin()
+    if (e.key === IDLE_KEYS.signedOut && e.newValue) leaveForLogin('idle')
   }
 
   resumeRenewing()
