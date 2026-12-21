@@ -11,6 +11,7 @@ import {
   ShieldCheck,
 } from 'lucide-react'
 import { logoutAndRedirect } from '@/src/libs/auth/actions'
+import { stopRenewing } from '@/src/libs/auth/session-renewal'
 
 interface NavSection {
   label: string
@@ -109,7 +110,12 @@ export function SuperAdminSideBar({ email }: { email: string }) {
           <p className="text-[10px] text-slate-500">Signed in as</p>
           <p className="truncate text-xs font-medium text-slate-300">{email}</p>
         </div>
-        <form action={logoutAndRedirect}>
+        <form
+          action={async () => {
+            await stopRenewing()
+            await logoutAndRedirect()
+          }}
+        >
           <button
             type="submit"
             className="flex w-full items-center gap-2.5 rounded-md px-2 py-2 text-sm text-slate-400 transition-colors hover:bg-slate-800/50 hover:text-slate-200"

@@ -9,6 +9,7 @@ import { MODULES } from '@/src/libs/guards/modules'
 import { hasAccountingPage } from '@/src/app/(app)/(dashboard)/accounting/_shared/first-page'
 import { Key, Lock, LogOut, ShieldCheck, Users, UserCircle } from 'lucide-react'
 import { logoutAndRedirect } from '@/src/libs/auth/actions'
+import { stopRenewing } from '@/src/libs/auth/session-renewal'
 import ChangePasswordModal from '@/src/components/workspace/ChangePasswordModal'
 import { clearClientSession } from '@/src/libs/auth/clear-client-session'
 import NotificationBell from '@/src/components/notifications/NotificationBell'
@@ -177,6 +178,7 @@ export default function TopBar({ session }: { session: SessionUser | null }) {
                           // scoped per account — clear them so the next login
                           // on this browser doesn't see this account's data.
                           clearClientSession()
+                          await stopRenewing()
                           await logoutAndRedirect()
                         }}
                         className="flex w-full items-center gap-2.5 px-3 py-2.5 text-sm font-medium text-red-600 transition-colors hover:bg-red-50 cursor-pointer"
