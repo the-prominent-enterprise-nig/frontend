@@ -264,9 +264,10 @@ export default function ReceiveStockModal({
   // own sourceMode: which of Source's two inputs is live. Decides what
   // post() below actually sends.
   const [sourceMode, setSourceMode] = useState<'registered' | 'new'>('registered')
-  // Applied to every NEW line going forward, not retroactively to existing
-  // ones — same convention and reasoning as ManualRrForm.tsx's own Defaults
-  // bar, including the starting value: Goods + VAT is the common case.
+  // Applied to every NEW line, and — when the bar is changed — to each existing
+  // line still sitting on the old default (see changeDefault()). A line the
+  // receiver set by hand keeps its own value. The starting value is Goods + VAT,
+  // the common case.
   const [defaultTaxCode, setDefaultTaxCode] = useState('VAT')
   const [defaultWithholdingClass, setDefaultWithholdingClass] = useState('goods')
   // Withholding is previewed at the rates the tax code master holds for the
@@ -1111,6 +1112,24 @@ export default function ReceiveStockModal({
     setPickedItems((prev) => ({ ...prev, [itemId]: meta }))
   }
 
+  /** NIG 2026-12-23 — the Defaults bar used to touch only lines added AFTER it
+   * changed, so picking "None" up there left the lines already on the form
+   * taxed (VAT · Goods) and their Line Total short by the 1% withheld. Now a
+   * change re-points every line that is still on the old default; a line the
+   * receiver set by hand (a different value) is left alone. */
+  function changeDefault(field: 'taxCode' | 'withholdingClass', next: string): void {
+    const previous = field === 'taxCode' ? defaultTaxCode : defaultWithholdingClass
+    if (field === 'taxCode') setDefaultTaxCode(next)
+    else setDefaultWithholdingClass(next)
+    lines.forEach((line, index) => {
+      if ((line[field] ?? '') !== previous) return
+      setValue(`lines.${index}.${field}`, next || undefined, {
+        shouldDirty: true,
+        shouldValidate: false,
+      })
+    })
+  }
+
   /** Scenario 55 (Stock-side Manual RR parity) — mirrors ManualRrForm.tsx's
    * own addLine(): a blank row, priced and taxed with whatever the Defaults
    * bar currently says. The receiver picks or types the item inside the row
@@ -1678,14 +1697,14 @@ export default function ReceiveStockModal({
               </div>
             </div>
 
-            {/* Scenario 55 (Stock-side Manual RR parity) — mirrors
-              ManualRrForm.tsx's own Defaults bar exactly: applied to every
-              new line going forward, not retroactively. */}
+            {/* Scenario 55 (Stock-side Manual RR parity) — the Defaults bar:
+              applied to every new line, and to each existing line still on
+              the old default (changeDefault()). */}
             <div className="flex flex-wrap items-center gap-2 border-b border-[#eeeef1] bg-[#fbfbfc] px-4.5 py-2">
               <span className="text-[11px] text-ink-muted">Input tax type</span>
               <select
                 value={defaultTaxCode}
-                onChange={(e) => setDefaultTaxCode(e.target.value)}
+                onChange={(e) => changeDefault('taxCode', e.target.value)}
                 aria-label="Default tax code"
                 className="h-6.5 rounded-md border border-[#d3d3db] bg-white px-1.5 text-[11.5px] text-[#4b4b5a] outline-none focus:border-[#5b21b6]"
               >
@@ -1698,7 +1717,7 @@ export default function ReceiveStockModal({
               <span className="ml-2 text-[11px] text-ink-muted">Withholding tax</span>
               <select
                 value={defaultWithholdingClass}
-                onChange={(e) => setDefaultWithholdingClass(e.target.value)}
+                onChange={(e) => changeDefault('withholdingClass', e.target.value)}
                 aria-label="Default withholding"
                 className="h-6.5 rounded-md border border-[#d3d3db] bg-white px-1.5 text-[11.5px] text-[#4b4b5a] outline-none focus:border-[#5b21b6]"
               >
