@@ -51,9 +51,9 @@ type Params = {
   /** General Stockbook — also return `totalAmount` across every matching unit
    * (the backend sends it only to valuation holders). */
   withAmount?: boolean
-  /** Stockbook / Locator search — also find units the caller's branch once
+  /** Stockbook / Locator list — also include units the caller's branch once
    * held (masked to their hand-off). The backend applies it to branch staff
-   * searching without a status or classification filter. */
+   * unless a status filter is set. */
   includePast?: boolean
 }
 

@@ -116,8 +116,9 @@ export function useSerialNumbers(
             region,
             search,
             classification,
-            // A search also reaches units this branch once held.
-            includePast: !!search,
+            // The list also carries units this branch once held — a serial it
+            // sent on stays a record here, masked to the hand-off.
+            includePast: true,
           },
     [
       page,
