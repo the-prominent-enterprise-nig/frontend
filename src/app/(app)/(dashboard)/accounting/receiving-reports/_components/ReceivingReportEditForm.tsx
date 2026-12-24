@@ -4,6 +4,11 @@ import { useState } from 'react'
 import { Loader2, X } from 'lucide-react'
 import { updateReceivingReport } from '../../../inventory/goods-receiving/_actions/update-receiving-report'
 import type { ReceivingReport } from '@/src/schema/inventory/goods-receiving'
+import { deriveReceivingReportEdit } from '@/src/libs/format/receiving-report-edit'
+import { receivingReportGrossUnitCosts } from '@/src/libs/format/receiving-report'
+
+const peso = (n: number) =>
+  n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 interface EditLine {
   id: string
@@ -96,36 +101,35 @@ export default function ReceivingReportEditForm({ id, record, onCancel, onSaved 
   const setLine = (idx: number, patch: Partial<EditLine>) =>
     setForm((f) => ({ ...f, lines: f.lines.map((l, i) => (i === idx ? { ...l, ...patch } : l)) }))
 
-  // Scenario 51 — unit cost is derived from SRP run through the discount
-  // chain, brought onto the same net-of-VAT footing receiving itself stores
-  // it at. The receipt does not record its own VatTreatment, so the net
-  // share is recovered the same way receiveStock() derives it in the first
-  // place: the lines hold the net, gross is net + the receipt's own stored
-  // VAT (its as-loaded value, not the form's — VAT here only backfills a
-  // report's own field and never retriggers this math).
-  const netTotal = (record.lines ?? []).reduce(
-    (sum, l) => sum + Number(l.quantityReceived ?? 0) * Number(l.unitCost ?? 0),
-    0
-  )
-  const receiptVat = Number(record.vatAmount ?? 0)
-  const netShare = netTotal > 0 && receiptVat > 0 ? netTotal / (netTotal + receiptVat) : 1
+  // Scenario 51 / Docket #119 — the price typed here is the GROSS, exactly as
+  // the supplier quoted it (VAT included), and it is what the printed report
+  // shows. The stock is carried at that price less the VAT this form is about
+  // to save (the receipt's own VAT unless the owner types another), so the
+  // printed unit price is the typed price. See receiving-report-edit.ts for
+  // why the old math printed a price nobody typed.
+  const calc = deriveReceivingReportEdit({
+    lines: form.lines.map((l, idx) => {
+      const r = record.lines?.[idx]
+      return {
+        quantity: Number(r?.quantityReceived ?? 0),
+        storedUnitCost: r?.unitCost != null ? Number(r.unitCost) : null,
+        srp: l.srp,
+        discounts: l.discounts,
+      }
+    }),
+    storedVat: Number(record.vatAmount ?? 0),
+    typedVat: form.vatAmount,
+  })
+
+  // What the printed report shows per unit today (VAT included). The form
+  // speaks in these figures — the same ones the owner reads on the RR — and
+  // keeps the net-of-VAT cost for the ledger entry underneath.
+  const printedPrices = receivingReportGrossUnitCosts(record)
 
   /** The line's unit cost, always computed — never independently stored.
    * Null when there is no SRP to derive from at all, in which case there is
    * nothing on this form that can correct this line's cost. */
-  const derivedUnitCost = (l: EditLine): number | null => {
-    if (l.srp === '') return null
-    const srp = Number(l.srp)
-    if (!Number.isFinite(srp)) return null
-    const net = l.discounts
-      .filter((d) => d.value !== '')
-      .reduce((price, d) => {
-        const v = Number(d.value)
-        if (!Number.isFinite(v)) return price
-        return d.type === 'percentage' ? price * (1 - v / 100) : price - v
-      }, srp)
-    return Math.round(net * netShare * 10000) / 10000
-  }
+  const derivedUnitCost = (idx: number): number | null => calc.unitCosts[idx] ?? null
 
   // Which lines have had their cost actually moved. Compared against what
   // was loaded, not merely against empty, so simply opening the form and
@@ -134,9 +138,16 @@ export default function ReceivingReportEditForm({ id, record, onCancel, onSaved 
     .map((l, idx) => {
       const original = record.lines?.find((r) => r.id === l.id)
       const from = original?.unitCost != null ? Number(original.unitCost) : 0
-      const to = derivedUnitCost(l)
+      const to = derivedUnitCost(idx)
       if (to === null || to === from) return null
-      return { idx, from, to, qty: Number(original?.quantityReceived ?? 0) }
+      return {
+        idx,
+        from,
+        to,
+        fromPrice: printedPrices[idx] ?? 0,
+        toPrice: calc.grossUnitPrices[idx] ?? 0,
+        qty: Number(original?.quantityReceived ?? 0),
+      }
     })
     .filter((c): c is NonNullable<typeof c> => c !== null)
 
@@ -273,7 +284,7 @@ export default function ReceivingReportEditForm({ id, record, onCancel, onSaved 
         {form.lines.map((l, idx) => {
           const line = record.lines?.find((r) => r.id === l.id)
           const changed = costChanges.some((c) => c.idx === idx)
-          const cost = derivedUnitCost(l)
+          const price = calc.grossUnitPrices[idx] ?? printedPrices[idx]
           return (
             <div key={l.id} className="rounded-lg border border-zinc-200 p-3">
               <p className="mb-2 text-[12px] font-medium text-zinc-800">
@@ -398,9 +409,11 @@ export default function ReceivingReportEditForm({ id, record, onCancel, onSaved 
                   </div>
                 </label>
                 {/* Scenario 51 — read-only, derived from SRP × the discount
-                    chain, net of VAT. Correct SRP to correct the cost; this
-                    box only ever reports the result. It is the one figure on
-                    this whole line that reaches the ledger. */}
+                    chain. It shows the price exactly as the printed report
+                    does (VAT included); the net-of-VAT cost that reaches the
+                    ledger is worked out underneath and named in the
+                    accounting note below. Correct SRP to correct the cost;
+                    this box only ever reports the result. */}
                 <label className="flex flex-col gap-1">
                   <span className="text-[11px] font-semibold uppercase tracking-wide text-amber-700">
                     Unit cost
@@ -412,13 +425,24 @@ export default function ReceivingReportEditForm({ id, record, onCancel, onSaved 
                         : 'border-zinc-200 bg-zinc-50 text-zinc-600'
                     }`}
                   >
-                    {cost != null ? cost.toFixed(2) : '—'}
+                    {price != null ? peso(price) : '—'}
                   </div>
                   {changed && (
                     <span className="text-[10px] text-amber-700">
-                      was {line?.unitCost != null ? Number(line.unitCost).toFixed(2) : '—'}
+                      was {printedPrices[idx] != null ? peso(printedPrices[idx]!) : '—'}
                     </span>
                   )}
+                </label>
+                {/* Docket #119 — the amount this line will print on the report
+                    (price × qty, VAT included), so the owner can see the exact
+                    figure they typed before saving. */}
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
+                    Amount
+                  </span>
+                  <div className="w-32 rounded-lg border border-zinc-200 bg-zinc-50 px-2 py-1.5 text-right tabular-nums text-zinc-600">
+                    {price != null ? peso(price * Number(line?.quantityReceived ?? 0)) : '—'}
+                  </div>
                 </label>
                 <label className="flex flex-col gap-1">
                   <span className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
@@ -448,6 +472,18 @@ export default function ReceivingReportEditForm({ id, record, onCancel, onSaved 
         })}
       </div>
 
+      <p className="mt-3 text-right text-[12px] text-zinc-600">
+        Receipt total <strong className="tabular-nums">₱{peso(calc.grossTotal)}</strong>
+        {' · '}Input VAT included <strong className="tabular-nums">₱{peso(calc.vat)}</strong>
+        {' · '}Net of VAT{' '}
+        <strong className="tabular-nums">₱{peso(calc.grossTotal - calc.vat)}</strong>
+      </p>
+      {calc.vatExceedsTotal && (
+        <p className="mt-1 text-right text-[12px] font-medium text-red-700">
+          Input VAT is more than the whole receipt — correct it before saving.
+        </p>
+      )}
+
       {/* Scenario 51 — a cost correction posts to the ledger, so it says so
           before it is saved rather than after. Appears only once a cost has
           actually moved; every other edit on this form leaves the books
@@ -462,8 +498,7 @@ export default function ReceivingReportEditForm({ id, record, onCancel, onSaved 
               <li key={c.idx}>
                 {record.lines?.find((r) => r.id === form.lines[c.idx].id)?.item?.name ??
                   'This line'}
-                : {c.from.toLocaleString()} → <strong>{c.to.toLocaleString()}</strong> × {c.qty}{' '}
-                received
+                : {peso(c.fromPrice)} → <strong>{peso(c.toPrice)}</strong> × {c.qty} received
               </li>
             ))}
           </ul>
@@ -517,7 +552,7 @@ export default function ReceivingReportEditForm({ id, record, onCancel, onSaved 
       <div className="mt-4 flex gap-2">
         <button
           onClick={save}
-          disabled={saving || reasonMissing}
+          disabled={saving || reasonMissing || calc.vatExceedsTotal}
           className="inline-flex items-center gap-2 rounded-lg bg-purple-700 px-5 py-2 text-sm font-semibold text-white hover:bg-purple-800 disabled:opacity-60"
         >
           {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
