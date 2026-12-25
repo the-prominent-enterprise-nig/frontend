@@ -29,11 +29,44 @@ export interface BranchPick {
   value: string
 }
 
+/** The page being read, and the filters and sort it belongs to (see
+ * listKey). It only counts while those are still in force. */
+export interface PagePick {
+  under: string
+  page: number
+}
+
 export interface ListFilters {
   search: string
   filters: ApplyFilters
   branchPick: BranchPick | null
   sort: SortDir
+  pagePick: PagePick | null
+}
+
+/** Names one filtered, sorted list. */
+export function listKey(
+  location: string,
+  filters: ApplyFilters,
+  search: string,
+  sort: SortDir
+): string {
+  return JSON.stringify([
+    location,
+    search,
+    sort,
+    filters.transactionType,
+    filters.invoiceType,
+    filters.status,
+    filters.dateFrom,
+    filters.dateTo,
+  ])
+}
+
+/** A page picked on another list (the top-bar branch changed, say) means
+ * nothing in this one, which then starts on page 1. */
+export function pageInForce(pick: PagePick | null, key: string): number {
+  return pick && pick.under === key ? pick.page : 1
 }
 
 export const EMPTY_APPLY_FILTERS: ApplyFilters = {
@@ -49,6 +82,7 @@ const EMPTY_LIST_FILTERS: ListFilters = {
   filters: EMPTY_APPLY_FILTERS,
   branchPick: null,
   sort: 'none',
+  pagePick: null,
 }
 
 const STORAGE_KEY = 'pos.transactions.listFilters'
@@ -62,6 +96,7 @@ function parseSaved(raw: string | null): ListFilters {
   const saved = JSON.parse(raw) as Partial<Record<keyof ListFilters, unknown>>
   const f = (saved.filters ?? {}) as Partial<Record<keyof ApplyFilters, unknown>>
   const pick = saved.branchPick as Partial<BranchPick> | null | undefined
+  const paged = saved.pagePick as Partial<PagePick> | null | undefined
   return {
     search: str(saved.search),
     filters: {
@@ -77,6 +112,10 @@ function parseSaved(raw: string | null): ListFilters {
         ? { under: typeof pick.under === 'string' ? pick.under : null, value: pick.value }
         : null,
     sort: saved.sort === 'asc' || saved.sort === 'desc' ? saved.sort : 'none',
+    pagePick:
+      paged && typeof paged.under === 'string' && Number.isInteger(paged.page) && paged.page! >= 1
+        ? { under: paged.under, page: paged.page! }
+        : null,
   }
 }
 

@@ -307,7 +307,7 @@ export async function getSalesSummary(filters?: {
   }
 }
 
-export async function getTransactions(filters?: {
+export interface TransactionFilters {
   sessionId?: string
   branchId?: string
   /** Only one caravan's sales — ended and closed caravans included. */
@@ -323,7 +323,39 @@ export async function getTransactions(filters?: {
   transactionNumber?: string
   dateFrom?: string
   dateTo?: string
-}): Promise<ApiResponse<PosTransaction[]>> {
+}
+
+/** One page of the Transactions list, and how many sales match in all. */
+export interface TransactionsPage {
+  items: PosTransaction[]
+  meta: { page: number; limit: number; total: number; pageCount: number }
+}
+
+export async function getTransactionsPage(
+  params: TransactionFilters & {
+    status?: string
+    page?: number
+    limit?: number
+    /** By SI / DR No. over every matching sale; omitted, newest first. */
+    docNoSort?: 'asc' | 'desc'
+  }
+): Promise<ApiResponse<TransactionsPage>> {
+  try {
+    const result = await api.get<TransactionsPage>('/pos/transactions/page', { ...params })
+    if (!result.success || !result.data) {
+      return { success: false, error: result.error || 'Failed to fetch transactions' }
+    }
+    return { success: true, data: result.data }
+  } catch {
+    return { success: false, error: 'Failed to fetch transactions' }
+  }
+}
+
+/** Every matching sale, for screens that add them up. A list to browse reads
+ * getTransactionsPage. */
+export async function getTransactions(
+  filters?: TransactionFilters
+): Promise<ApiResponse<PosTransaction[]>> {
   try {
     const result = await api.get<PosTransaction[]>(
       '/pos/transactions',
